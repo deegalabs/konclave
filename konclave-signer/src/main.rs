@@ -85,8 +85,9 @@ enum Cmd {
         /// (the library's own order, kept for comparison in tests; the coordinator never asks for it).
         #[arg(long, value_enum, default_value_t = Selection::Largest)]
         selection: Selection,
-        /// Pay any change to ONE output instead of splitting it into up to four (the coordinator
-        /// asks for it only when the split would take the transaction past what the vault can sign).
+        /// Pay any change to ONE output instead of splitting it into up to `CHANGE_SPLIT_MAX` (the
+        /// coordinator asks for it only when the split would take the transaction past what the
+        /// vault can sign).
         #[arg(long)]
         single_change: bool,
     },
@@ -466,9 +467,9 @@ where
         None,
         ShieldedPool::Orchard,
         DustOutputPolicy::default(),
-        // The vault keeps up to four notes of at least 0.1 ZEC (parallel spends) unless the
-        // coordinator asks for one change output, which it does only when that split would take the
-        // transaction past what the vault can sign.
+        // The vault keeps up to CHANGE_SPLIT_MAX notes of at least 0.1 ZEC (parallel spends)
+        // unless the coordinator asks for one change output, which it does only when that split
+        // would take the transaction past what the vault can sign.
         if single_change {
             SplitPolicy::single_output()
         } else {

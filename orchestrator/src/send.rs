@@ -342,8 +342,9 @@ fn funding_check_capped(
 /// The build a proposal and a send both use: the one place a transaction is fitted to the cap.
 ///
 /// The signer takes the fewest notes, the largest first, so smaller notes are not taken while larger
-/// ones cover the payment. Its change is split into up to four notes (so the vault keeps notes for
-/// parallel spends), and leaving a large note's change can take more outputs; so when that build is
+/// ones cover the payment. Its change is split into up to
+/// `konclave_seal::proposal::CHANGE_SPLIT_MAX` notes (so the vault keeps notes for parallel
+/// spends), and leaving a large note's change can take more outputs; so when that build is
 /// larger than the vault can sign, the same notes are asked for again with ONE change output, and the
 /// smaller build is kept. Which notes are spent never changes between the two; only how the change is
 /// paid. The cap itself is `max_actions`, which every caller reads from

@@ -35,7 +35,8 @@ pub fn decode_exact<const N: usize>(s: &str) -> Option<[u8; N]> {
     decode(s)?.try_into().ok()
 }
 
-/// `bytes` as lowercase hex, two digits per byte: the one encoder, used for certificates and ids.
+/// `bytes` as lowercase hex, two digits per byte: this crate's encoder, used for certificates and
+/// ids (the hosted side still writes its own in places; the output is the same).
 pub fn encode_lower(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
