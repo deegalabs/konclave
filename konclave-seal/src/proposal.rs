@@ -301,12 +301,17 @@ pub fn proposal_id(hash: &ContentHash) -> String {
 /// validated, never one from a record served beside it.
 ///
 /// `ts_ms` is the device's own clock when it approves, or the `ts` of the approval envelope it
-/// selected after that envelope's signature verified; never a field served unsigned.
+/// selected after that envelope's signature verified; never a field served unsigned. A `ts_ms`
+/// later than `now_ms` plus the margin is refused: the limit is measured from it, so a signed time
+/// in the future would otherwise stretch it without bound.
 pub fn check_expiry(content: &ValidContent, ts_ms: i64, now_ms: i64) -> Result<(), ContentError> {
     // i128 so no input overflows.
     let expiry_ms = i128::from(content.0.expiry_unix) * 1000;
     if expiry_ms <= i128::from(now_ms) {
         return Err(ContentError::Expired);
+    }
+    if i128::from(ts_ms) > i128::from(now_ms) + i128::from(EXPIRY_MARGIN_MS) {
+        return Err(ContentError::ApprovalInFuture);
     }
     if expiry_ms > i128::from(ts_ms) + i128::from(EXPIRY_MAX_MS + EXPIRY_MARGIN_MS) {
         return Err(ContentError::ExpiryTooFar);
