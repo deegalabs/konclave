@@ -68,6 +68,14 @@ fn it_refuses_what_a_shielded_vault_cannot_pay() {
     // A real transparent address (valid checksum): it decodes, and has no Orchard receiver.
     let t = orchard_receiver("t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs", NetworkType::Main).unwrap_err();
     assert!(t.starts_with("no Orchard receiver"), "{t}");
+    // A bare Sapling address (valid checksum, CLAUDE.md §8): it decodes, and has no Orchard
+    // receiver, so a payment to it is refused rather than locked in a pool the vault cannot spend.
+    let z = orchard_receiver(
+        "zs1qqqqqqqqqqqqqqqqqqcguyvaw2vjk4sdyeg0lc970u659lvhqq7t0np6hlup5lusxle75c8v35z",
+        NetworkType::Main,
+    )
+    .unwrap_err();
+    assert!(z.starts_with("no Orchard receiver"), "{z}");
 }
 
 /// A testnet unified address WITHOUT an Orchard receiver (orchestrator/src/address.rs tests).
