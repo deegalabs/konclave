@@ -166,6 +166,9 @@ pub enum ContentError {
     Expiry,
     Expired,
     ExpiryTooFar,
+    /// The approval's time is later than the checker's clock plus the margin, which would stretch
+    /// the 72 h limit without bound.
+    ApprovalInFuture,
     /// Optional fields (`extra`) no device can show yet.
     Extra,
 }

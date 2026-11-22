@@ -342,6 +342,34 @@ fn expiring(expiry_unix: u64) -> ValidContent {
 }
 
 #[test]
+fn check_expiry_refuses_an_approval_time_past_the_clock_and_its_margin() {
+    // A served approval time far ahead of the checker's clock would lift the 72 h limit: the
+    // expiry is measured from it. The margin itself is accepted, one millisecond past it is not.
+    let now = 1_800_000_000_123i64;
+    let e = 1_800_003_600u64;
+    assert_eq!(
+        check_expiry(&expiring(e), now + EXPIRY_MARGIN_MS, now),
+        Ok(())
+    );
+    assert_eq!(
+        check_expiry(&expiring(e), now + EXPIRY_MARGIN_MS + 1, now),
+        Err(ContentError::ApprovalInFuture)
+    );
+    // The case that motivated it: an expiry a year out, under an approval time a year out.
+    let year_ms = 365 * 24 * 60 * 60 * 1000i64;
+    let far = ((now + year_ms) / 1000) as u64;
+    assert_eq!(
+        check_expiry(&expiring(far), now + year_ms, now),
+        Err(ContentError::ApprovalInFuture)
+    );
+    // No overflow at the extremes.
+    assert_eq!(
+        check_expiry(&expiring(e), i64::MAX, now),
+        Err(ContentError::ApprovalInFuture)
+    );
+}
+
+#[test]
 fn check_expiry_refuses_expired_and_too_far_and_takes_the_margin() {
     // An approval time that is NOT a whole second, so a millisecond boundary error shows.
     let ts = 1_800_000_000_123i64;
