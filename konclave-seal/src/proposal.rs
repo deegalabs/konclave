@@ -3,8 +3,9 @@
 //! Today an approval signs a proposal's id and the device learns what that id pays from the
 //! coordinator. This module is the one place that turns a proposal's content into bytes and a hash,
 //! so the device that approves, the device that signs and the coordinator that counts all read the
-//! same function. Nothing calls it yet: later changes make approvals sign `content_hash` and make
-//! the device check a transaction against the content before its share moves.
+//! same function. Nothing calls it yet (the signer only reads `CHANGE_SPLIT_MAX`): later changes
+//! make approvals sign `content_hash` and make the device check a transaction against the content
+//! before its share moves.
 //!
 //! Rules:
 //! - `Content` is plain data; only `validate` turns it into a `ValidContent`, and only a
