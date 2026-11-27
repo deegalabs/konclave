@@ -3960,6 +3960,24 @@ pub mod pczt_bridge {
         let shape =
             konclave_seal::spends::bundle_shape(bundle, ironwood, tx_version, receivers, key)?;
         debug_assert_eq!(shape.len(), fee.actions);
+        // On the reading a device signs on, every output with a value opens with the vault's own
+        // key. After the spends are read, so a key that is not the vault's is refused for that first.
+        if let konclave_seal::spends::SpendKey::Vault(fvk) = key {
+            for (i, action) in bundle.actions().iter().enumerate() {
+                let o = action.output();
+                let ours = o.recipient().as_ref().is_some_and(|a| {
+                    receivers.is_some_and(|rs| rs.contains(&a.to_raw_address_bytes()))
+                });
+                if o.value().is_some_and(|v| v.inner() > 0)
+                    && !ours
+                    && !opens_with_vault_key(action, fvk, *bundle.bundle_version())
+                {
+                    return Err(format!(
+                        "[undecryptable] {pool} output {i} could not be opened with the vault's viewing key"
+                    ));
+                }
+            }
+        }
         Ok((out, shape, fee.value_balance))
     }
 
@@ -4046,6 +4064,23 @@ pub mod pczt_bridge {
             }
         }
         Ok(())
+    }
+
+    /// Whether the vault, holding `fvk`, opens this output with a key of its own.
+    fn opens_with_vault_key(
+        action: &orchard::pczt::Action,
+        fvk: &orchard::keys::FullViewingKey,
+        version: orchard::bundle::BundleVersion,
+    ) -> bool {
+        use orchard::keys::{PreparedIncomingViewingKey, Scope};
+        [Scope::External, Scope::Internal].into_iter().any(|scope| {
+            let ivk = PreparedIncomingViewingKey::new(&fvk.to_ivk(scope));
+            matches!(action.decrypt_output_with_ivk(&ivk, version), Ok(Some(_)))
+                || matches!(
+                    action.recover_output_with_ovk(&fvk.to_ovk(scope), version),
+                    Ok(Some(_))
+                )
+        })
     }
 
     /// Whether a memo has nothing in it to read: all zero, or the empty memo of ZIP 302.
@@ -4160,7 +4195,9 @@ pub mod pczt_bridge {
 
     /// `read_payment_with` with how the spends are checked named. A reading that signs nothing (a
     /// preview, the SDK's) has no key to check spends with and passes `SpendKey::NotChecked`; the one
-    /// a device signs on never does.
+    /// a device signs on never does. The check that every paying output opens with the vault's key
+    /// runs for `SpendKey::Vault` only, so a signing path must pass the key: with none, a spend of
+    /// the vault is refused before this check is reached (`SpendKey::Absent`).
     pub fn read_payment_under(
         rules: &NetworkRules,
         pczt_bytes: &[u8],
@@ -6684,6 +6721,26 @@ pub mod pczt_bridge {
             let flipped: Vec<u8> = slice.iter().map(|b| b ^ 0xff).collect();
             let tampered = patch_once(IW_PROVEN, &slice, &flipped);
             assert_refused(&tampered, "[undecryptable]");
+        }
+
+        #[test]
+        fn every_payment_opens_with_the_vault_key() {
+            // Each output of a payment opens with the vault's own key. The second fixture is the
+            // first with one output written so that it does not.
+            let fvk = fvk_in(OR_MAINNET_TWO);
+            let read =
+                |pczt: &[u8]| read_payment_with(&MAINNET, pczt, FIXTURE_CLOCK, None, Some(&fvk));
+            assert!(
+                read(OR_MAINNET_TWO).is_ok(),
+                "{:?}",
+                read(OR_MAINNET_TWO).err()
+            );
+            let other = include_bytes!("../tests/vectors/orchard_mainnet_two_spend.other_a.pczt");
+            let e = read(other).unwrap_err();
+            assert!(e.starts_with("[undecryptable]"), "{e}");
+            // A reading that signs nothing holds no key and asks nothing more.
+            let preview = read_payment(other);
+            assert!(preview.is_ok(), "{:?}", preview.err());
         }
 
         #[test]
