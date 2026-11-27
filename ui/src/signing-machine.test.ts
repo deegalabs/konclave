@@ -103,7 +103,7 @@ const varint = (v: number): number[] => {
   }
 }
 const PAY = {
-  label: 'utest1cx3tarwlxt8vw60ugpddnsjemj3aum5nhkwpdyy0kn0urhhq27lu0q3ajv4whnav4mschgsnum4tvt5l22zs47ccltyfrxqwkcal5m47',
+  label: 'u1wzd0dt6javuc5cm874tu8p9udwfhz9a6kxfhm25lwypzkx0mt34s4e58a7vepe2m2yhm7ve7z3mqhpmuv4d92hrwrmzp5pjpygh7jnl7',
   recipient: 'eb843eb1c03fb58b1f844c511913d20c16a1d61df9cd2b826c0f7d6d82b7746c91b64bb0117134c34fec8b',
   value: 100_000_000,
   enc200: '953a8a094e6cd4c29227f458586981a1d46a06cd447d9101d9c58c34984b6855',

@@ -4421,9 +4421,10 @@ pub mod pczt_bridge {
 
         let addr = ZcashAddress::try_from_encoded(ua.trim())
             .map_err(|e| format!("not a Zcash address: {e}"))?;
+        // This build signs for mainnet.
         let OrchardOnly(bytes) = addr
-            .convert::<OrchardOnly>()
-            .map_err(|e| format!("no Orchard receiver: {e}"))?;
+            .convert_if_network::<OrchardOnly>(zcash_protocol::consensus::NetworkType::Main)
+            .map_err(|e| format!("no Orchard receiver on this network: {e}"))?;
         Ok(hex::encode(bytes))
     }
 
@@ -5082,6 +5083,28 @@ pub mod pczt_bridge {
             assert!(ua_receiver("t1KsBQjhRZ1Y3vFPnGjbn6h9gK8FBS3W6xr").is_err());
         }
 
+        /// The unified address `native` written again for the network `other`.
+        fn written_for(native: &str, other: zcash_protocol::consensus::NetworkType) -> String {
+            use zcash_address::unified::{Address, Encoding};
+            let (_, _, unified) = Address::decode(native).expect("a unified address");
+            unified.encode(&other)
+        }
+
+        #[test]
+        fn an_address_must_be_of_this_network() {
+            use zcash_protocol::consensus::NetworkType;
+            // An address written for another network is refused.
+            let main = "u1evdt2sqv0hgjvmg9uhl50q7xlawxaehlvk7eldmwspz58w374kylvy0fm8mncqggldputmy5uztk384s6k7k9kkr9al5559n6cpfnkc5";
+            let receiver = ua_receiver(main).expect("an address of this network decodes");
+            assert_eq!(receiver.len(), 86);
+            for other in [NetworkType::Test, NetworkType::Regtest] {
+                let elsewhere = written_for(main, other);
+                assert_ne!(elsewhere, main);
+                let e = ua_receiver(&elsewhere).unwrap_err();
+                assert!(e.starts_with("no Orchard receiver on this network"), "{e}");
+            }
+        }
+
         #[test]
         fn describe_outputs_rejects_garbage() {
             assert!(describe_outputs(b"not a pczt").is_err());
@@ -5241,13 +5264,13 @@ pub mod pczt_bridge {
             assert_refused(&tampered, "[commitment]");
         }
 
-        /// A real testnet unified address whose only receiver is `receiver`.
-        fn testnet_ua(receiver: &[u8]) -> String {
+        /// A real mainnet unified address whose only receiver is `receiver`.
+        fn mainnet_ua(receiver: &[u8]) -> String {
             use zcash_address::unified::{Address, Encoding, Receiver, Revision, Uitem};
             let r: [u8; 43] = receiver.try_into().unwrap();
             Address::try_from_items(Revision::R0, vec![Uitem::Data(Receiver::Orchard(r))])
                 .unwrap()
-                .encode(&zcash_protocol::consensus::NetworkType::Test)
+                .encode(&zcash_protocol::consensus::NetworkType::Main)
         }
 
         /// The fixture's payment label, as it sits on the wire: `Some(len ++ utf8)`.
@@ -5266,7 +5289,7 @@ pub mod pczt_bridge {
                 .into_iter()
                 .find_map(|o| o.address)
                 .unwrap();
-            let other = testnet_ua(&chg.recipient);
+            let other = mainnet_ua(&chg.recipient);
             assert_ne!(other, label);
             let tampered = patch_once(IW_PROVEN, &label_wire(&label), &label_wire(&other));
             assert_refused(&tampered, "[label]");
@@ -6557,6 +6580,9 @@ pub mod pczt_bridge {
             include_bytes!("../tests/vectors/orchard_mainnet_dkg_single_spend.proven.pczt");
         const OR_MAINNET_TWO: &[u8] =
             include_bytes!("../tests/vectors/orchard_mainnet_two_spend.proven.pczt");
+        // The Foundation's `zcash-sign` output, with one change: the label of the payment output was
+        // written again as the mainnet spelling of the same receiver (four bytes shorter). It is not
+        // byte for byte what that tool wrote.
         const ZF_IW_SPLIT_CHANGE: &[u8] =
             include_bytes!("../tests/vectors/zf_zcash_sign_ironwood_v6.pczt");
 
