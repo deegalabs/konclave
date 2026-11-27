@@ -943,6 +943,7 @@ mod tests {
 #[cfg(test)]
 mod note_order {
     use super::*;
+    use std::str::FromStr;
     use zcash_client_backend::data_api::testing::{
         orchard::OrchardPoolTester, pool::ShieldedPoolTester, AddressType, FakeCompactOutput,
         IronwoodFvk, TestBuilder,
@@ -1005,6 +1006,8 @@ mod note_order {
         /// Blocks appended after the confirmations (not yet spendable).
         recent: Vec<Block>,
         nu7: bool,
+        /// The notes arrive at another address of the vault's key than its first one.
+        other_address: bool,
     }
 
     impl Wallet {
@@ -1014,6 +1017,7 @@ mod note_order {
                 confirmations: UNTRUSTED_CONFIRMATIONS,
                 recent: vec![],
                 nu7: false,
+                other_address: false,
             }
         }
     }
@@ -1030,6 +1034,36 @@ mod note_order {
         selection: Selection,
         single_change: bool,
     ) -> Result<Pczt, String> {
+        let lines = vec![Line::to_outside(pay, None); lines];
+        build_lines(w, &lines, selection, single_change).map(|(p, _)| p)
+    }
+
+    /// One payment line: its value, its memo and whether it pays the vault itself.
+    #[derive(Clone)]
+    struct Line {
+        pay: u64,
+        memo: Option<&'static str>,
+        to_vault: bool,
+    }
+
+    impl Line {
+        fn to_outside(pay: u64, memo: Option<&'static str>) -> Self {
+            Line {
+                pay,
+                memo,
+                to_vault: false,
+            }
+        }
+    }
+
+    /// Builds the payment `lines` describe from the wallet, with the builder the coordinator runs
+    /// (`propose_and_build`), and returns it with the wallet's viewing key.
+    fn build_lines(
+        w: &Wallet,
+        lines: &[Line],
+        selection: Selection,
+        single_change: bool,
+    ) -> Result<(Pczt, orchard::keys::FullViewingKey), String> {
         let mut st = TestBuilder::new()
             .with_network(network(w.nu7))
             .with_data_store_factory(TestDbFactory::default())
@@ -1045,6 +1079,8 @@ mod note_order {
                 let b: &Block = $b;
                 let scope = if b.change {
                     AddressType::Internal
+                } else if w.other_address {
+                    AddressType::DiversifiedExternal(orchard::keys::DiversifierIndex::from(7u32))
                 } else {
                     AddressType::DefaultExternal
                 };
@@ -1090,13 +1126,34 @@ mod note_order {
         let (first, count) = (heights[0], heights.len());
         st.scan_cached_blocks(first, count);
 
-        let to = OrchardPoolTester::sk_default_address(&OrchardPoolTester::sk(&[0xf5; 32]));
-        let payments = (0..lines)
-            .map(|_| {
+        let outside = OrchardPoolTester::sk_default_address(&OrchardPoolTester::sk(&[0xf5; 32]));
+        let vault = zcash_client_backend::address::UnifiedAddress::from_receivers(
+            Some(ofvk.address_at(0u32, orchard::keys::Scope::External)),
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let payments = lines
+            .iter()
+            .map(|line| {
+                let to = if line.to_vault {
+                    vault.to_zcash_address(zcash_protocol::consensus::Parameters::network_type(
+                        st.network(),
+                    ))
+                } else {
+                    outside.to_zcash_address(st.network())
+                };
+                let memo = line.memo.map(|m| {
+                    zcash_protocol::memo::MemoBytes::from(
+                        zcash_protocol::memo::Memo::from_str(m).unwrap(),
+                    )
+                });
                 zip321::Payment::new(
-                    to.to_zcash_address(st.network()),
-                    Some(Zatoshis::from_u64(pay).unwrap()),
-                    None,
+                    to,
+                    Some(Zatoshis::from_u64(line.pay).unwrap()),
+                    memo,
                     None,
                     None,
                     vec![],
@@ -1115,6 +1172,7 @@ mod note_order {
             selection,
             single_change,
         )
+        .map(|p| (p, ofvk))
         .map_err(|e| e.to_string())
     }
 
@@ -1332,5 +1390,340 @@ mod note_order {
             "the change is split unless the coordinator asks"
         );
         assert!(single(&["--single-change"]));
+    }
+
+    /// What a device reads of a PCZT the coordinator's builder wrote, after the copy that goes into
+    /// the signing room (`orchestrator/src/pczt.rs`, `published_copy`) is made of it: the reading a
+    /// device signs on, with the vault's own receivers and viewing key. The copy here drops the label
+    /// of each output as well, because this wallet is built for a test network and the reading signs
+    /// for mainnet only.
+    fn read_on_the_device(
+        p: &Pczt,
+        fvk: &orchard::keys::FullViewingKey,
+    ) -> Result<konclave_wasm::pczt_bridge::Payment, String> {
+        use orchard::keys::Scope;
+        use pczt::roles::redactor::Redactor;
+        let receivers = [
+            fvk.address_at(0u32, Scope::External).to_raw_address_bytes(),
+            fvk.address_at(0u32, Scope::Internal).to_raw_address_bytes(),
+        ];
+        let copy = Redactor::new(p.clone())
+            .redact_orchard_with(|mut b| {
+                b.clear_bsk();
+                b.clear_zkproof();
+                b.redact_actions(|mut a| {
+                    a.clear_spend_fvk();
+                    a.clear_rcv();
+                    a.clear_spend_witness();
+                    a.clear_output_user_address();
+                })
+            })
+            .redact_ironwood_with(|mut b| {
+                b.clear_bsk();
+                b.clear_zkproof();
+                b.redact_actions(|mut a| {
+                    a.clear_spend_fvk();
+                    a.clear_rcv();
+                    a.clear_spend_witness();
+                    a.clear_output_user_address();
+                })
+            })
+            .finish()
+            .serialize()
+            .unwrap();
+        konclave_wasm::pczt_bridge::read_payment_with(
+            &konclave_wasm::pczt_bridge::MAINNET,
+            &copy,
+            konclave_wasm::pczt_bridge::MAINNET.anchor.unix + 30 * 86_400,
+            Some(&receivers),
+            Some(fvk),
+        )
+    }
+
+    fn orchard_note(value: u64) -> Block {
+        Block {
+            values: vec![value],
+            orchard: true,
+            change: false,
+        }
+    }
+
+    /// Every payment the builder writes is one the device reads, so a change to how the builder
+    /// writes payments fails here before a member meets it.
+    #[test]
+    fn a_real_build_reads_through_the_device() {
+        let one = |pay, memo| vec![Line::to_outside(pay, memo)];
+        let payroll = |n: usize, pay| -> Vec<Line> {
+            (0..n)
+                .map(|_| Line::to_outside(pay, Some("payslip")))
+                .collect()
+        };
+        let big = Wallet::of(vec![notes(&[ZEC])]);
+        let multi = Wallet::of(vec![notes(&[ZEC / 3, ZEC / 3, ZEC / 3]), notes(&[2 * ZEC])]);
+        let orchard = Wallet::of(vec![orchard_note(ZEC)]);
+        let mixed = Wallet::of(vec![orchard_note(ZEC / 2), notes(&[ZEC / 2])]);
+        let mut other = Wallet::of(vec![orchard_note(ZEC)]);
+        other.other_address = true;
+        let cases: Vec<(&str, &Wallet, Vec<Line>, bool)> = vec![
+            ("a payment", &big, one(ZEC / 100, None), false),
+            (
+                "a payment with a memo",
+                &big,
+                one(ZEC / 100, Some("rent")),
+                false,
+            ),
+            ("a payroll of five", &big, payroll(5, ZEC / 100), false),
+            (
+                "a payroll of five, one change",
+                &multi,
+                payroll(5, ZEC / 10),
+                true,
+            ),
+            (
+                "paid from Orchard",
+                &orchard,
+                one(ZEC / 100, Some("m")),
+                false,
+            ),
+            (
+                "a payroll from Orchard",
+                &orchard,
+                payroll(4, ZEC / 100),
+                false,
+            ),
+            (
+                "paid from both pools",
+                &mixed,
+                one(ZEC * 6 / 10, Some("m")),
+                false,
+            ),
+            (
+                "across the pools",
+                &orchard,
+                one(10_000_000, Some("m")),
+                true,
+            ),
+            (
+                "everything but the fee",
+                &big,
+                one(ZEC - 10_000, None),
+                false,
+            ),
+            (
+                "a line to the vault",
+                &big,
+                vec![
+                    Line::to_outside(ZEC / 100, Some("a")),
+                    Line {
+                        pay: ZEC / 100,
+                        memo: Some("b"),
+                        to_vault: true,
+                    },
+                ],
+                false,
+            ),
+            // A note received at another address of the vault's key is spent like any other.
+            (
+                "a note at another address",
+                &other,
+                one(ZEC / 100, Some("m")),
+                false,
+            ),
+        ];
+        let mut refused = vec![];
+        for (name, wallet, lines, single_change) in cases {
+            let (p, fvk) = build_lines(wallet, &lines, Selection::Largest, single_change)
+                .unwrap_or_else(|e| panic!("{name}: the builder failed: {e}"));
+            if let Err(e) = read_on_the_device(&p, &fvk) {
+                refused.push(format!("{name}: {e}"));
+            }
+        }
+        assert!(refused.is_empty(), "refused: {refused:#?}");
+    }
+
+    /// The same build, with the part of one payment output that the vault reads it back with changed:
+    /// the device refuses it, and reads the build it came from.
+    #[test]
+    fn a_payment_that_does_not_open_is_refused_on_a_real_build() {
+        let (p, fvk) = build_lines(
+            &Wallet::of(vec![notes(&[ZEC])]),
+            &[Line::to_outside(ZEC / 100, Some("rent"))],
+            Selection::Largest,
+            false,
+        )
+        .unwrap();
+        let mut part = vec![];
+        LowSigner::new(p.clone())
+            .sign_ironwood_with(|_, b, _| {
+                for a in b.actions() {
+                    if a.output().value().is_some_and(|v| v.inner() == ZEC / 100) {
+                        part = a.output().encrypted_note().out_ciphertext.to_vec();
+                    }
+                }
+                Ok::<(), OErr>(())
+            })
+            .unwrap();
+        assert_eq!(part.len(), 80);
+        let bytes = p.clone().serialize().unwrap();
+        let at: Vec<usize> = bytes
+            .windows(80)
+            .enumerate()
+            .filter(|(_, w)| *w == &part[..])
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(at.len(), 1);
+        let mut altered = bytes.clone();
+        for b in &mut altered[at[0]..at[0] + 80] {
+            *b ^= 0xff;
+        }
+        let altered = Pczt::parse(&altered).unwrap();
+        assert!(read_on_the_device(&p, &fvk).is_ok());
+        let e = read_on_the_device(&altered, &fvk).unwrap_err();
+        assert!(e.starts_with("[undecryptable]"), "{e}");
+    }
+
+    /// What one action of a real build holds: whether its spend awaits a signature, the value of
+    /// its output, whether the output pays the recipient its own spend names, and the sealed text.
+    struct Seen {
+        awaiting: bool,
+        value: Option<u64>,
+        same: bool,
+        sealed: Vec<u8>,
+        spend_recipient: [u8; 43],
+        output_recipient: [u8; 43],
+    }
+
+    fn seen(p: &Pczt, ironwood: bool) -> Vec<Seen> {
+        use pczt::roles::low_level_signer::Signer as LowSigner;
+        let mut out = vec![];
+        let mut grab = |b: &orchard::pczt::Bundle| {
+            for a in b.actions() {
+                let raw = |r: &Option<orchard::Address>| {
+                    r.map_or([0u8; 43], |x| x.to_raw_address_bytes())
+                };
+                out.push(Seen {
+                    awaiting: a.spend().spend_auth_sig().is_none(),
+                    value: a.output().value().map(|v| v.inner()),
+                    same: a.output().recipient().is_some()
+                        && a.output().recipient() == a.spend().recipient(),
+                    sealed: a.output().encrypted_note().enc_ciphertext.as_ref().to_vec(),
+                    spend_recipient: raw(a.spend().recipient()),
+                    output_recipient: raw(a.output().recipient()),
+                });
+            }
+        };
+        if ironwood {
+            LowSigner::new(p.clone())
+                .sign_ironwood_with(|_, b, _| {
+                    grab(b);
+                    Ok::<(), OErr>(())
+                })
+                .unwrap();
+        } else {
+            LowSigner::new(p.clone())
+                .sign_orchard_with(|_, b, _| {
+                    grab(b);
+                    Ok::<(), OErr>(())
+                })
+                .unwrap();
+        }
+        out
+    }
+
+    /// The serialized `p` with the last byte of `sealed` changed, so that output no longer opens.
+    fn without_opening(p: &Pczt, sealed: &[u8]) -> Vec<u8> {
+        let mut bytes = p.clone().serialize().unwrap();
+        let at: Vec<usize> = bytes
+            .windows(sealed.len())
+            .enumerate()
+            .filter(|(_, w)| *w == sealed)
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(at.len(), 1);
+        bytes[at[0] + sealed.len() - 1] ^= 1;
+        bytes
+    }
+
+    /// An output of no value that does not open is refused in an action whose spend this vault
+    /// does not sign, whatever recipient that spend names. The builder pairs its own spend with the
+    /// payment or with the output of no value at random, so builds are repeated until it is the
+    /// latter.
+    #[test]
+    fn an_output_that_does_not_open_is_refused_in_an_action_the_vault_does_not_sign() {
+        let wallet = Wallet::of(vec![notes(&[ZEC])]);
+        let mut tried = 0;
+        let (p, fvk, other) = loop {
+            tried += 1;
+            assert!(
+                tried <= 60,
+                "no build had an output of no value beside a spend the builder signed itself"
+            );
+            let (p, fvk) = build_lines(
+                &wallet,
+                &[Line::to_outside(ZEC - 10_000, None)],
+                Selection::Largest,
+                false,
+            )
+            .unwrap();
+            let found = seen(&p, true)
+                .into_iter()
+                .find(|a| !a.awaiting && a.value == Some(0));
+            if let Some(other) = found {
+                break (p, fvk, other);
+            }
+        };
+        assert_ne!(other.spend_recipient, other.output_recipient);
+        read_on_the_device(&p, &fvk).expect("the honest build reads");
+        // The output no longer opens and pays a recipient other than the spend's: refused.
+        let bytes = without_opening(&p, &other.sealed);
+        let e = read_on_the_device(&Pczt::parse(&bytes).unwrap(), &fvk).unwrap_err();
+        assert!(e.starts_with("[shape]"), "{e}");
+        // The same, with the output's recipient also written as the spend's: still refused.
+        let mut bytes = bytes;
+        let at = bytes
+            .windows(43)
+            .position(|w| w == &other.spend_recipient[..])
+            .unwrap();
+        bytes[at..at + 43].copy_from_slice(&other.output_recipient);
+        let e = read_on_the_device(&Pczt::parse(&bytes).unwrap(), &fvk).unwrap_err();
+        assert!(e.starts_with("[shape]"), "{e}");
+    }
+
+    /// Every shape the builder writes still reads, and where an output of no value pays the
+    /// recipient of the spend the vault signs in its action, one that no longer opens still reads:
+    /// the acceptance half of the rule.
+    #[test]
+    fn the_shapes_the_builder_writes_read_with_an_output_that_does_not_open() {
+        let orch = Wallet::of(vec![orchard_note(ZEC)]);
+        let iron = Wallet::of(vec![notes(&[ZEC])]);
+        let cases: Vec<(&str, &Wallet, bool, u64)> = vec![
+            ("orchard 25k", &orch, false, ZEC - 25_000),
+            ("orchard 20k", &orch, false, ZEC - 20_000),
+            ("orchard 30k", &orch, false, ZEC - 30_000),
+            ("orchard 1e6", &orch, false, 1_000_000),
+            ("ironwood sweep", &iron, true, ZEC - 10_000),
+            ("ironwood 1e6", &iron, true, 1_000_000),
+        ];
+        let mut opened = 0;
+        for (name, w, ironwood, amount) in cases {
+            let (p, fvk) = build_lines(
+                w,
+                &[Line::to_outside(amount, None)],
+                Selection::Largest,
+                false,
+            )
+            .unwrap();
+            read_on_the_device(&p, &fvk).unwrap_or_else(|e| panic!("{name}: {e}"));
+            for a in seen(&p, ironwood)
+                .iter()
+                .filter(|a| a.value == Some(0) && a.awaiting && a.same)
+            {
+                let bytes = without_opening(&p, &a.sealed);
+                read_on_the_device(&Pczt::parse(&bytes).unwrap(), &fvk)
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                opened += 1;
+            }
+        }
+        assert!(opened > 0, "the shapes include an output of no value");
     }
 }
