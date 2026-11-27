@@ -73,7 +73,6 @@ export const readForSigning: (a: number, b: number, c: number, d: number, e: num
 export const readPayment: (a: number, b: number) => [number, number, number, number];
 export const uaReceiver: (a: number, b: number) => [number, number, number, number];
 export const upgradeHeight: () => number;
-export const selftest: () => [number, number];
 export const __wbg_recoverycombiner_free: (a: number, b: number) => void;
 export const __wbg_recoveryhelper_free: (a: number, b: number) => void;
 export const checkShareBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
@@ -88,6 +87,7 @@ export const recoveryhelper_deltaCount: (a: number) => number;
 export const recoveryhelper_deltaRecipient: (a: number, b: number) => [number, number];
 export const recoveryhelper_new: (a: number, b: number, c: number, d: number) => number;
 export const recoveryhelper_sigma: (a: number) => [number, number, number, number];
+export const selftest: () => [number, number];
 export const __wbg_coordinator_free: (a: number, b: number) => void;
 export const __wbg_round1_free: (a: number, b: number) => void;
 export const __wbg_testvault_free: (a: number, b: number) => void;
