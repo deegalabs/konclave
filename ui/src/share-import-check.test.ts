@@ -37,8 +37,8 @@ const ITERS = 210_000 // an accepted count that is cheaper than today's, so a te
 // Offsets in a serialized key package: identifier, then the 32-byte signing share at 37..69.
 const SIGNING_SHARE_AT = 40
 
-function bundle(kp: Uint8Array, pubkeys: Uint8Array, seat: unknown, t: unknown = 2): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify({ kp: b64(kp), pubkeys: b64(pubkeys), seat, n: 3, t }))
+function bundle(kp: Uint8Array, pubkeys: Uint8Array, seat: unknown, t: unknown = 2, n: unknown = 3): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify({ kp: b64(kp), pubkeys: b64(pubkeys), seat, n, t }))
 }
 
 /** A real 2-of-3 vault and the bundles a device could hold for it. */
@@ -60,6 +60,8 @@ function fixtures() {
     seat_out_of_range: bundle(v.key_package(0), v.pubkeys(), 65537),
     quorum_fraction: bundle(v.key_package(0), v.pubkeys(), 1, 2.5),
     another_quorum: bundle(v.key_package(0), v.pubkeys(), 1, 3),
+    another_seat_count: bundle(v.key_package(0), v.pubkeys(), 1, 2, 4),
+    other_seat_count: bundle(v.key_package(0), v.pubkeys(), 1, 2, 5),
   }
 }
 
@@ -74,10 +76,10 @@ async function seal(plain: Uint8Array) {
   return { salt: hex(salt), iv: hex(iv), cipher: hex(cipher) }
 }
 
-async function v2Export(share: Uint8Array, gk: Uint8Array): Promise<VaultExport> {
+async function v2Export(share: Uint8Array, gk: Uint8Array, total = 3): Promise<VaultExport> {
   const payload = {
     id: hex(gk), groupKey: hex(gk), address: '', roster: ['A', 'B', 'C'], createdAt: 1,
-    share: hex(share), threshold: 2, total: 3, beneficiaries: [{ label: 'kept?' }], peopleUnreadable: 'set-aside-copy',
+    share: hex(share), threshold: 2, total, beneficiaries: [{ label: 'kept?' }], peopleUnreadable: 'set-aside-copy',
   }
   return { format: 'konclave-vault-export', version: 2, exportedAt: 1, kdfIters: ITERS, ...(await seal(new TextEncoder().encode(JSON.stringify(payload)))) }
 }
@@ -108,7 +110,7 @@ describe.each([['v2', v2Export], ['v1', v1Export]] as const)('importing a %s bac
     book.clear()
   })
 
-  for (const bad of ['another_seat', 'another_vault', 'another_vaults_group', 'tampered_signing_share', 'seat_as_text', 'seat_out_of_range', 'quorum_fraction', 'another_quorum'] as const) {
+  for (const bad of ['another_seat', 'another_vault', 'another_vaults_group', 'tampered_signing_share', 'seat_as_text', 'seat_out_of_range', 'quorum_fraction', 'another_quorum', 'another_seat_count'] as const) {
     it(`refuses ${bad.replaceAll('_', ' ')} before anything is written`, async () => {
       const f = fixtures()
       const id = hex(f.gk)
@@ -120,6 +122,14 @@ describe.each([['v2', v2Export], ['v1', v1Export]] as const)('importing a %s bac
       expect(heldAside(id, 'benef')).toBeNull() // nor a set-aside copy of a book the backup could not include
     })
   }
+
+  it('a seat count that is not the package\'s is refused even when the backup agrees with itself', async () => {
+    const f = fixtures()
+    const id = hex(f.gk)
+    const err = await refusal(importVault(await v2Export(f.other_seat_count, f.gk, 5), PASS))
+    expect((err as StorageError).code).toBe('wrong-seat')
+    expect((await listVaults()).map((v) => v.id)).not.toContain(id)
+  })
 
   it('a share that is not a device bundle at all is the same refusal in both versions', async () => {
     const f = fixtures()

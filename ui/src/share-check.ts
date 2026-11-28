@@ -20,21 +20,26 @@ export async function assertShareIsThisSeats(bundle: Uint8Array, groupKey: Uint8
   let pubkeys: Uint8Array
   let seat: unknown
   let t: unknown
+  let n: unknown
   try {
-    const b = JSON.parse(new TextDecoder().decode(bundle)) as { kp?: unknown; pubkeys?: unknown; seat?: unknown; t?: unknown }
+    const b = JSON.parse(new TextDecoder().decode(bundle)) as { kp?: unknown; pubkeys?: unknown; seat?: unknown; t?: unknown; n?: unknown }
     if (typeof b.kp !== 'string' || typeof b.pubkeys !== 'string') throw new Error('not a bundle')
     kp = unb64(b.kp)
     pubkeys = unb64(b.pubkeys)
     seat = b.seat
     t = b.t
+    n = b.n
   } catch {
     throw storageError('wrong-seat', REFUSAL)
   }
   const whole = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 0xffff
-  if (!whole(seat) || !whole(t)) throw storageError('wrong-seat', REFUSAL)
+  // The seat count the bundle records is compared with the package's; a bundle that records none
+  // (0) says nothing, and anything else that is not a whole number is a refusal.
+  const count = (v: unknown): v is number => v === 0 || whole(v)
+  if (!whole(seat) || !whole(t) || !count(n)) throw storageError('wrong-seat', REFUSAL)
   await ensureWasm()
   try {
-    checkShareBundle(kp, pubkeys, seat, groupKey, t)
+    checkShareBundle(kp, pubkeys, seat, groupKey, t, n)
   } catch {
     // The wasm throws a short code (which part disagreed); a member needs only that it is not theirs.
     throw storageError('wrong-seat', REFUSAL)

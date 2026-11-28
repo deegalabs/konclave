@@ -16,6 +16,14 @@ use sha2::{Digest, Sha256};
 /// The most seats a vault may have. The one definition; the wasm and the screens read or pin it.
 pub const N_MAX: u16 = 16;
 
+/// The most seats a vault that already exists may have when its public package is checked on a
+/// device (opening a backup, unlocking). Higher than `N_MAX` on purpose: the create screen always
+/// offered at most 5 devices, but the ceremony accepted up to 32 seats from 12 October to 7
+/// November 2026 and 16 since, and before 12 October it took the host's count without a limit,
+/// so 32 covers what any screen offered and the most a device accepted since 12 October. To change
+/// it, confirm the largest seat count among the vaults in use.
+pub const IMPORT_N_MAX: u16 = 32;
+
 const ROOM_DOMAIN: &[u8] = b"konclave-room-v1\0";
 const SEAT_DOMAIN: &[u8] = b"konclave-seat-v1\0";
 const PKP_DOMAIN: &[u8] = b"konclave-pkp-v1\0";
@@ -262,15 +270,15 @@ pub fn verify_package(pkp: &PkpCanonical, vault_id: &[u8; 32]) -> Result<(), Pac
     package_up_to(pkp, vault_id, N_MAX)
 }
 
-/// The same rule without the cap on seats, for a vault that already exists: `N_MAX` limits what
-/// is created now, and a vault created when the cap was higher must still open on its members'
-/// devices. Everything else (this vault, a quorum frost-core accepts, one polynomial) is the same
+/// The same rule with the higher cap on seats of `IMPORT_N_MAX`, for a vault that already exists:
+/// `N_MAX` limits what is created now, and a vault created when the cap was higher must still open
+/// on its members' devices. Everything else (this vault, a quorum frost-core accepts, one polynomial) is the same
 /// check, from the same code.
 pub fn verify_package_any_size(
     pkp: &PkpCanonical,
     vault_id: &[u8; 32],
 ) -> Result<(), PackageError> {
-    package_up_to(pkp, vault_id, u16::MAX)
+    package_up_to(pkp, vault_id, IMPORT_N_MAX)
 }
 
 fn package_up_to(pkp: &PkpCanonical, vault_id: &[u8; 32], max_n: u16) -> Result<(), PackageError> {
@@ -670,7 +678,7 @@ mod tests {
     }
 
     /// The cap on seats limits what is created, not what opens: a vault from when the cap was
-    /// higher passes the uncapped rule, and the uncapped rule refuses everything else the capped
+    /// higher passes the import rule, and the import rule refuses everything else the capped
     /// one does.
     #[test]
     fn the_uncapped_rule_differs_from_the_capped_one_only_in_the_seat_cap() {
@@ -701,6 +709,19 @@ mod tests {
                 Err(PackageError::Quorum)
             );
         }
+    }
+
+    /// A package over the limit is refused with the quorum error.
+    #[test]
+    fn a_package_beyond_the_import_cap_is_refused() {
+        assert_eq!(IMPORT_N_MAX, 32);
+        let edge = package(&[5, 7], IMPORT_N_MAX);
+        assert_eq!(verify_package_any_size(&edge, &edge.group_key), Ok(()));
+        let over = package(&[5, 7], IMPORT_N_MAX + 1);
+        assert_eq!(
+            verify_package_any_size(&over, &over.group_key),
+            Err(PackageError::Quorum)
+        );
     }
 
     #[test]

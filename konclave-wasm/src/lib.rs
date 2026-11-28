@@ -1350,7 +1350,7 @@ pub mod creation {
         // The one rule for "this share is this seat's of this vault" (seat, group key, quorum, the
         // package being one vault's, the package's public share for the seat, the signing share
         // deriving it), or the certificate says nothing about the seat.
-        super::recovery::check_share_bundle(key_package, pubkeys, seat, &pkp.group_key, t)
+        super::recovery::check_share_bundle(key_package, pubkeys, seat, &pkp.group_key, t, n)
             .map_err(|c| {
                 format!(
                     "this share is not this seat's of this package ({})",
@@ -1993,7 +1993,8 @@ pub mod creation {
                                 &pk,
                                 i as u16 + 1,
                                 &d.c.group_vk(),
-                                t
+                                t,
+                                n
                             ),
                             Ok(()),
                             "{t}-of-{n}, seat {}",
@@ -2010,7 +2011,8 @@ pub mod creation {
                             &pk,
                             i as u16 + 1,
                             &d.c.group_vk(),
-                            2
+                            2,
+                            3
                         ),
                         Ok(())
                     );
@@ -2705,13 +2707,17 @@ pub mod recovery {
         }
     }
 
+    /// The most bytes a saved public package of `IMPORT_N_MAX` seats can take: a short header and 64
+    /// bytes a seat (2088 at 32).
+    const PACKAGE_BYTES_MAX: usize = 64 * (seal::share_sig::IMPORT_N_MAX as usize + 2);
+
     /// Does this saved key package belong to this seat of this vault? Checked against the group's
     /// public package at the two doors a share comes through, an import and an unlock (§6.8): the
     /// seat's identifier, the vault's group key in both packages, the quorum, that the public
     /// package is one vault's (seats 1..=n on one polynomial of degree `t - 1` through the group
     /// key, `share_sig::verify_package_any_size`: the rule the seat certificates read, without the
-    /// cap on seats, so a vault created under a higher cap still opens; n is the package's own
-    /// count), the public share the group records for the seat, and that the signing share
+    /// cap on seats of a new vault, so a vault created under a higher cap still opens, up to
+    /// `IMPORT_N_MAX`; n is the package's own count), the public share the group records for the seat, and that the signing share
     /// derives it. The one home of the rule.
     ///
     /// What it cannot say, for any t: a polynomial of degree `t - 1` is fixed by t points, and the
@@ -2725,7 +2731,13 @@ pub mod recovery {
         seat: u16,
         group_key: &[u8],
         t: u16,
+        n: u16,
     ) -> Result<(), ShareCheck> {
+        // The length first, before a point of it is decoded: a package of the most seats is a
+        // short header and 64 bytes a seat, and anything much longer cannot be one.
+        if pubkeys.len() > PACKAGE_BYTES_MAX {
+            return Err(ShareCheck::PackageInconsistent);
+        }
         let kp = KeyPackage::deserialize(key_package).map_err(|_| ShareCheck::Malformed)?;
         let pk = frost::keys::PublicKeyPackage::deserialize(pubkeys)
             .map_err(|_| ShareCheck::Malformed)?;
@@ -2740,8 +2752,15 @@ pub mod recovery {
         if *kp.min_signers() != t {
             return Err(ShareCheck::NotThisQuorum);
         }
-        let n = u16::try_from(pk.verifying_shares().len())
+        let seats = u16::try_from(pk.verifying_shares().len())
             .map_err(|_| ShareCheck::PackageInconsistent)?;
+        // The seat count the share's own record states is the package's, so a count kept beside
+        // the share (a backup's `total`) is one the package proves. A record that states none (0)
+        // says nothing to compare.
+        if n != 0 && n != seats {
+            return Err(ShareCheck::PackageInconsistent);
+        }
+        let n = seats;
         let canon =
             crate::creation::pkp_of(pubkeys, t, n).map_err(|_| ShareCheck::PackageInconsistent)?;
         let vault: [u8; 32] = group_key.try_into().map_err(|_| ShareCheck::Malformed)?;
@@ -2959,6 +2978,7 @@ pub mod recovery {
                 seat,
                 group_key,
                 t,
+                v.pubkeys.verifying_shares().len() as u16,
             )
         }
 
@@ -3068,15 +3088,15 @@ pub mod recovery {
             let pk = v.pubkeys.serialize().unwrap();
             let kp = v.kps[&seat(1)].serialize().unwrap();
             assert_eq!(
-                check_share_bundle(b"nope", &pk, 1, &v.group_key, 2),
+                check_share_bundle(b"nope", &pk, 1, &v.group_key, 2, 3),
                 Err(ShareCheck::Malformed)
             );
             assert_eq!(
-                check_share_bundle(&kp, b"nope", 1, &v.group_key, 2),
+                check_share_bundle(&kp, b"nope", 1, &v.group_key, 2, 3),
                 Err(ShareCheck::Malformed)
             );
             assert_eq!(
-                check_share_bundle(&kp, &pk, 0, &v.group_key, 2),
+                check_share_bundle(&kp, &pk, 0, &v.group_key, 2, 3),
                 Err(ShareCheck::Malformed)
             );
         }
@@ -3287,6 +3307,50 @@ pub mod recovery {
                     Ok(()),
                     "seat {s}"
                 );
+            }
+        }
+
+        /// A vault over the seat limit is refused as inconsistent.
+        #[test]
+        fn a_vault_over_the_seat_limit_is_refused() {
+            let top = seal::share_sig::IMPORT_N_MAX;
+            let v = vault(top, 2);
+            assert_eq!(check(&v.kps[&seat(1)], &v, 1, &v.group_key, 2), Ok(()));
+            let v = vault(top + 1, 2);
+            assert_eq!(
+                check(&v.kps[&seat(1)], &v, 1, &v.group_key, 2),
+                Err(ShareCheck::PackageInconsistent)
+            );
+        }
+
+        /// A package longer than the most seats take is refused by its length, and one of the most
+        /// seats fits. Bytes just over the limit are not a package, and the refusal is the
+        /// package's, not a malformed one.
+        #[test]
+        fn a_package_longer_than_the_seat_limit_allows_is_refused_by_its_length() {
+            let top = vault(seal::share_sig::IMPORT_N_MAX, 2);
+            assert!(top.pubkeys.serialize().unwrap().len() <= PACKAGE_BYTES_MAX);
+            let v = vault(3, 2);
+            let kp = v.kps[&seat(1)].serialize().unwrap();
+            let longer = vec![0u8; PACKAGE_BYTES_MAX + 1];
+            assert_eq!(
+                check_share_bundle(&kp, &longer, 1, &v.group_key, 2, 3),
+                Err(ShareCheck::PackageInconsistent)
+            );
+        }
+
+        /// The seat count a share's record states must be the package's: a count kept beside the
+        /// share cannot be any integer. A record that states none (0) says nothing to compare.
+        #[test]
+        fn the_seat_count_a_record_states_must_be_the_packages() {
+            let v = vault(3, 2);
+            let kp = v.kps[&seat(1)].serialize().unwrap();
+            let pk = v.pubkeys.serialize().unwrap();
+            let run = |n| check_share_bundle(&kp, &pk, 1, &v.group_key, 2, n);
+            assert_eq!(run(3), Ok(()));
+            assert_eq!(run(0), Ok(()));
+            for n in [1u16, 2, 4, 32, 65535] {
+                assert_eq!(run(n), Err(ShareCheck::PackageInconsistent), "n = {n}");
             }
         }
 
@@ -8028,8 +8092,9 @@ mod js_recovery {
         seat: u16,
         group_key: &[u8],
         t: u16,
+        n: u16,
     ) -> Result<(), JsValue> {
-        recovery::check_share_bundle(key_package, pubkeys, seat, group_key, t)
+        recovery::check_share_bundle(key_package, pubkeys, seat, group_key, t, n)
             .map_err(|c| JsValue::from_str(c.code()))
     }
 
