@@ -22,7 +22,7 @@ import { dkg2of3, dkgFirstSpendKey, dkgOtherPczt, OTHER_EXPIRY, dkgProvenPczt, d
 import { VECTOR_EXPIRY, honestExpiry, withExpiry, pinClock, unpinClock } from './test-vectors'
 import { parseAlphas } from './signing'
 import { bytesToHex, parseSignRequest, RESPONSE_KIND } from './net-sign'
-import { OpenVaultError } from './signing-refusal'
+import { OpenVaultError, describeSigningError } from './signing-refusal'
 import { SigningMachine, refusalKey, type SignPreview, type SigningDeps } from './signing-machine'
 import type { GateDecision } from './approved-payment'
 import { codeAt, codeOf } from './source-scan'
@@ -103,7 +103,7 @@ const varint = (v: number): number[] => {
   }
 }
 const PAY = {
-  label: 'utest1cx3tarwlxt8vw60ugpddnsjemj3aum5nhkwpdyy0kn0urhhq27lu0q3ajv4whnav4mschgsnum4tvt5l22zs47ccltyfrxqwkcal5m47',
+  label: 'u1wzd0dt6javuc5cm874tu8p9udwfhz9a6kxfhm25lwypzkx0mt34s4e58a7vepe2m2yhm7ve7z3mqhpmuv4d92hrwrmzp5pjpygh7jnl7',
   recipient: 'eb843eb1c03fb58b1f844c511913d20c16a1d61df9cd2b826c0f7d6d82b7746c91b64bb0117134c34fec8b',
   value: 100_000_000,
   enc200: '953a8a094e6cd4c29227f458586981a1d46a06cd447d9101d9c58c34984b6855',
@@ -709,7 +709,9 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
     bus.post('helper', signRequestFor(withExpiry(dkgProvenPczt())).json)
     await runCeremony(A, B, bus)
     expect(A.sig).toBeNull()
+    // A record it could not keep ends this device's part: the final refusal, as a withdrawal does.
     expect(A.errors).toContain('net.err.recordFailed')
+    expect(A.errors.every((k) => describeSigningError(k, (x) => x).kind === 'refusal')).toBe(true)
     expect(bus.msgs.some((m) => m.from === 'A' && m.data.includes('"s2"'))).toBe(false)
   })
 
@@ -2150,8 +2152,8 @@ describe('SigningMachine - the round-1 handle', () => {
     expect(bus.msgs.some((m) => m.from === 'B' && /"type":"s2"/.test(m.data)), 'no share without the nonce').toBe(false)
   })
 
-  it('a withdrawn consent frees the handle, and a record that could not be kept does not', async () => {
-    for (const [flag, held] of [['recordWithdrawn', false], ['recordFails', true]] as const) {
+  it('a withdrawn consent frees the handle, and so does a record that could not be kept, and no later package is answered', async () => {
+    for (const [flag, held] of [['recordWithdrawn', false], ['recordFails', false]] as const) {
       const { s0, s1, groupVk, pubkeys } = dkg2of3()
       const bus = new Bus()
       const A = makeDevice('A', bus, () => ({ keyPackage: s0.keyPackage(), groupVk, pubkeys }))
@@ -2166,6 +2168,13 @@ describe('SigningMachine - the round-1 handle', () => {
       await pump(B, bus)
       expect(bus.msgs.some((m) => m.from === 'B' && /"type":"s2"/.test(m.data)), `${flag}: no share`).toBe(false)
       expect(handleOf(B) !== null, `${flag}: handle held`).toBe(held)
+      // A later package gets no share, whichever way the record failed.
+      B.recordFails = false
+      B.recordWithdrawn = false
+      const sp = bus.msgs.find((m) => /"type":"sp"/.test(m.data))!
+      bus.post(sp.from, sp.data)
+      await pump(B, bus)
+      expect(bus.msgs.some((m) => m.from === 'B' && /"type":"s2"/.test(m.data)), `${flag}: none afterwards`).toBe(false)
     }
   })
 

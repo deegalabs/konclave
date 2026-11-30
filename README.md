@@ -389,7 +389,7 @@ konclave/
 A working, mainnet-proven prototype. The core runs through the UI for **payment and payroll**:
 propose → validate (continuous) → approve/refuse (real quorum, with expiry) → **sign (FROST with the
 shares of `t` members, sealed at rest)** → account (ledger + itemized CSV). A desktop app also
-ships, on **Tauri**, since v0.2.0 (now v0.20.0, a pre-release; Windows, Linux and Apple Silicon
+ships, on **Tauri**, since v0.2.0 (now v0.25.0, a pre-release; Windows, Linux and Apple Silicon
 macOS installers, none of them code-signed or notarized; open: embedding the orchestrator and the OS
 keychain (#212), live per-platform hardware validation and signed installers (#606), so the website
 does not offer the download yet). CI gates the whole repo on every push
@@ -419,6 +419,7 @@ made with an AI assistant are welcome on the same terms:
 - [DEPLOY.md](DEPLOY.md): hosting and CI · [docs/archive/zechub-3.0-submission.md](docs/archive/zechub-3.0-submission.md): the ZecHub Hackathon 3.0 submission page, archived in its last state
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the three layers · [docs/ROADMAP.md](docs/ROADMAP.md): build plan
 - [docs/DIAGRAMS.md](docs/DIAGRAMS.md): system flow in Mermaid · [docs/VERTICAL_SLICE.md](docs/VERTICAL_SLICE.md): the first mainnet transaction
+- [docs/WHAT_IS_PROVEN.md](docs/WHAT_IS_PROVEN.md): what you can check, what is open, and what we do not claim, on one page
 - [SECURITY.md](SECURITY.md): posture and reporting · [CLAUDE.md](CLAUDE.md): project memory and context
 
 ## License

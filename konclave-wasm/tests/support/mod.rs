@@ -118,9 +118,19 @@ pub fn bundle(plan: &Plan) -> orchard::pczt::Bundle {
         b.add_spend_unwitnessed(key.fvk.clone(), note)
             .expect("a spend");
     }
+    // The vault's own key for what it spends, as a wallet writes it.
+    let own_key = plan
+        .spends
+        .first()
+        .map(|(key, _)| key.fvk.to_ovk(Scope::External));
     for (addr, value) in &plan.outputs {
-        b.add_output(None, *addr, NoteValue::from_raw(*value), EMPTY_MEMO)
-            .expect("an output");
+        b.add_output(
+            own_key.clone(),
+            *addr,
+            NoteValue::from_raw(*value),
+            EMPTY_MEMO,
+        )
+        .expect("an output");
     }
     for (key, value) in &plan.changes {
         b.add_change_output(

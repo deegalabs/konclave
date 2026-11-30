@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 // The signing sheet says it is modal, so it moves focus in, traps Tab, closes on
 // Escape only when nothing is running, returns focus to the opener, and does not let "Sign" turn into
 // "Send" in silence.
-const PAY = 'utest1cx3tarwlxt8vw60ugpddnsjemj3aum5nhkwpdyy0kn0urhhq27lu0q3ajv4whnav4mschgsnum4tvt5l22zs47ccltyfrxqwkcal5m47'
+const PAY = 'u1wzd0dt6javuc5cm874tu8p9udwfhz9a6kxfhm25lwypzkx0mt34s4e58a7vepe2m2yhm7ve7z3mqhpmuv4d92hrwrmzp5pjpygh7jnl7'
 const st = vi.hoisted(() => ({
   bg: {} as Record<string, unknown>,
   active: true,

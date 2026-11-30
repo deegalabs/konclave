@@ -232,7 +232,7 @@ export function approvalDecision(signed: string, sighash: string): string;
  * `not-this-quorum`, `share-does-not-derive`, `package-inconsistent`) and never key material. The device runs it on
  * every import and every unlock; the rule is `recovery::check_share_bundle`.
  */
-export function checkShareBundle(key_package: Uint8Array, pubkeys: Uint8Array, seat: number, group_key: Uint8Array, t: number): void;
+export function checkShareBundle(key_package: Uint8Array, pubkeys: Uint8Array, seat: number, group_key: Uint8Array, t: number, n: number): void;
 
 /**
  * Whether this viewing key is the vault's for this device: the check `readForSigning` makes
@@ -555,7 +555,7 @@ export interface InitOutput {
     readonly testvault_pubkeys: (a: number) => [number, number];
     readonly __wbg_recoverycombiner_free: (a: number, b: number) => void;
     readonly __wbg_recoveryhelper_free: (a: number, b: number) => void;
-    readonly checkShareBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
+    readonly checkShareBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly recoverycombiner_addSigma: (a: number, b: number, c: number) => void;
     readonly recoverycombiner_keyPackage: (a: number) => [number, number, number, number];
     readonly recoverycombiner_new: (a: number, b: number, c: number, d: number) => number;

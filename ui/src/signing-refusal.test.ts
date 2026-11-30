@@ -66,10 +66,10 @@ describe('describeSigningError', () => {
     expect(ptBR['net.err.approvalUnknown']).not.toMatch(/não indica adulteração/)
   })
 
-  it('an output mismatch also covers a payment its recipient could not open', () => {
+  it('an output mismatch also covers a payment that could not be opened', () => {
     // `[undecryptable]` maps here (refusalKey), so the message has to name that case too.
-    expect(en['net.err.outputMismatch']).toMatch(/could not open/)
-    expect(ptBR['net.err.outputMismatch']).toMatch(/não conseguiria abri-lo/)
+    expect(en['net.err.outputMismatch']).toMatch(/could not be opened/)
+    expect(ptBR['net.err.outputMismatch']).toMatch(/não pode ser aberto/)
   })
 })
 
