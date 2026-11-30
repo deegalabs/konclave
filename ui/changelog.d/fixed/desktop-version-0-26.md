@@ -1,0 +1,1 @@
+- **The home page links to the 0.26.0 desktop installers.** It named 0.25.0 after 0.26.0 was published; it now names 0.26.0, and so do the README and the guide.

@@ -47,7 +47,7 @@ into the browser. See §8 for how those become the two delivery shells.
 | `sdk/` | `@konclave/frost` - the WASM core packaged as a reusable browser SDK. | - |
 | `mcp-server/` | MCP "AI treasurer": reads + proposes, deliberately **no** sign/send tool (single-agent-proof). | - |
 | `helper-server/` | The hosted **coordinator** (the helper; Architecture B, ADR-0006): registers a browser-DKG vault by its group key, keeps a view-only wallet, and builds/proves/broadcasts while the browsers sign. Deployed on Railway. It never receives, derives or stores a share; it holds the vault's viewing key and builds what the quorum signs; since #388 it gates its reads behind the per-vault `readKey`. | 2 |
-| `src-tauri/` | The desktop shell (Tauri), now **v0.25.0** (a pre-release, not code-signed or notarized), around the same `ui/`. Optional native shell; the web app is the primary delivery (ADR-0005). Open: embedding the orchestrator and the OS keychain (#212), per-platform hardware validation, and signed installers (#606). | - |
+| `src-tauri/` | The desktop shell (Tauri), now **v0.26.0** (a pre-release, not code-signed or notarized), around the same `ui/`. Optional native shell; the web app is the primary delivery (ADR-0005). Open: embedding the orchestrator and the OS keychain (#212), per-platform hardware validation, and signed installers (#606). | - |
 
 ## 3. What travels vs. what stays (trust model)
 
