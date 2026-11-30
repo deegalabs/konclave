@@ -556,7 +556,7 @@ role   = "register: derive the Orchard address + UFVK from the group key (`gener
 # what a build of this source produced. CI rebuilds and compares on every push.
 [wasm]
 wasm_pack     = "0.13.1"
-source_digest = "297e389c405175bebca9d7ab46c320364faa85a1e80bfbe97e51bfd394ff02c4"
+source_digest = "febd9b408e4a50cc559c8d1ec0cebc753fc40a805785783b2eb3c5c94ee2401b"
 
 [[wasm_file]]
 name   = "README.md"
@@ -565,23 +565,23 @@ bytes  = 2826
 
 [[wasm_file]]
 name   = "konclave_wasm.d.ts"
-sha256 = "b6eaac005c5b289fe2568b837c28552bac216a4314ddca5c26d0bda07ebdc003"
-bytes  = 32623
+sha256 = "00bc384feec5fc793f9074a16df9182924b80b806ce5521c3dd4480ae0fdbd2a"
+bytes  = 32645
 
 [[wasm_file]]
 name   = "konclave_wasm.js"
-sha256 = "9c8eeaafb0950d322aaf7ecdf7203a66365c50ac08781979e291b59f3b51513f"
-bytes  = 79892
+sha256 = "094b05f32818d73b9581cde81d7775829348c2d89cc1bf12be1a33a56c3a3691"
+bytes  = 79919
 
 [[wasm_file]]
 name   = "konclave_wasm_bg.wasm"
-sha256 = "1f9aeac48ae465ad81c50eb1b967222002f3437fc0e03aa61b7280c1ccdca9c3"
-bytes  = 1560940
+sha256 = "15612beb25bd003949a9ef074a16cee4db10be96af5f0ae32cce8d5b305710cb"
+bytes  = 1562411
 
 [[wasm_file]]
 name   = "konclave_wasm_bg.wasm.d.ts"
-sha256 = "c7a2e4b1f98387d1a27832e616d5cb54554e23b56d6687226980f68c46044747"
-bytes  = 10795
+sha256 = "e7be25fde6a2401959cc8b356e5aac84e733d6583f50272a27797b4463e29e4f"
+bytes  = 10806
 
 [[wasm_file]]
 name   = "package.json"

@@ -1044,15 +1044,16 @@ export function approvalDecision(signed, sighash) {
  * @param {number} seat
  * @param {Uint8Array} group_key
  * @param {number} t
+ * @param {number} n
  */
-export function checkShareBundle(key_package, pubkeys, seat, group_key, t) {
+export function checkShareBundle(key_package, pubkeys, seat, group_key, t, n) {
     const ptr0 = passArray8ToWasm0(key_package, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passArray8ToWasm0(pubkeys, wasm.__wbindgen_malloc);
     const len1 = WASM_VECTOR_LEN;
     const ptr2 = passArray8ToWasm0(group_key, wasm.__wbindgen_malloc);
     const len2 = WASM_VECTOR_LEN;
-    const ret = wasm.checkShareBundle(ptr0, len0, ptr1, len1, seat, ptr2, len2, t);
+    const ret = wasm.checkShareBundle(ptr0, len0, ptr1, len1, seat, ptr2, len2, t, n);
     if (ret[1]) {
         throw takeFromExternrefTable0(ret[0]);
     }
