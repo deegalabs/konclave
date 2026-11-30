@@ -389,7 +389,7 @@ konclave/
 A working, mainnet-proven prototype. The core runs through the UI for **payment and payroll**:
 propose → validate (continuous) → approve/refuse (real quorum, with expiry) → **sign (FROST with the
 shares of `t` members, sealed at rest)** → account (ledger + itemized CSV). A desktop app also
-ships, on **Tauri**, since v0.2.0 (now v0.20.0, a pre-release; Windows, Linux and Apple Silicon
+ships, on **Tauri**, since v0.2.0 (now v0.25.0, a pre-release; Windows, Linux and Apple Silicon
 macOS installers, none of them code-signed or notarized; open: embedding the orchestrator and the OS
 keychain (#212), live per-platform hardware validation and signed installers (#606), so the website
 does not offer the download yet). CI gates the whole repo on every push
