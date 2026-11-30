@@ -40,6 +40,21 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
+## [0.26.0] 2026-11-30
+
+### Security
+
+- **A device checks the address it shows for a payment more strictly.**
+- **Opening a backup is steadier.**
+- **A device reads the outputs of a transaction more fully before it signs, and refuses one it does not account for.**
+- **A device checks more of each payment before it signs, and says so when it refuses.**
+- **The signing panel handles messages it cannot read more steadily.**
+- **A device that cannot record a signature now stops signing that payment and says so.**
+
+### Fixed
+
+- **The home page links to the current desktop installers.** From 0.21.0 to 0.25.0 it still offered the 0.20.0 installers and named 0.20.0 in the help; it now names 0.25.0, the latest published desktop release, and so do the README and the guide.
+
 ## [0.25.0] 2026-11-25
 
 ### Security

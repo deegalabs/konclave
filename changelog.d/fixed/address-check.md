@@ -1,1 +1,0 @@
-- **A device checks the address it shows for a payment more strictly.**
