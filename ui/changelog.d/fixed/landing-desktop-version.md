@@ -1,1 +1,0 @@
-- **The home page links to the current desktop installers.** From 0.21.0 to 0.25.0 it still offered the 0.20.0 installers and named 0.20.0 in the help; it now names 0.25.0, the latest published desktop release, and so do the README and the guide.

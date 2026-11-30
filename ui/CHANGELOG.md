@@ -51,6 +51,10 @@ history to tidy it is how context gets lost.
 - **The signing panel handles messages it cannot read more steadily.**
 - **A device that cannot record a signature now stops signing that payment and says so.**
 
+### Fixed
+
+- **The home page links to the current desktop installers.** From 0.21.0 to 0.25.0 it still offered the 0.20.0 installers and named 0.20.0 in the help; it now names 0.25.0, the latest published desktop release, and so do the README and the guide.
+
 ## [0.25.0] 2026-11-25
 
 ### Security
