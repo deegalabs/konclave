@@ -1,0 +1,1 @@
+- **A device checks more of each payment before it signs, and says so when it refuses.**

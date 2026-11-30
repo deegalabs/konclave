@@ -3934,8 +3934,7 @@ pub mod pczt_bridge {
             }
             let value = o.value().map(|v| v.inner());
             // A paying output must open, and what it opens to is the memo the recipient will read.
-            // Padding carries no memo worth reading, and a zero-value output paired with an
-            // external spend has a random ciphertext by design, so neither is opened.
+            // An output of no value is read by `read_remaining_outputs`, once the fee is settled.
             let memo = if value.unwrap_or(0) > 0 {
                 let opened = open_output(action).ok_or_else(|| {
                     format!(
@@ -3961,6 +3960,24 @@ pub mod pczt_bridge {
         let shape =
             konclave_seal::spends::bundle_shape(bundle, ironwood, tx_version, receivers, key)?;
         debug_assert_eq!(shape.len(), fee.actions);
+        // On the reading a device signs on, every output with a value opens with the vault's own
+        // key. After the spends are read, so a key that is not the vault's is refused for that first.
+        if let konclave_seal::spends::SpendKey::Vault(fvk) = key {
+            for (i, action) in bundle.actions().iter().enumerate() {
+                let o = action.output();
+                let ours = o.recipient().as_ref().is_some_and(|a| {
+                    receivers.is_some_and(|rs| rs.contains(&a.to_raw_address_bytes()))
+                });
+                if o.value().is_some_and(|v| v.inner() > 0)
+                    && !ours
+                    && !opens_with_vault_key(action, fvk, *bundle.bundle_version())
+                {
+                    return Err(format!(
+                        "[undecryptable] {pool} output {i} could not be opened with the vault's viewing key"
+                    ));
+                }
+            }
+        }
         Ok((out, shape, fee.value_balance))
     }
 
@@ -4007,6 +4024,68 @@ pub mod pczt_bridge {
         let pk_d = D::get_pk_d(note);
         zcash_note_encryption::try_output_recovery_with_pkd_esk(&domain, pk_d, esk, action)
             .map(|(_, _, memo)| memo)
+    }
+
+    /// Read every output that carries no value, and refuse one this device does not account for.
+    /// One that does not open is accounted for only in an action whose spend awaits this vault's
+    /// signature, and only when it pays the recipient of the note that spend consumes, which the
+    /// spend's nullifier binds (`bundle_shape`). In any other action nothing this device checks
+    /// binds the spend's recipient, so it is not a reason to accept. Run after the fee and the
+    /// action count are settled.
+    fn read_remaining_outputs(
+        pool: &str,
+        bundle: &orchard::pczt::Bundle,
+        receivers: Option<&[[u8; 43]]>,
+    ) -> Result<(), String> {
+        let awaiting = konclave_seal::spends::spends_to_sign(bundle)?;
+        for (i, action) in bundle.actions().iter().enumerate() {
+            let o = action.output();
+            if o.value().is_some_and(|v| v.inner() > 0) {
+                continue;
+            }
+            let Some(memo) = open_output(action) else {
+                if awaiting.iter().any(|(j, _)| *j == i)
+                    && o.recipient().is_some()
+                    && o.recipient() == action.spend().recipient()
+                {
+                    continue;
+                }
+                return Err(format!(
+                    "[shape] {pool} output {i} is not one this device accepts"
+                ));
+            };
+            let ours = o.recipient().as_ref().is_some_and(|a| {
+                receivers.is_some_and(|rs| rs.contains(&a.to_raw_address_bytes()))
+            });
+            if !ours && !is_blank_memo(&memo) {
+                return Err(format!(
+                    "[shape] {pool} output {i} is not one this device accepts"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the vault, holding `fvk`, opens this output with a key of its own.
+    fn opens_with_vault_key(
+        action: &orchard::pczt::Action,
+        fvk: &orchard::keys::FullViewingKey,
+        version: orchard::bundle::BundleVersion,
+    ) -> bool {
+        use orchard::keys::{PreparedIncomingViewingKey, Scope};
+        [Scope::External, Scope::Internal].into_iter().any(|scope| {
+            let ivk = PreparedIncomingViewingKey::new(&fvk.to_ivk(scope));
+            matches!(action.decrypt_output_with_ivk(&ivk, version), Ok(Some(_)))
+                || matches!(
+                    action.recover_output_with_ovk(&fvk.to_ovk(scope), version),
+                    Ok(Some(_))
+                )
+        })
+    }
+
+    /// Whether a memo has nothing in it to read: all zero, or the empty memo of ZIP 302.
+    fn is_blank_memo(memo: &[u8; 512]) -> bool {
+        memo.iter().all(|b| *b == 0) || (memo[0] == 0xf6 && memo[1..].iter().all(|b| *b == 0))
     }
 
     /// A memo as the proposal records it: the text, `""` for the empty memo, and `None` for any
@@ -4116,7 +4195,9 @@ pub mod pczt_bridge {
 
     /// `read_payment_with` with how the spends are checked named. A reading that signs nothing (a
     /// preview, the SDK's) has no key to check spends with and passes `SpendKey::NotChecked`; the one
-    /// a device signs on never does.
+    /// a device signs on never does. The check that every paying output opens with the vault's key
+    /// runs for `SpendKey::Vault` only, so a signing path must pass the key: with none, a spend of
+    /// the vault is refused before this check is reached (`SpendKey::Absent`).
     pub fn read_payment_under(
         rules: &NetworkRules,
         pczt_bytes: &[u8],
@@ -4199,6 +4280,11 @@ pub mod pczt_bridge {
             &accepted,
             &rules.every_accepted_marginal_fee(),
         )?;
+        for &(ironwood_pool, pool) in pools {
+            with_bundle(&pczt, ironwood_pool, |b| {
+                read_remaining_outputs(pool, b, receivers)
+            })?;
+        }
         let actions = shapes.iter().map(|s| s.len()).sum();
         Ok(Payment {
             outputs,
@@ -4421,9 +4507,10 @@ pub mod pczt_bridge {
 
         let addr = ZcashAddress::try_from_encoded(ua.trim())
             .map_err(|e| format!("not a Zcash address: {e}"))?;
+        // This build signs for mainnet.
         let OrchardOnly(bytes) = addr
-            .convert::<OrchardOnly>()
-            .map_err(|e| format!("no Orchard receiver: {e}"))?;
+            .convert_if_network::<OrchardOnly>(zcash_protocol::consensus::NetworkType::Main)
+            .map_err(|e| format!("no Orchard receiver on this network: {e}"))?;
         Ok(hex::encode(bytes))
     }
 
@@ -5082,6 +5169,28 @@ pub mod pczt_bridge {
             assert!(ua_receiver("t1KsBQjhRZ1Y3vFPnGjbn6h9gK8FBS3W6xr").is_err());
         }
 
+        /// The unified address `native` written again for the network `other`.
+        fn written_for(native: &str, other: zcash_protocol::consensus::NetworkType) -> String {
+            use zcash_address::unified::{Address, Encoding};
+            let (_, _, unified) = Address::decode(native).expect("a unified address");
+            unified.encode(&other)
+        }
+
+        #[test]
+        fn an_address_must_be_of_this_network() {
+            use zcash_protocol::consensus::NetworkType;
+            // An address written for another network is refused.
+            let main = "u1evdt2sqv0hgjvmg9uhl50q7xlawxaehlvk7eldmwspz58w374kylvy0fm8mncqggldputmy5uztk384s6k7k9kkr9al5559n6cpfnkc5";
+            let receiver = ua_receiver(main).expect("an address of this network decodes");
+            assert_eq!(receiver.len(), 86);
+            for other in [NetworkType::Test, NetworkType::Regtest] {
+                let elsewhere = written_for(main, other);
+                assert_ne!(elsewhere, main);
+                let e = ua_receiver(&elsewhere).unwrap_err();
+                assert!(e.starts_with("no Orchard receiver on this network"), "{e}");
+            }
+        }
+
         #[test]
         fn describe_outputs_rejects_garbage() {
             assert!(describe_outputs(b"not a pczt").is_err());
@@ -5186,6 +5295,95 @@ pub mod pczt_bridge {
         }
 
         #[test]
+        fn an_output_outside_the_payment_is_refused() {
+            // Each output is read, whatever it is worth. The first assertion is the rule; the
+            // others guard against refusing what a payment legitimately carries.
+            let outside = include_bytes!("../tests/vectors/ironwood_single_spend.extra_a.pczt");
+            let blank = include_bytes!("../tests/vectors/ironwood_single_spend.extra_b.pczt");
+            assert_refused(outside, "[shape]");
+            let read = describe_outputs(blank);
+            assert!(read.is_ok(), "{:?}", read.err());
+            // The same fixture, read with the vault's own receiver list.
+            let (pay, _) = payment_and_change();
+            let own: [u8; 43] = pay.recipient.clone().try_into().unwrap();
+            let read = read_payment_with(
+                &MAINNET,
+                outside,
+                FIXTURE_CLOCK,
+                Some(&[own]),
+                Some(&fvk_in(IW_PROVEN)),
+            );
+            assert!(read.is_ok(), "{:?}", read.err());
+        }
+
+        /// `bytes` with the sealed text of the first output of no value that satisfies `pick`
+        /// altered, so that output no longer opens.
+        fn with_unopenable_output(
+            bytes: &[u8],
+            pick: impl Fn(&orchard::pczt::Action) -> bool,
+        ) -> Option<Vec<u8>> {
+            let mut sealed: Option<Vec<u8>> = None;
+            Signer::new(Pczt::parse(bytes).unwrap())
+                .sign_ironwood_with(|_, bundle, _| {
+                    for a in bundle.actions() {
+                        if sealed.is_none()
+                            && a.output().value().map(|v| v.inner()) == Some(0)
+                            && pick(a)
+                        {
+                            sealed =
+                                Some(a.output().encrypted_note().enc_ciphertext.as_ref().to_vec());
+                        }
+                    }
+                    Ok::<(), OErr>(())
+                })
+                .unwrap();
+            let sealed = sealed?;
+            let mut altered = sealed.clone();
+            let last = altered.len() - 1;
+            altered[last] ^= 1;
+            Some(patch_once(bytes, &sealed, &altered))
+        }
+
+        #[test]
+        fn an_output_that_does_not_open_is_read_against_its_spend() {
+            let (pay, _) = payment_and_change();
+            let own: [u8; 43] = pay.recipient.clone().try_into().unwrap();
+            let own = [own];
+            let outside = include_bytes!("../tests/vectors/ironwood_single_spend.extra_a.pczt");
+            let blank = include_bytes!("../tests/vectors/ironwood_single_spend.extra_b.pczt");
+            let read = |bytes: &[u8]| {
+                read_payment_with(
+                    &MAINNET,
+                    bytes,
+                    FIXTURE_CLOCK,
+                    Some(&own),
+                    Some(&fvk_in(IW_PROVEN)),
+                )
+            };
+            // An output to someone other than the recipient of the note its action spends, which
+            // does not open, is refused.
+            let to_another = |a: &orchard::pczt::Action| {
+                a.output().recipient() != a.spend().recipient()
+                    && !a
+                        .output()
+                        .recipient()
+                        .as_ref()
+                        .is_some_and(|r| own.contains(&r.to_raw_address_bytes()))
+            };
+            for fixture in [&outside[..], &blank[..]] {
+                if let Some(altered) = with_unopenable_output(fixture, to_another) {
+                    let err = read(&altered)
+                        .expect_err("an output that does not open and goes elsewhere");
+                    assert!(err.starts_with("[shape]"), "{err}");
+                }
+            }
+            assert!(
+                with_unopenable_output(outside, to_another).is_some(),
+                "the fixture has an output of no value to someone else"
+            );
+        }
+
+        #[test]
         fn a_patched_field_leaves_the_signature_unchanged() {
             // The premise of every test below, checked rather than assumed: if patching a field
             // changed the sighash, the attack would not exist and the tests would prove nothing.
@@ -5241,13 +5439,13 @@ pub mod pczt_bridge {
             assert_refused(&tampered, "[commitment]");
         }
 
-        /// A real testnet unified address whose only receiver is `receiver`.
-        fn testnet_ua(receiver: &[u8]) -> String {
+        /// A real mainnet unified address whose only receiver is `receiver`.
+        fn mainnet_ua(receiver: &[u8]) -> String {
             use zcash_address::unified::{Address, Encoding, Receiver, Revision, Uitem};
             let r: [u8; 43] = receiver.try_into().unwrap();
             Address::try_from_items(Revision::R0, vec![Uitem::Data(Receiver::Orchard(r))])
                 .unwrap()
-                .encode(&zcash_protocol::consensus::NetworkType::Test)
+                .encode(&zcash_protocol::consensus::NetworkType::Main)
         }
 
         /// The fixture's payment label, as it sits on the wire: `Some(len ++ utf8)`.
@@ -5266,7 +5464,7 @@ pub mod pczt_bridge {
                 .into_iter()
                 .find_map(|o| o.address)
                 .unwrap();
-            let other = testnet_ua(&chg.recipient);
+            let other = mainnet_ua(&chg.recipient);
             assert_ne!(other, label);
             let tampered = patch_once(IW_PROVEN, &label_wire(&label), &label_wire(&other));
             assert_refused(&tampered, "[label]");
@@ -6526,6 +6724,26 @@ pub mod pczt_bridge {
         }
 
         #[test]
+        fn every_payment_opens_with_the_vault_key() {
+            // Each output of a payment opens with the vault's own key. The second fixture is the
+            // first with one output written so that it does not.
+            let fvk = fvk_in(OR_MAINNET_TWO);
+            let read =
+                |pczt: &[u8]| read_payment_with(&MAINNET, pczt, FIXTURE_CLOCK, None, Some(&fvk));
+            assert!(
+                read(OR_MAINNET_TWO).is_ok(),
+                "{:?}",
+                read(OR_MAINNET_TWO).err()
+            );
+            let other = include_bytes!("../tests/vectors/orchard_mainnet_two_spend.other_a.pczt");
+            let e = read(other).unwrap_err();
+            assert!(e.starts_with("[undecryptable]"), "{e}");
+            // A reading that signs nothing holds no key and asks nothing more.
+            let preview = read_payment(other);
+            assert!(preview.is_ok(), "{:?}", preview.err());
+        }
+
+        #[test]
         fn the_device_reads_each_paying_outputs_memo() {
             // The honest fixture's payment and change both open, and each carries a memo the
             // device can compare with the approved line (empty, here, is still a memo).
@@ -6557,6 +6775,9 @@ pub mod pczt_bridge {
             include_bytes!("../tests/vectors/orchard_mainnet_dkg_single_spend.proven.pczt");
         const OR_MAINNET_TWO: &[u8] =
             include_bytes!("../tests/vectors/orchard_mainnet_two_spend.proven.pczt");
+        // The Foundation's `zcash-sign` output, with one change: the label of the payment output was
+        // written again as the mainnet spelling of the same receiver (four bytes shorter). It is not
+        // byte for byte what that tool wrote.
         const ZF_IW_SPLIT_CHANGE: &[u8] =
             include_bytes!("../tests/vectors/zf_zcash_sign_ironwood_v6.pczt");
 

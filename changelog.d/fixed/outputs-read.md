@@ -1,0 +1,1 @@
+- **A device reads the outputs of a transaction more fully before it signs, and refuses one it does not account for.**

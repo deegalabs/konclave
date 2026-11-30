@@ -93,7 +93,8 @@ export {
    * of the three may be taken from the request. It throws a refusal whose message starts with a
    * bracketed code, among them `[viewingkey]` (no key, and a spend with a value to check),
    * `[viewingkeywrong]` (a key that is not this vault's), `[receivers]` (your device has no
-   * recorded receivers to check it with), `[commitment]`, `[fee]`, `[expiry]`.
+   * recorded receivers to check it with), `[commitment]`, `[label]`, `[undecryptable]`, `[shape]`,
+   * `[fee]`, `[expiry]`.
    */
   readForSigning,
   /**

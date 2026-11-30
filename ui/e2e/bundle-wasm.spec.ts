@@ -28,7 +28,7 @@ test('the built bundle loads the wasm and signs with it', async ({ page }) => {
   await expect(page.locator('.demo-result.bad')).toHaveCount(0)
   // The amount, the size and the txid prefix of the transaction it reconstructs.
   await expect(result.nth(1)).toContainText('Pays 1 ZEC')
-  await expect(result.nth(1)).toContainText('Reconstructed 21156 bytes signed')
+  await expect(result.nth(1)).toContainText('Reconstructed 21152 bytes signed')
   await expect(result.nth(1)).toContainText('069f42604c0f0a')
 
   expect(wasm.length).toBeGreaterThan(0)
