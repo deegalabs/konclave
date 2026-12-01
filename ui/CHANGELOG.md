@@ -44,16 +44,94 @@ history to tidy it is how context gets lost.
 
 ### Security
 
-- **A device checks the address it shows for a payment more strictly.**
-- **Opening a backup is steadier.**
-- **A device reads the outputs of a transaction more fully before it signs, and refuses one it does not account for.**
-- **A device checks more of each payment before it signs, and says so when it refuses.**
-- **The signing panel handles messages it cannot read more steadily.**
-- **A device that cannot record a signature now stops signing that payment and says so.**
+- **A message in a vault's signing room that the app could not read could stop the devices reading that room from answering later signing requests (from 2 August 2026 until 0.26.0).**
+
+  Since 2 August 2026 the code that signs in the background reads the messages of the vault's signing room one at a time. It first ran on a test page, and in the signing panel members use from 20 August 2026. A message that was not shaped like the ones it expects (the word null, for example) made it fail on that message and stop. Every device that read it with the panel open then stopped answering the requests behind it, until its panel was started again. Reloading the app does that, but before 27 August 2026 a reload read the same message again.
+
+  It could hold up a payment the members had approved for as long as someone kept sending such messages, because a device that has stopped answering does not add its signature. It could not make a device sign anything, change what a payment pays, move funds or expose a key.
+
+  A member of the vault, whoever runs the relay the vault uses, and the coordinator (it is given the room's name when it sends a payment) could do this. So could anyone who knew the id of a vault with no read key (every vault made before 30 August 2026 was one), because that vault's signing room is named from its id. For any other vault the room's name is derived from a secret the members hold. No vault in production was without a read key when we counted on 15 November 2026.
+
+  The panel now reads every room message in one place and sets aside what it cannot use. The messages behind it keep being handled, and a seat whose contribution to a signing the device cannot read no longer stops the other seats from going on.
+
+  To tell if you were affected, look for a signing panel that sat still with no error while other members' devices were open. Nothing in your data changed either way. Fixed in the web app on 30 November 2026. Reload the app. The desktop installers carry it from 0.26.0. Found by V12, an automated code review service, in its review of 0.25.0 on 25 November 2026; we have no report that it was used.
+
+- **After a device could not keep its record of a payment, its screen said nothing was signed as if that were final, and the same payment could still be signed later (from 15 October 2026 until 0.26.0).**
+
+  Before a device gives its signature for a payment it keeps a record of the transaction it is about to sign. Since 15 October 2026, when that record could not be kept (the browser refusing to store data for the site, for example), the device showed "Not signed ... Nothing was signed". The device stayed ready for that signing, so if the same request reached it again it could still give its signature for that same payment. It was the payment the device had already checked and the member had agreed to. No check was skipped, no funds could move beyond what the quorum approved, and no key was exposed. What was wrong was the screen. It showed the outcome as final while the device could still sign that transaction.
+
+  A member, the coordinator or the relay could send that request to the device again. A device that cannot keep its record now ends its part in that signing, whatever the reason, and says so.
+
+  To tell if it applied to you, you would have seen the "Not signed" message after a storage problem. Nothing in your data changed. Fixed on 30 November 2026. Reload the web app. The desktop installers carry it from 0.26.0. Found by V12, an automated code review service, in its review of 0.25.0 on 25 November 2026; we have no report that it was used.
+
+- **A backup file that named a very large group could keep the device that opened it unresponsive for a long time (from 25 November 2026 until 0.26.0).**
+
+  Since 0.25.0 (25 November 2026), opening a backup, or unlocking a vault already saved on the device, checks that the vault's public keys belong together. That check had no limit on how large a group the file could name. A file that named thousands of devices made the page stop responding for as long as the check ran, from seconds for a small file to much longer for a large one, until the tab was closed.
+
+  It happened on the member's own device, to the member who opened that file. It could not open a backup, reveal a share or a secret, or move funds. Closing the tab and not opening the file again left everything as it was. If the file did finish opening and the vault was saved, the same wait came back each time that vault was unlocked, until it was removed from the list of vaults. The list itself still opens.
+
+  Someone who could give a member a backup file and the passphrase it is sealed under could do this, such as a co-member or someone the member had told the passphrase to. Someone who knew the member's passphrase and could change what the browser stores for a saved vault could do the same at unlock. An outsider cannot do it from a distance.
+
+  The check now refuses a file that names more than 32 devices, or whose public keys are longer than 32 devices need, as damaged, before it reads the keys. So the check stays quick whatever group the file names. The create screen has never offered more than 5 devices. Before 12 October 2026 the ceremony took whatever count a hand-edited configuration gave it. From then until 8 November 2026 it accepted up to 32, and it accepts 16 since. The largest group we know of has 4 devices, so the backups of every group we know open as before.
+
+  To tell if it applied to you, you would have seen the page freeze while opening a backup. Nothing in your data changed. Fixed on 30 November 2026. Reload the web app. The desktop installers carry it from 0.26.0. Found by V12, an automated code review service, in its review of 0.25.0 on 25 November 2026; we have no report that it was used.
+
+- **A backup file whose member count was not the vault's could make the app run out of memory every time that vault was opened (from 12 October 2026 until 0.26.0).**
+
+  Since 12 October 2026 a backup records how many members the vault has next to the keys that say it, and the app did not check the two against each other. A file edited to claim a very large number of members imported without complaint, and from then on the tab ran out of memory each time that vault was opened. It stayed that way until the vault was removed from the list of vaults. The list itself still opens.
+
+  It needed the member to import the file with its passphrase, and it needed a coordinator that answers for the vault's id. Whoever made the file could register a vault of their own for it. It could not reveal a share or a secret or move funds, and nothing changed on the network.
+
+  The app now refuses a backup, and a saved vault, whose member count is not the number of members its public keys describe, as damaged. A backup that records no count still opens. The same change as the previous entry carries it.
+
+  To tell if it applied to you, the app would have crashed every time you opened one particular vault. Nothing in your data changed. Fixed on 30 November 2026. Reload the web app. The desktop installers carry it from 0.26.0. Found by an internal review in November 2026; we have no report that it was used.
+
+- **A payment could be built so that the vault's own books could not find it again on the chain (from 4 October 2026 until 0.26.0).**
+
+  The device that signs reads each payment from the transaction itself and checks who it pays, how much and with what memo. Until 0.26.0 it did not check that the vault could read the payment back afterwards with its own viewing key. A payment written without the part the vault needs for that reads correctly to its recipient and to the device, and was signed. A record of the vault rebuilt from the chain then showed money leaving with no destination and no memo. That happens after a restore, or in any wallet that reads the vault's history with its viewing key.
+
+  The payment itself went where the quorum approved. What was lost was the vault's ability to explain it, which is part of keeping its books honest. It moved no funds and exposed no key.
+
+  The coordinator, which builds what the quorum signs, or someone who had taken control of it, could do this. It is not something a member alone or the relay could do. It stays inside the coordinator-trust boundary described under Known limits, and it narrows it.
+
+  Before it signs, the device now requires every output that carries value to be one the vault finds again with its own viewing key. A payment must be readable through the outgoing half of its encrypted text, and its own change must be a note it receives. A reading that signs nothing is unchanged.
+
+  If your vault's history shows a payment with no destination, tell us at security@deegalabs.com. Fixed on 30 November 2026. Reload the web app. The desktop installers carry it from 0.26.0. Found by an internal review on 25 November 2026; we have no report that it was used. We have not looked for evidence of use.
+
+- **A transaction could carry text to an address outside the vault that the member was never shown (from 4 October 2026 until 0.26.0).**
+
+  The device opened an output to read its memo only when the output carried value. An output that carries no value could hold a memo for an address outside the vault. A transaction with one was signed without the member, the approval or the screen ever seeing that text. Once the transaction was mined, whoever held that address could read it. The message could be up to 512 bytes, inside the vault's own transaction.
+
+  It moved no funds and exposed no key. The amounts and recipients the quorum approved were the ones paid.
+
+  The coordinator, which builds what the quorum signs, or someone who had taken control of it, could do this.
+
+  The device now also opens the outputs that carry no value. One that carries a readable memo and is not addressed to one of the vault's own addresses is refused. So is one it cannot open, except where its own spend of the vault accounts for it (see Known limits). This does not change payments with a memo to a recipient, which are shown to the member as before.
+
+  There is no way to tell from the app whether such a transaction was signed. We have not looked for evidence of use.
+
+  Fixed on 30 November 2026. Reload the web app. The desktop installers carry it from 0.26.0. Found by an internal review on 25 November 2026; we have no report that it was used.
+
+- **The signing screen could show an address written for another network as the address of a payment (from 4 October 2026 until 0.26.0).**
+
+  A receiver carries no network, so the same bytes sit behind the address of every network. The device took any of them as the label of a payment, so a payment to a mainnet receiver could appear on the signing screen with a testnet address. The label is outside what the signature covers. The receiver actually paid was the one the quorum approved, so the money did not go anywhere else. No funds moved and no key was exposed. What was wrong was what the member was shown.
+
+  The coordinator, which writes the label, or someone who had taken control of it, could do this.
+
+  The device now takes only an address written for the network this build signs for. If you compared the address on the screen with the one you expected, a testnet address on a mainnet vault would have been the sign.
+
+  Fixed on 30 November 2026. Reload the web app. The desktop installers carry it from 0.26.0. Found by an internal review on 25 November 2026; we have no report that it was used. We have not looked for evidence of use.
 
 ### Fixed
 
 - **The home page links to the current desktop installers.** From 0.21.0 to 0.25.0 it still offered the 0.20.0 installers and named 0.20.0 in the help; it now names 0.25.0, the latest published desktop release, and so do the README and the guide.
+
+### Known limits
+
+- **A device accepts an output of no value that it cannot open only beside a spend of the vault's own that it signs, paying the same address that spend consumes.** Such an output carries no value (its commitment is checked), but its sealed text is not read, so it can hold an unreadable memo. A device refuses an output it cannot account for, and one that carries a readable memo for an address outside the vault. It does not refuse every output that pays an outside address.
+- **A transaction can carry bytes of the coordinator's choosing that this device cannot tell from the random bytes the wallet writes in the same place.** One is the sealed sender field of any output. The other is, in an output of no value that pays back the note its own action spends, its encrypted text. A hostile coordinator can use them to put data it already holds on the chain for someone to read. They move no funds, and the device does not hold a secret that could leak through them.
+- **A backup or a saved vault that names more than 32 devices is refused as damaged.** The create screen has never offered more than 5, and the largest vault we know of has 4. If you hold a vault that names more than 32 devices, do not delete it. Write to security@deegalabs.com and we will help you open it.
+- **These checks tighten what a device verifies about a payment the coordinator built. They do not remove the need to trust the coordinator for it.** The coordinator still builds the transactions the quorum signs, and what the device checks is bounded by what it can read from them. The earlier Known limits on the fee and on the actions of a payment say what that leaves open. Closing that boundary is tracked as #567.
 
 ## [0.25.0] 2026-11-25
 
