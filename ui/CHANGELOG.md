@@ -72,7 +72,7 @@ history to tidy it is how context gets lost.
 
   Someone who could give a member a backup file and the passphrase it is sealed under could do this, such as a co-member or someone the member had told the passphrase to. Someone who knew the member's passphrase and could change what the browser stores for a saved vault could do the same at unlock. An outsider cannot do it from a distance.
 
-  The check now refuses a file that names more than 32 devices, or whose public keys are longer than 32 devices need, as damaged, before it reads the keys. So the check stays quick whatever group the file names. The create screen has never offered more than 5 devices. Before 12 October 2026 the ceremony took whatever count a hand-edited configuration gave it. From then until 8 November 2026 it accepted up to 32, and it accepts 16 since. The largest group we know of has 4 devices, so the backups of every group we know open as before.
+  The check now refuses a file that names more than 32 devices, or whose public keys are longer than 32 devices need, before it reads the keys, and says the copy does not belong to this seat of the vault. So the check stays quick whatever group the file names. The create screen has never offered more than 5 devices. Before 12 October 2026 the ceremony took whatever count a hand-edited configuration gave it. From then until 8 November 2026 it accepted up to 32, and it accepts 16 since. The largest group we know of has 4 devices, so the backups of every group we know open as before.
 
   To tell if it applied to you, you would have seen the page freeze while opening a backup. Nothing in your data changed. Fixed on 30 November 2026. Reload the web app. The desktop installers carry it from 0.26.0. Found by V12, an automated code review service, in its review of 0.25.0 on 25 November 2026; we have no report that it was used.
 
@@ -82,7 +82,7 @@ history to tidy it is how context gets lost.
 
   It needed the member to import the file with its passphrase, and it needed a coordinator that answers for the vault's id. Whoever made the file could register a vault of their own for it. It could not reveal a share or a secret or move funds, and nothing changed on the network.
 
-  The app now refuses a backup, and a saved vault, whose member count is not the number of members its public keys describe, as damaged. A backup that records no count still opens. The same change as the previous entry carries it.
+  The app now refuses a backup whose member count is not the number of members its public keys describe. A backup that records no count still opens. The same change as the previous entry carries it.
 
   To tell if it applied to you, the app would have crashed every time you opened one particular vault. Nothing in your data changed. Fixed on 30 November 2026. Reload the web app. The desktop installers carry it from 0.26.0. Found by an internal review in November 2026; we have no report that it was used.
 
@@ -94,7 +94,7 @@ history to tidy it is how context gets lost.
 
   The coordinator, which builds what the quorum signs, or someone who had taken control of it, could do this. It is not something a member alone or the relay could do. It stays inside the coordinator-trust boundary described under Known limits, and it narrows it.
 
-  Before it signs, the device now requires every output that carries value to be one the vault finds again with its own viewing key. A payment must be readable through the outgoing half of its encrypted text, and its own change must be a note it receives. A reading that signs nothing is unchanged.
+  Before it signs, the device now requires every output that carries value to be one the vault finds again with its own viewing key. A reading that signs nothing is unchanged.
 
   If your vault's history shows a payment with no destination, tell us at security@deegalabs.com. Fixed on 30 November 2026. Reload the web app. The desktop installers carry it from 0.26.0. Found by an internal review on 25 November 2026; we have no report that it was used. We have not looked for evidence of use.
 
@@ -129,8 +129,8 @@ history to tidy it is how context gets lost.
 ### Known limits
 
 - **A device accepts an output of no value that it cannot open only beside a spend of the vault's own that it signs, paying the same address that spend consumes.** Such an output carries no value (its commitment is checked), but its sealed text is not read, so it can hold an unreadable memo. A device refuses an output it cannot account for, and one that carries a readable memo for an address outside the vault. It does not refuse every output that pays an outside address.
-- **A transaction can carry bytes of the coordinator's choosing that this device cannot tell from the random bytes the wallet writes in the same place.** One is the sealed sender field of any output. The other is, in an output of no value that pays back the note its own action spends, its encrypted text. A hostile coordinator can use them to put data it already holds on the chain for someone to read. They move no funds, and the device does not hold a secret that could leak through them.
-- **A backup or a saved vault that names more than 32 devices is refused as damaged.** The create screen has never offered more than 5, and the largest vault we know of has 4. If you hold a vault that names more than 32 devices, do not delete it. Write to security@deegalabs.com and we will help you open it.
+- **A transaction can carry bytes of the coordinator's choosing that this device cannot tell from the random bytes the wallet writes in the same place.** Two of them are the sealed sender field of any output and, in an output of no value that pays back the note its own action spends, its encrypted text. A hostile coordinator can use them to put data it already holds on the chain for someone to read. They move no funds, and the device does not hold a secret that could leak through them.
+- **A backup or a saved vault that names more than 32 devices is refused, with the message that the copy does not belong to this seat of the vault.** The create screen has never offered more than 5, and the largest vault we know of has 4. If you hold a vault that names more than 32 devices, do not delete it. Write to security@deegalabs.com and we will help you open it.
 - **These checks tighten what a device verifies about a payment the coordinator built. They do not remove the need to trust the coordinator for it.** The coordinator still builds the transactions the quorum signs, and what the device checks is bounded by what it can read from them. The earlier Known limits on the fee and on the actions of a payment say what that leaves open. Closing that boundary is tracked as #567.
 
 ## [0.25.0] 2026-11-25
