@@ -23,9 +23,9 @@ const at = (iso: string) => {
 }
 
 describe('the fee estimate is the rule in konclave_seal', () => {
-  it('one payee is three actions, more payees one action each, at the reserve rate', () => {
+  it('one payee is two actions (its output and the change), each more payee one more, at the reserve rate', () => {
     at('2026-11-06T12:00:00Z')
-    expect(estimatedFeeZat(1)).toBe(15_000)
+    expect(estimatedFeeZat(1)).toBe(10_000)
     expect(estimatedFeeZat(2)).toBe(15_000)
     expect(estimatedFeeZat(3)).toBe(20_000)
     expect(estimatedFeeZat(10)).toBe(55_000)
@@ -33,7 +33,7 @@ describe('the fee estimate is the rule in konclave_seal', () => {
 
   it('still reserves 5,000 a action after block 3,590,000, because the device still accepts 5,000', () => {
     at('2027-01-15T12:00:00Z')
-    expect(estimatedFeeZat(1)).toBe(15_000)
+    expect(estimatedFeeZat(1)).toBe(10_000)
   })
 
   it('a clock before the network this app signs for gives no estimate, never a default', () => {
@@ -45,8 +45,8 @@ describe('the fee estimate is the rule in konclave_seal', () => {
   it('the estimator reads the clock on each call and refuses an unusable answer', () => {
     at('2026-11-06T12:00:00Z')
     const est = readFeeEstimator()
-    expect(est?.(1)).toBe(15_000)
-    expect(est?.(0)).toBe(15_000)
+    expect(est?.(1)).toBe(10_000)
+    expect(est?.(0)).toBe(10_000)
     expect(readFeeEstimator(() => 0)).toBeNull()
     expect(readFeeEstimator(() => 1.5)).toBeNull()
     expect(readFeeEstimator(() => Number.NaN)).toBeNull()

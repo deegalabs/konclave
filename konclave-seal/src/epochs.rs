@@ -915,6 +915,46 @@ mod tests {
         );
     }
 
+    // The anchor is a MEASURED block, and these figures were measured outside this code: block
+    // 3,543,405 (NU7's activation) has header time 1,793,932,442 (2026-11-06 02:34:02 UTC), read from
+    // three lightwalletd servers (zec.rocks, na.zec.rocks, eu.zec.rocks) and from blockchair; block
+    // 3,590,000 was mined at 1,795,101,932 (2026-11-19 15:25:32 UTC); the tip was 3,635,269 at
+    // 1,796,233,973 (2026-12-02 17:52:53 UTC). The chain ran about 0.2% slower than 25 s since NU7.
+
+    #[test]
+    fn on_mainnet_the_anchor_is_the_measured_nu7_activation_block() {
+        assert_eq!(MAINNET.anchor.height, NU7_HEIGHT);
+        assert_eq!(MAINNET.anchor.unix, 1_793_932_442);
+        assert_eq!(MAINNET.height_at(1_793_932_442), NU7_HEIGHT);
+        assert_eq!(MAINNET.height_at(1_793_932_442 + 250), NU7_HEIGHT + 10);
+    }
+
+    #[test]
+    fn on_mainnet_measured_blocks_lie_inside_the_window_of_their_own_time() {
+        for (height, unix) in [
+            (NU7_HEIGHT, 1_793_932_442),
+            (3_590_000, 1_795_101_932),
+            (3_635_269, 1_796_233_973),
+        ] {
+            let b = MAINNET.height_bounds(unix);
+            assert!(b.lo <= height && height <= b.top, "{height} at {unix}");
+        }
+    }
+
+    #[test]
+    fn on_mainnet_the_slack_is_hours_not_a_day() {
+        // At the anchor 144 blocks of 25 s; at the measured tip 25 x (144 + ceil(92,061 / 100)).
+        assert_eq!(MAINNET.slack(1_793_932_442), 3_600);
+        assert_eq!(MAINNET.slack(1_796_233_973), 26_625);
+    }
+
+    #[test]
+    fn on_mainnet_a_clock_before_the_nu7_anchor_confirms_nothing() {
+        let b = MAINNET.height_bounds(1_793_932_442 - 1);
+        assert!(b.lo > b.top);
+        assert!(MAINNET.accepted_marginal_fees(1_793_932_442 - 1).is_empty());
+    }
+
     // ZIP 318: a pool crossing's expiry is the same for every wallet in a modulus period, and the
     // period is 34,560 blocks of 75 s before NU7 and 103,680 blocks of 25 s from it (both about 30
     // days; zcash_protocol 0.11.0 zip318.rs:195-211). The device used the first modulus for ever. The
@@ -1223,14 +1263,16 @@ mod tests {
 
     #[test]
     fn the_estimate_is_one_rule_at_the_reserve_rate() {
-        assert_eq!(estimated_actions(0), 3);
-        assert_eq!(estimated_actions(1), 3);
+        // One payee is its output and the change: two actions, what 8fd40a06 and 7ac245ad paid.
+        assert_eq!(estimated_actions(0), 2);
+        assert_eq!(estimated_actions(1), 2);
         assert_eq!(estimated_actions(2), 3);
         assert_eq!(estimated_actions(3), 4);
         assert_eq!(estimated_actions(40), 41);
-        // Before and after the switch the reserve is 5,000 (5,000 stays accepted): 15,000 for one.
-        assert_eq!(MAINNET.estimated_fee(T_F - 30 * 86_400, 1), Some(15_000));
-        assert_eq!(MAINNET.estimated_fee(T_F + 30 * 86_400, 1), Some(15_000));
+        // Before and after the switch the reserve is 5,000 (5,000 stays accepted): 10,000 for one.
+        assert_eq!(MAINNET.estimated_fee(T_F - 10 * 86_400, 1), Some(10_000));
+        assert_eq!(MAINNET.estimated_fee(T_F + 30 * 86_400, 1), Some(10_000));
+        assert_eq!(MAINNET.estimated_fee(T_F + 30 * 86_400, 2), Some(15_000));
         assert_eq!(MAINNET.estimated_fee(T_F + 30 * 86_400, 5), Some(30_000));
         // No window, no estimate.
         assert_eq!(MAINNET.estimated_fee(MAINNET.anchor.unix - 1, 1), None);
@@ -1251,7 +1293,7 @@ mod tests {
             ],
             anchor: MAINNET.anchor,
         };
-        assert_eq!(LATER.estimated_fee(T_F + 30 * 86_400, 1), Some(3_000));
+        assert_eq!(LATER.estimated_fee(T_F + 30 * 86_400, 1), Some(2_000));
     }
 
     // F2 part 1: the builder's rule against LITERAL heights and values, written here and not read
