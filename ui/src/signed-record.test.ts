@@ -1,9 +1,9 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
-import { beforeAll, describe, expect, it, afterAll } from 'vitest'
+import { beforeAll, describe, expect, it, afterAll, vi } from 'vitest'
 import init, { approvalDecision } from './wasm-pkg/konclave_wasm.js'
 import { decideFor, hashSighash, readSigned, recordSigned, validBranch, type RecordStore } from './signed-record'
-import { pinClock, unpinClock } from './test-vectors'
+import { ANCHOR_UNIX, PINNED_NOW_MS, pinClock, unpinClock } from './test-vectors'
 
 beforeAll(pinClock)
 afterAll(unpinClock)
@@ -164,8 +164,24 @@ describe('the branch of what this device signed', () => {
 
 describe('an NU6.3 record that outlives the NU7 upgrade (#638)', () => {
   // The record ends at the upgrade, not at its expiry. Mainnet's table is anchored at the NU7 block, so
-  // a clock this suite can pin is past it and the record is already over; the time and block it ends at
-  // while the upgrade is still ahead are pinned in konclave-wasm on a table anchored before NU7.
+  // only a clock in the first minutes after it still counts an NU6.3 record: the window around that
+  // clock still reaches below the upgrade.
+  it('a minute after the upgrade it ends at the upgrade: the time and the block come from the table WASM carries', async () => {
+    const { upgradeHeight } = await import('./wasm-pkg/konclave_wasm.js')
+    vi.setSystemTime((ANCHOR_UNIX + 60) * 1000)
+    try {
+      const s = memory()
+      await recordSigned(s, 'v1', 'p1', A, ALIVE, NU63)
+      const d = await decideFor(s, 'v1', 'p1', B)
+      expect(d.kind).toBe('second')
+      if (d.kind !== 'second') return
+      expect(d.byEpoch).toBe(true)
+      expect(d.untilHeight).toBe(upgradeHeight() - 1)
+      expect(d.untilUnix).toBeGreaterThan(Date.now() / 1000)
+    } finally {
+      vi.setSystemTime(PINNED_NOW_MS)
+    }
+  })
   it('is over by a clock past the upgrade, however far away its expiry is', async () => {
     const s = memory()
     await recordSigned(s, 'v1', 'p1', A, ALIVE, NU63)

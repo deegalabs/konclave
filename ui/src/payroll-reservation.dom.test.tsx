@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
 import { fmtZecExact } from './format'
+import { mockFeeEstimate } from './fee-estimate-mock'
 const en = (k: string): string => dict[k] ?? k
 
 /* #293: the Payroll screen read the raw spendable balance, so a second payroll against funds an open
@@ -22,7 +23,7 @@ const fee = vi.hoisted(() => ({ ready: true }))
 vi.mock('./fee-estimate', async (orig) => ({
   ...(await orig<typeof import('./fee-estimate')>()),
   // The real estimate needs the wasm, which jsdom does not load; this is the rule's figure (fee-estimate.test.ts).
-  useFeeEstimate: () => (fee.ready ? { state: 'ready', estimate: (d: number) => 5000 * Math.max(3, Math.max(1, d) + 1) } : { state: 'unavailable' }),
+  useFeeEstimate: () => (fee.ready ? { state: 'ready', estimate: (d: number) => mockFeeEstimate(d) } : { state: 'unavailable' }),
 }))
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()), actingAs: async () => ({ ok: true, seat: 1, name: 'Alice' }), health, getBeneficiaries, getLedger, getVault, getProposals, readBalance, IS_NET: true,
@@ -116,7 +117,7 @@ describe('a reservation disables the payroll button, in the browser (#293)', () 
       fireEvent.change(tos[i]!, { target: { value: ADDR } })
       fireEvent.change(values[i]!, { target: { value: '0.01' } })
     }
-    const estimate = (d: number) => 5000 * Math.max(3, Math.max(1, d) + 1)
+    const estimate = (d: number) => mockFeeEstimate(d)
     const after = (ONE_ZEC - lines * 1_000_000 - estimate(lines)) / 1e8
     const oneLineFloor = (ONE_ZEC - lines * 1_000_000 - estimate(1)) / 1e8
     expect(estimate(lines)).not.toBe(estimate(1))

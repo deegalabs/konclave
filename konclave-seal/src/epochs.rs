@@ -97,7 +97,8 @@ pub fn conventional_fee(marginal: u64, logical_actions: u64) -> Option<u64> {
 /// the transactions' sizes (each action adds 3,156 bytes): `8fd40a06` (block 3,559,748, 10,000 at
 /// 5,000) and `7ac245ad` (block 3,590,637, 2,000 at 1,000) have two actions; `b232f20c` (block
 /// 3,543,421) and the two-line payroll `3d60747c` (block 3,544,485) have three. A payment that
-/// spends more notes needs more and is underestimated: only the wallet knows its note selection.
+/// spends three notes or more needs more and is underestimated (two notes still fit two actions,
+/// beside the payment and the change): only the wallet knows its note selection.
 /// One figure for the payment screen, the proposal and the signing panel (#847, #692). It is an
 /// estimate, not the shape a device accepts: that is `spends::check_action_bound`, from what the
 /// transaction's spends and outputs need.

@@ -16,7 +16,7 @@ export const BRANCH = 0x77190ad9
 
 // Mainnet's NU7 activation block and its header time, the device's anchor; NU7 blocks come every 25 s.
 const ANCHOR_HEIGHT = 3_543_405
-const ANCHOR_UNIX = 1_793_932_442
+export const ANCHOR_UNIX = 1_793_932_442
 const SPACING_S = 25
 
 function leb128(n: number): number[] {

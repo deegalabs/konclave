@@ -70,11 +70,11 @@ fn the_device_reads_a_real_nu7_testnet_transaction_through_every_check() {
 #[test]
 fn the_device_refuses_a_real_nu7_transaction_on_the_wrong_clock_or_the_wrong_table() {
     let expiry = expiry_of_vector();
-    // The mainnet table: the expiry is far past anything its window allows.
+    // The mainnet table, an hour after its anchor: the expiry is far past anything its window allows.
     assert!(read_for_signing_with(
         &MAINNET,
         NU7_TESTNET,
-        1_793_892_293 + 3_600,
+        MAINNET.anchor.unix + 3_600,
         None,
         Some(&support::fvk_in(NU7_TESTNET))
     )

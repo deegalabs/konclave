@@ -358,7 +358,7 @@ export default function NewPayroll() {
   const count = validRows.length
   const totalZat = validRows.reduce((acc, r) => acc + (typedAmountZat(r.value) ?? 0), 0)
   // The one estimate (`fee-estimate.ts`, read from the device's rule in konclave_seal): one spend, N
-  // lines and change, never fewer than three actions. The outlier that once suggested spends+outputs
+  // lines and change, never fewer than two actions. The outlier that once suggested spends+outputs
   // (a 2-line payroll refused at 24000, then sent at 15000) is recorded in #206.
   //
   // This is an ESTIMATE and always will be: only the wallet knows its note selection. The gate that

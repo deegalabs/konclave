@@ -27,7 +27,8 @@ vi.mock('./wasm-pkg/konclave_wasm.js', async (importOriginal) => {
 })
 
 
-// NU6.3's consensus branch id: an oracle written out here, not read from the code under test.
+// NU7's consensus branch id, the one `withExpiry` moves the vectors to: an oracle written out here,
+// not read from the code under test.
 const NU7 = 0x77190ad9
 
 beforeAll(pinClock)

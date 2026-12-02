@@ -7,6 +7,7 @@ import { ToastProvider } from './toast'
 import { en as dict } from './i18n/en'
 import { addressRefusal } from './api'
 import { rowIssue } from './screens/NewPayroll'
+import { mockFeeEstimate } from './fee-estimate-mock'
 const en = (k: string): string => dict[k] ?? k
 
 // The payment screen kept "Propose" open for an address the vault cannot pay: a pasted Sapling one,
@@ -19,7 +20,7 @@ const benefs = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('./fee-estimate', async (orig) => ({
   ...(await orig<typeof import('./fee-estimate')>()),
   // The real estimate needs the wasm, which jsdom does not load; this is the rule's figure (fee-estimate.test.ts).
-  useFeeEstimate: () => ({ state: 'ready', estimate: (d: number) => 5000 * Math.max(3, Math.max(1, d) + 1) }),
+  useFeeEstimate: () => ({ state: 'ready', estimate: (d: number) => mockFeeEstimate(d) }),
 }))
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
