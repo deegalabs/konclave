@@ -97,8 +97,10 @@ pub fn conventional_fee(marginal: u64, logical_actions: u64) -> Option<u64> {
 /// the transactions' sizes (each action adds 3,156 bytes): `8fd40a06` (block 3,559,748, 10,000 at
 /// 5,000) and `7ac245ad` (block 3,590,637, 2,000 at 1,000) have two actions; `b232f20c` (block
 /// 3,543,421) and the two-line payroll `3d60747c` (block 3,544,485) have three. A payment that
-/// spends two notes or more needs more (each spend and the change take an action of their own,
-/// `tests/action_bound.rs`) and is underestimated: only the wallet knows its note selection.
+/// spends more notes can need more and then is underestimated: in the Orchard pool each spend and
+/// the change take an action of their own, in Ironwood a spend shares an action with an output, so
+/// there two notes still fit two actions and three do not (`spends::check_action_bound`,
+/// `tests/action_bound.rs`). Only the wallet knows its note selection.
 /// One figure for the payment screen, the proposal and the signing panel (#847, #692). It is an
 /// estimate, not the shape a device accepts: that is `spends::check_action_bound`, from what the
 /// transaction's spends and outputs need.
@@ -442,8 +444,9 @@ impl Table {
     }
 
     /// The fee a screen shows and reserves for a payment to `destinations`, at the highest rate the
-    /// device accepts at `now_unix`, so a reservation never comes up short of what the device would
-    /// sign. `None` when the clock confirms no window (before the anchor): unknown, never a default.
+    /// device accepts at `now_unix`, so its rate is never below the one the device would sign at
+    /// (its action count is an estimate, `ESTIMATE_MIN_ACTIONS`).
+    /// `None` when the clock confirms no window (before the anchor): unknown, never a default.
     pub fn estimated_fee(&self, now_unix: i64, destinations: u64) -> Option<u64> {
         match self.reserve_marginal_fee(now_unix) {
             0 => None,
