@@ -2601,7 +2601,7 @@ fn parse_registration(body: &[u8]) -> Result<Registration, Resp> {
     if (req.threshold == 0) != (req.total == 0) || req.threshold > req.total {
         return Err(resp(
             400,
-            json!({ "error": "threshold must be between 1 and total" }).to_string(),
+            json!({ "error": "threshold must be between 2 and total" }).to_string(),
         ));
     }
     // #589. A quorum of one is a vault any single member spends alone, and frost-core refuses fewer
@@ -12393,6 +12393,29 @@ mod tests {
                 assert_eq!(code(&r), "bundle_invalid", "{}", r.body);
             }
             assert!(!c.vaults_dir.join(hex(&v.id)).exists());
+        }
+
+        /// At the shipped minimum, a key no vault can have is answered as such, before the creation
+        /// gate reads the bundle: not as a package that is not well formed, which is what the
+        /// count said before #590. No vault folder is created.
+        #[test]
+        fn at_the_shipped_minimum_a_key_no_vault_can_have_is_named_before_the_bundle() {
+            with_creation_min(MIN_CREATION, || {
+                let v = vault(2, 3);
+                let (st, c) = (HelperState::new(), coordinator("odd-key", &v));
+                let good = [proof(&v, 1, &READ_KEY), proof(&v, 2, &READ_KEY)];
+                let mut odd = v.id;
+                odd[31] |= 0x80;
+                let mut b: serde_json::Value = serde_json::from_slice(&body(&v, &good)).unwrap();
+                b["cp"] = json!(MIN_CREATION);
+                b["group_key"] = json!(hex(&odd));
+                let r = post(&st, &c, b.to_string().as_bytes());
+                assert_eq!(r.status, 400, "{}", r.body);
+                assert_ne!(code(&r), "bundle_invalid", "{}", r.body);
+                assert!(r.body.contains("not a valid vault key"), "{}", r.body);
+                assert!(!c.vaults_dir.join(hex(&odd)).exists());
+                assert!(!st.contains(&hex(&odd)));
+            });
         }
 
         #[test]
