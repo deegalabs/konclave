@@ -35,8 +35,9 @@ pub const MAX_MEMO_BYTES: usize = 512;
 /// The most lines a payroll pays in one transaction.
 pub const MAX_LINES: usize = 300;
 /// The most valued change outputs a transaction may carry (the backend pays change into one pool).
-/// The signer splits change into at most this many outputs, and the device's check allows at most
-/// this many: one number.
+/// The signer splits change into at most this many outputs, so the builder and a device check of
+/// the change split will read one number. No device check reads it yet: `spends::check_action_bound`
+/// bounds actions, not how many of them are valued change.
 pub const CHANGE_SPLIT_MAX: usize = 4;
 /// The actions the fee ceiling is computed for: the per-block budget of shielded actions (ZIP 218),
 /// so a fee cap never exceeds what the largest minable transaction can pay.
