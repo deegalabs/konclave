@@ -399,6 +399,11 @@ fn handle_request(
                 /// ignores it. Absent clears the seat's report.
                 #[serde(default)]
                 fee_from: Option<serde_json::Value>,
+                /// The newest signing request version the device's build reads (#821). Outside
+                /// every signed payload, like `fee_from`: a report, ignored by an older coordinator.
+                /// Absent clears the seat's report. Nothing reads it yet.
+                #[serde(default)]
+                reads_sign_request: Option<serde_json::Value>,
             }
             let req: Req = match serde_json::from_slice(body) {
                 Ok(r) => r,
@@ -412,6 +417,23 @@ fn handle_request(
                         return resp(
                             400,
                             json!({ "error": "fee_from must be a block height" }).to_string(),
+                        )
+                    }
+                },
+            };
+            let reads_sign_request = match &req.reads_sign_request {
+                None | Some(serde_json::Value::Null) => None,
+                Some(v) => match v
+                    .as_u64()
+                    .and_then(|n| u16::try_from(n).ok())
+                    .filter(|&n| n > 0)
+                {
+                    Some(n) => Some(n),
+                    None => {
+                        return resp(
+                            400,
+                            json!({ "error": "reads_sign_request must be a version number" })
+                                .to_string(),
                         )
                     }
                 },
@@ -469,6 +491,7 @@ fn handle_request(
                         write_pub: req.write_pub.as_deref(),
                         proof: proof.as_ref(),
                         fee_from,
+                        reads_sign_request,
                     };
                     match seats::offer_device(&cfg.vaults_dir, &reg, read_token, &claim) {
                         Ok(seats::DeviceOutcome::NeedsReadKey) => resp(
@@ -7107,6 +7130,120 @@ mod tests {
             orchestrator::helper::seat_fee_reports(&c.vaults_dir, &gk, 3).unwrap(),
             vec![None, None, None]
         );
+    }
+
+    /// #821 (821c0): what a seat says it reads is stored on that seat's record, beside its fee
+    /// report and apart from it, cleared by a registration without it, and refused when malformed.
+    /// Nothing reads it yet.
+    #[test]
+    fn read_version_report_is_stored_per_seat_apart_from_the_fee_and_refused_when_malformed() {
+        let gk = "58".repeat(32);
+        let st = HelperState::new();
+        seed(&st, &gk);
+        let c = cfg();
+        let _ = std::fs::remove_dir_all(c.vaults_dir.join(&gk));
+        let call = |b: Vec<u8>| handle(&st, &c, &Method::Post, "/api/vault/devicekey", &b);
+        let reads = |seat: u16| {
+            orchestrator::helper::load_device_records(&c.vaults_dir, &gk)
+                .unwrap()
+                .into_iter()
+                .find(|r| r.seat == Some(seat))
+                .and_then(|r| r.reads_sign_request)
+        };
+        let fees = || orchestrator::helper::seat_fee_reports(&c.vaults_dir, &gk, 3).unwrap();
+        let (a, b) = ("aa".repeat(32), "bb".repeat(32));
+
+        let r = call(seat_body(&gk, &a, 1, r#","reads_sign_request":2"#));
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert_eq!(call(seat_body(&gk, &b, 2, "")).status, 200);
+        assert_eq!((reads(1), reads(2)), (Some(2), None));
+
+        // Each field speaks for itself: a fee report alone clears what the seat reads, and back.
+        call(seat_body(&gk, &a, 1, r#","fee_from":3590000"#));
+        assert_eq!((reads(1), fees()[0]), (None, Some(3_590_000)));
+        let both = call(seat_body(
+            &gk,
+            &a,
+            1,
+            r#","fee_from":3590000,"reads_sign_request":2"#,
+        ));
+        assert!(both.body.contains("\"added\":false"), "{}", both.body);
+        assert_eq!((reads(1), fees()[0]), (Some(2), Some(3_590_000)));
+
+        for bad in [
+            "0",
+            "-1",
+            "2.5",
+            "65536",
+            r#""2""#,
+            "true",
+            "[2]",
+            r#"{"v":2}"#,
+        ] {
+            let r = call(seat_body(
+                &gk,
+                &a,
+                1,
+                &format!(r#","reads_sign_request":{bad}"#),
+            ));
+            assert_eq!(r.status, 400, "reads_sign_request {bad}: {}", r.body);
+        }
+        assert_eq!(reads(1), Some(2), "a refused body changes nothing");
+
+        // No seat named: writes and clears nothing.
+        let no_seat = |extra: &str| {
+            format!(r#"{{"group_key":"{gk}","device_pub":"{a}"{extra}}}"#).into_bytes()
+        };
+        assert_eq!(call(no_seat(r#","reads_sign_request":3"#)).status, 200);
+        assert_eq!(call(no_seat("")).status, 200);
+        assert_eq!(reads(1), Some(2));
+
+        // The largest version fits; null is the same as absent.
+        call(seat_body(&gk, &a, 1, r#","reads_sign_request":65535"#));
+        assert_eq!(reads(1), Some(65535));
+        assert_eq!(
+            call(seat_body(&gk, &a, 1, r#","reads_sign_request":null"#)).status,
+            200
+        );
+        assert_eq!(reads(1), None);
+    }
+
+    /// VERSION MATRIX for 821c0: a rollback to a coordinator without the field (the `DeviceRecord`
+    /// of staging f7cc7a43, frozen) still reads the registry, and the field rides in no signed
+    /// payload.
+    #[test]
+    fn a_coordinator_without_the_read_version_field_reads_the_registry_and_it_is_unsigned() {
+        #[derive(Deserialize, Debug, PartialEq)]
+        struct FrozenRecord {
+            comms: String,
+            #[serde(default)]
+            seat: Option<u16>,
+            #[serde(default)]
+            write: Option<String>,
+            #[serde(default)]
+            fee_from: Option<u32>,
+        }
+        let gk = "59".repeat(32);
+        let st = HelperState::new();
+        seed(&st, &gk);
+        let c = cfg();
+        let _ = std::fs::remove_dir_all(c.vaults_dir.join(&gk));
+        let a = "aa".repeat(32);
+        let r = handle(
+            &st,
+            &c,
+            &Method::Post,
+            "/api/vault/devicekey",
+            &seat_body(&gk, &a, 1, r#","reads_sign_request":2"#),
+        );
+        assert_eq!(r.status, 200, "{}", r.body);
+        let file =
+            std::fs::read_to_string(c.vaults_dir.join(&gk).join("device-keys.json")).unwrap();
+        assert!(file.contains("\"reads_sign_request\":2"), "{file}");
+        let read: Vec<FrozenRecord> = serde_json::from_str(&file).expect("the older one reads it");
+        assert_eq!(read[0].seat, Some(1));
+        let seal = include_str!("../../konclave-seal/src/share_sig.rs");
+        assert!(!seal.contains("reads_sign_request"));
     }
 
     #[test]

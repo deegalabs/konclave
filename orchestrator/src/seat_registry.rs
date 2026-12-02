@@ -4,10 +4,10 @@
 
 use crate::helper::{
     holds_pinned_forms, is_lower_hex_32, load_device_records, pin_path, read_authorized,
-    read_key_state, record_fee_report, record_pinned_seats, register_device, register_proven_seat,
+    read_key_state, record_pinned_seats, record_seat_report, register_device, register_proven_seat,
     register_vault, replace_file, same_key, state_with_protocol, stored_registration,
     write_read_key, write_synced, DeviceError, HelperConfig, ReadKey, ReadKeyForm, RegisterError,
-    StoredRegistration, VaultRegistration,
+    SeatReport, StoredRegistration, VaultRegistration,
 };
 use crate::tools::ToolError;
 use konclave_seal::share_sig::{
@@ -310,8 +310,21 @@ pub struct DeviceClaim<'a> {
     pub write_pub: Option<&'a str>,
     pub proof: Option<&'a SeatProof>,
     /// The height from which the device's build accepts the lower network fee (ZIP 2009). Absent
-    /// clears the seat's report; see [`crate::helper::record_fee_report`].
+    /// clears the seat's report; see [`crate::helper::record_seat_report`].
     pub fee_from: Option<u32>,
+    /// The newest signing request version the device's build reads (#821). Absent clears the seat's
+    /// report, as `fee_from` does; nothing reads it yet.
+    pub reads_sign_request: Option<u16>,
+}
+
+impl DeviceClaim<'_> {
+    /// What this claim reports about the device's build, for [`record_seat_report`].
+    fn report(&self) -> SeatReport {
+        SeatReport {
+            fee_from: self.fee_from,
+            reads_sign_request: self.reads_sign_request,
+        }
+    }
 }
 
 /// What a device's claim came to. The route maps this and decides nothing.
@@ -351,7 +364,7 @@ pub fn offer_device(
                 claim.seat,
                 claim.write_pub,
             )?;
-            record_fee_report(vaults_dir, &reg.vault_id, claim.seat, claim.fee_from)?;
+            record_seat_report(vaults_dir, &reg.vault_id, claim.seat, claim.report())?;
             return Ok(DeviceOutcome::Recorded { added });
         }
         ReadKey::Pinned(hash) => hash,
@@ -383,7 +396,7 @@ pub fn offer_device(
         {
             // Still answered by reading as to WHO holds the seat; only the report is written, under
             // the same lock, and only when it changed. `added` keeps meaning "a new record".
-            record_fee_report(vaults_dir, &reg.vault_id, Some(seat), claim.fee_from)?;
+            record_seat_report(vaults_dir, &reg.vault_id, Some(seat), claim.report())?;
             Ok(DeviceOutcome::Recorded { added: false })
         }
         Some(_) => Ok(DeviceOutcome::SeatBound),
@@ -391,7 +404,7 @@ pub fn offer_device(
         None => {
             let added =
                 register_proven_seat(vaults_dir, &reg.vault_id, reg.total, comms, seat, write_pub)?;
-            record_fee_report(vaults_dir, &reg.vault_id, Some(seat), claim.fee_from)?;
+            record_seat_report(vaults_dir, &reg.vault_id, Some(seat), claim.report())?;
             Ok(DeviceOutcome::Recorded { added })
         }
     }
@@ -1426,6 +1439,7 @@ mod tests {
                     write_pub: Some(w),
                     proof: p,
                     fee_from: None,
+                    reads_sign_request: None,
                 }
             }
             fn token() -> String {
@@ -1456,6 +1470,7 @@ mod tests {
                 let (c, w) = (hex(&p.comms_pub), hex(&p.write_pub));
                 let with = |h: Option<u32>| DeviceClaim {
                     fee_from: h,
+                    reads_sign_request: None,
                     ..claim_of(&c, &w, 1, None)
                 };
                 let tok = token();
@@ -1503,6 +1518,7 @@ mod tests {
                 let (c7, w7) = (hex(&comms(7)), hex(&write(7)));
                 let other = DeviceClaim {
                     fee_from: Some(1),
+                    reads_sign_request: None,
                     ..claim_of(&c7, &w7, 1, None)
                 };
                 assert_eq!(
@@ -1521,6 +1537,7 @@ mod tests {
                 let (c, w) = (hex(&p.comms_pub), hex(&p.write_pub));
                 let claim = DeviceClaim {
                     fee_from: Some(3_590_000),
+                    reads_sign_request: None,
                     ..claim_of(&c, &w, 3, Some(&p))
                 };
                 assert_eq!(
@@ -1691,6 +1708,7 @@ mod tests {
                     write_pub: None,
                     proof: None,
                     fee_from: None,
+                    reads_sign_request: None,
                 };
                 assert_eq!(
                     offer_device(&cfg.vaults_dir, &reg, Some(&token()), &only).unwrap(),
@@ -1837,6 +1855,7 @@ mod tests {
                     seat,
                     write: seat.map(|_| "w".to_string()),
                     fee_from: None,
+                    reads_sign_request: None,
                 };
                 let two_of_three = [rec("aa", Some(1)), rec("bb", Some(2))];
                 for signed in [true, false] {
@@ -1861,6 +1880,7 @@ mod tests {
                     seat: Some(2),
                     write: None,
                     fee_from: None,
+                    reads_sign_request: None,
                 };
                 assert!(recipients_for(&reg, &[rec("aa", Some(1)), no_write], true).is_err());
                 let outside = [rec("aa", Some(1)), rec("bb", Some(99))];
@@ -1898,6 +1918,7 @@ mod tests {
                     seat: None,
                     write: None,
                     fee_from: None,
+                    reads_sign_request: None,
                 };
                 assert_eq!(
                     recipients_for(&reg, &[rec("aa"), rec("bb")], false).unwrap(),
