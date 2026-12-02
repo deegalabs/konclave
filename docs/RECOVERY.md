@@ -251,10 +251,14 @@ unlocked; that is the one thing that no longer happens.)
    written `2.0` or above 65535, or a `fee_from` that is not a whole number pass a `jq` filter and make
    the coordinator read the registry as unreadable (procedure G). Run the form check and the content
    check of the variant below (its step 5, with `S` the seat of the record you replace), which must
-   pass, and `diff <(jq -S . old) <(jq -S . new)`, which must show only that record. Put it
+   pass, and `diff <(jq -S . old) <(jq -S . new)`, which must show only that record. If the
+   member's comms key is already on file in a record with no seat and no write key (an older app
+   registered it for sealing only), the content check refuses the repeated key: give THAT record the
+   seat and the write key and remove the wrong one, and the diff then shows both records. Put it
    on the volume under a temporary name in the same directory, give it the owner and mode the
-   coordinator reads (`chown konclave:konclave`, `chmod 644`), and `mv -T` it over the old one in a single
-   step (`-T` refuses a directory). A file that does not parse freezes the whole vault (procedure G),
+   coordinator reads (`chown konclave:konclave`, `chmod 644`), confirm the `sha256sum` of the
+   temporary file there is the `sha256sum` of `new` on your machine (so the file going live is the one
+   you checked), and `mv -T` it over the old one in a single step (`-T` refuses a directory). A file that does not parse freezes the whole vault (procedure G),
    so the check is not optional.
 5. Read the file again (`cat`) and confirm it is the replacement. Do the `mv` when no member is
    unlocking: the coordinator replaces this file when a device registers, and a registration that
@@ -278,8 +282,8 @@ certificates, and its registry is not edited by hand.
    matches, stop here. Go on only if the device's registration fails, and find out why first: the
    coordinator refuses a registration for, among other reasons, a malformed key or proof, a seat out
    of range, a record that conflicts, a missing read key (401) or a file it cannot write (500), and
-   editing the registry fixes none of these. If it answers 503 because it cannot read the registry or
-   the read-key file, that is procedure G, not this one. If a record for that seat appeared and it is
+   editing the registry fixes none of these. If it answers 503 because it cannot read the registry,
+   that is procedure G; because it cannot read the read-key file, procedure H. Not this one. If a record for that seat appeared and it is
    NOT the member's, this is the case above, not this one.
 2. **Say what the edit turns on before doing it.** On a vault where no record holds both a seat and a
    write key, the coordinator accepts governance writes (approve, refuse, propose, send, rename)
@@ -294,13 +298,19 @@ certificates, and its registry is not edited by hand.
    given until procedure F replaces it. Go on only with values that came from the member's device,
    and when the member is who they say.
 4. **Build the new file with `jq`, not by hand,** ON YOUR OWN MACHINE, from a copy of the old one
-   named `old` (if the vault has no `device-keys.json`, `old` is a file holding `[]`). First check that
-   the coordinator can read `old` at all; if this does not exit 0, stop, this is procedure G:
+   named `old` (if the vault has no `device-keys.json`, make it with `printf '[]' > old`). First check
+   that `old` is a file the coordinator reads as the same list `jq` does; if this does not exit 0,
+   stop and read it by hand (a file the coordinator cannot read is procedure G):
 
    ```
    test "$(head -c1 old)" = '[' && jq -e -s 'length == 1 and (.[0] | type == "array"
-     and (all(.[]; type == "string") or all(.[]; type == "object")))' old
+     and (all(.[]; type == "string") or all(.[]; type == "object")))' old >/dev/null \
+     && { jq -cj . old | cmp -s - old || jq -c . old | cmp -s - old; }
    ```
+
+   The last part compares the file with the compact form `jq` writes back, with or without a final
+   newline: a key named twice (where `jq` keeps the last value and the coordinator refuses the file),
+   bytes that are not UTF-8, or a seat written `01` change on the way through and fail it.
 
    The command
    writes the member's record and nothing else: it gives the seat and the write key to a record that
@@ -369,7 +379,9 @@ certificates, and its registry is not edited by hand.
    `chown konclave:konclave`, `chmod 644`, no member unlocking). Just before the `mv -T`, confirm the
    live `device-keys.json` is still byte for byte the copy `old` was taken from (`sha256sum` on both
    sides; if the vault had no `device-keys.json`, confirm there is still none): if it changed, a device
-   registered in the meantime, and the edit would overwrite it; start again from step 1. Read the file again after the `mv`.
+   registered in the meantime, and the edit would overwrite it; start again from step 1. Confirm too
+   that the temporary file on the volume has the `sha256sum` of the `new` you checked. Read the file
+   again after the `mv`.
 7. The member unlocks once more and the registration is accepted. A 409 means the values on file are
    not the device's: stop, this is procedure F. Only the device's reports (`fee_from`) may change.
 
@@ -386,9 +398,28 @@ for it, leaves without one: take it again afterwards), and the sealing of a sign
 Two ways out, a decision for the founders:
 
 - **Restore the file from the ops backup (D)**, which includes `device-keys.json`. Check it first, on
-  your own machine: write it out with `jq -c . <backup> > new` and run the checks of F step 4 (form,
-  content without its last clause, and diff) on `new` (a bare "it parses" passes `[]`, which opens
-  the vault). This keeps every seat's registration.
+  your own machine (a bare "it parses" passes `[]`, which opens the vault). Write it out with
+  `jq -c . <backup> > new`, run the form check of the F variant's step 5 on `new`, then this content
+  check, which is the variant's without the clause about one seat, and reads an old flat file too
+  (set `N` as there); it must exit 0 and print `true`:
+
+  ```
+  jq -e --argjson n N 'map(if type == "string" then {comms: .} else . end)
+    | type == "array" and length > 0 and length <= 32
+    and all(.[]; (.comms | type == "string" and test("\\A[0-9a-f]{64}\\z"))
+      and ((.seat == null and .write == null)
+        or ((.seat | tojson | test("\\A[0-9]+\\z")) and .seat >= 1 and .seat <= $n
+            and (.write | type == "string" and test("\\A[0-9a-f]{64}\\z"))))
+      and (.fee_from == null
+        or ((.fee_from | tojson | test("\\A[0-9]+\\z")) and .fee_from <= 4294967295)))
+    and ([.[].comms] | length == (unique | length))
+    and ([.[] | select(.seat != null) | .seat] | length == (unique | length))
+    and ([.[] | select(.write != null) | .write] | length == (unique | length))' new
+  ```
+
+  There is no old file to compare with (the live one is the one that does not read), so read
+  `jq -S . new` record by record and confirm each seat's record with that seat's member. This keeps
+  every seat's registration.
 - **Set the file aside.** The vault then has no registry: it is open to unsigned governance writes
   again (ADR-0011 D5) until the members unlock and register, and until then anyone with the read key
   can register a seat first. Do this only when no backup exists, and say so to the members.
@@ -420,10 +451,16 @@ The way out is a decision for the founders, at the desk:
    or a flat string) is safe to remove: it protects nothing and no member's seat depends on it. An entry
    that holds a seat or a write key is NOT: that is procedure F, and removing it would open the vault to
    unsigned writes.
-3. Build the replacement on your own machine from a copy, with that one entry removed, write it out
-   with `jq -c`, and check it with the checks of F step 4 (form, content and diff; the content check
-   without its last clause, since no seat changes); put it on the volume under a temporary name,
-   `chown`/`chmod`, and `mv -T` it over the old one when no member is unlocking.
+3. Build the replacement on your own machine from a copy named `old`, with that one entry removed,
+   written out with `jq -c` to `new`. Check it with the form check of the F variant's step 5 and the
+   content check of procedure G (no seat changes, so it has no clause about one), and
+   `diff <(jq -S 'map(if type == "string" then {comms: .} else . end)' old) <(jq -S
+   'map(if type == "string" then {comms: .} else . end)' new)`, which must show only the removed
+   entry. If it was the only entry, `new` is `[]` and the content check refuses it: that is right
+   here, since with no record holding a seat and a write key the vault was already open to unsigned
+   writes, so check only that `new` is exactly `[]` (`printf '[]\n' | cmp - new`). Put it on the
+   volume under a temporary name, `chown`/`chmod`, confirm its `sha256sum` is that of `new`, and
+   `mv -T` it over the old one when no member is unlocking.
 4. Restart is not needed. Read the file again, ask a member to try the send, and check the next boot
    line says the vault is no longer listed.
 
