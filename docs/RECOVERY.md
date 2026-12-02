@@ -262,6 +262,64 @@ unlocked; that is the one thing that no longer happens.)
 This is a deliberate act of the founders, at the desk, on a volume sessions treat as read-only; it is
 not a routine procedure.
 
+#### F, variant: a seat with no record
+
+The case above is a record that is WRONG. A seat can also have NO record: the member's device never
+registered it. This variant is for a vault registered before seat certificates (`registration.json`
+with no `cp`, or `cp` below 3); a vault created under protocol 3 takes its seats from the
+certificates, and its registry is not edited by hand.
+
+1. **The member unlocks first.** A seat with no record is still first come: the member's device
+   registers it on unlock, and nothing on the volume changes by hand. The founders then read the
+   record for that seat (`cat`) and compare it with the member's values, as in steps 2 and 3 above. If
+   it matches, stop here. Go on only if the device's registration fails. If a record for that seat
+   appeared and it is NOT the member's, this is the case above, not this one.
+2. **Say what the edit turns on before doing it.** On a vault where no record holds both a seat and a
+   write key, the coordinator accepts governance writes (approve, refuse, propose, send, rename)
+   without a signature. The first record that holds both turns the check on, and from then on a write
+   from a seat with no record is refused until that seat's member unlocks and registers. Tell the
+   members before the edit, not after.
+3. The member's three values come from their device, with the caveat of step 2 above (no tool reads
+   them out yet). Build the new file ON YOUR OWN MACHINE from a copy of the old one. If a record
+   already holds the member's comms key with no seat and no write key, give that record the seat and
+   the write key (what the device itself would have done); otherwise add one record
+   `{"comms": "<comms>", "seat": <seat>, "write": "<write>"}`. Nothing else changes.
+4. **Check it, with these checks and not the ones above.** The diff above "must show only that
+   record", which does not describe an added one. Set `S` to the seat and `N` to the vault's `total`
+   from `registration.json` (32 when it is 0). The first check reads the new file whole: every record
+   is a comms key, or a comms key with a seat in 1..=N and a write key, all as 64 lower-case hex; no
+   seat is named twice; seat S is named exactly once, and its comms key by no other record:
+
+   ```
+   jq -e --argjson n N --argjson s S 'type == "array" and length > 0
+     and all(.[]; (.comms | type == "string" and test("^[0-9a-f]{64}$"))
+       and ((.seat == null and .write == null)
+         or ((.seat | type == "number" and . >= 1 and . <= $n) and (.write | type == "string" and test("^[0-9a-f]{64}$")))))
+     and ([.[] | select(.seat != null) | .seat] | length == (unique | length))
+     and ([.[] | select(.seat == $s)] | length == 1)
+     and ([.[] | select(.seat == $s) | .comms][0] as $c | [.[] | select(.comms == $c)] | length == 1)' new
+   ```
+
+   The second compares it with the old file: the old one named no seat S, the new one has exactly one
+   record the old one lacked and it is seat S, and every old record is still there unchanged, except a
+   record with the same comms key and no seat, when step 3 filled it in:
+
+   ```
+   jq -e --argjson s S --slurpfile old old '($old[0] | all(.[]; .seat != $s))
+     and ((. - $old[0]) | length == 1 and .[0].seat == $s)
+     and (($old[0] - .) as $gone | ($gone | length) == 0
+       or (($gone | length) == 1 and $gone[0].seat == null and $gone[0].write == null
+           and $gone[0].comms == ((. - $old[0])[0].comms)))' new
+   ```
+
+   Both must print `true`. If either fails, or the old file already names a seat twice, read it by
+   hand and do not edit. jq cannot tell whether a key is a usable point; a key that is not makes the
+   coordinator refuse the vault's writes (procedure G2), which is why the values come from the
+   member's device and not from anywhere else.
+5. Put it on the volume, `mv -T` it over the old one, and read it again, as in steps 4 and 5 above
+   (temporary name in the same directory, `chown konclave:konclave`, `chmod 644`, no member unlocking).
+6. The member unlocks once more: the registration now matches the record and changes nothing.
+
 ### G. The device registry is unreadable
 
 `device-keys.json` that exists and does not read (zero bytes, half a document, garbage, a directory, a
