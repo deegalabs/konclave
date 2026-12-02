@@ -312,8 +312,9 @@ pub struct DeviceClaim<'a> {
     /// The height from which the device's build accepts the lower network fee (ZIP 2009). Absent
     /// clears the seat's report; see [`crate::helper::record_seat_report`].
     pub fee_from: Option<u32>,
-    /// The newest signing request version the device's build reads (#821). Absent clears the seat's
-    /// report, as `fee_from` does; nothing reads it yet.
+    /// The newest signing request version the device's build reads (#821). NOT authenticated: on
+    /// any vault, whoever can register for the seat can set or clear it, so it is a hint and never
+    /// a guarantee. Absent clears the seat's report, as `fee_from` does; nothing reads it yet.
     pub reads_sign_request: Option<u16>,
 }
 
@@ -1526,6 +1527,53 @@ mod tests {
                     DeviceOutcome::SeatBound
                 );
                 assert_eq!(seat_fee_reports(&cfg.vaults_dir, &id, 3).unwrap()[0], None);
+            }
+
+            /// #821 (821c0): on a pinned vault both doors, a recorded seat answered by reading and a
+            /// new seat entering with its own proof, store what the seat says it reads, and a
+            /// registration without it clears it. It binds nothing: the keys are what they were.
+            #[test]
+            fn a_pinned_seat_reports_what_it_reads_through_either_door() {
+                let (cfg, v, id, reg) = pinned("offer-reads");
+                let reads = |seat: u16| {
+                    load_device_records(&cfg.vaults_dir, &id)
+                        .unwrap()
+                        .into_iter()
+                        .find(|r| r.seat == Some(seat))
+                        .and_then(|r| r.reads_sign_request)
+                };
+                let p1 = proof(&v, 1, hash());
+                let (c1, w1) = (hex(&p1.comms_pub), hex(&p1.write_pub));
+                let recorded = |r: Option<u16>| DeviceClaim {
+                    reads_sign_request: r,
+                    ..claim_of(&c1, &w1, 1, None)
+                };
+                assert_eq!(
+                    offer_device(&cfg.vaults_dir, &reg, Some(&token()), &recorded(Some(2)))
+                        .unwrap(),
+                    DeviceOutcome::Recorded { added: false }
+                );
+                assert_eq!(reads(1), Some(2));
+                offer_device(&cfg.vaults_dir, &reg, Some(&token()), &recorded(None)).unwrap();
+                assert_eq!(reads(1), None);
+
+                let p3 = proof(&v, 3, hash());
+                let (c3, w3) = (hex(&p3.comms_pub), hex(&p3.write_pub));
+                let entering = DeviceClaim {
+                    reads_sign_request: Some(2),
+                    ..claim_of(&c3, &w3, 3, Some(&p3))
+                };
+                assert_eq!(
+                    offer_device(&cfg.vaults_dir, &reg, None, &entering).unwrap(),
+                    DeviceOutcome::Recorded { added: true }
+                );
+                assert_eq!(reads(3), Some(2));
+                let rec = load_device_records(&cfg.vaults_dir, &id).unwrap();
+                let one = rec.iter().find(|r| r.seat == Some(1)).unwrap();
+                assert_eq!(
+                    (one.comms.as_str(), one.write.as_deref()),
+                    (c1.as_str(), Some(w1.as_str()))
+                );
             }
 
             /// #847: a seat entering a pinned vault with its own proof is recorded WITH its report.

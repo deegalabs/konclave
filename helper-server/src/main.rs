@@ -401,7 +401,8 @@ fn handle_request(
                 fee_from: Option<serde_json::Value>,
                 /// The newest signing request version the device's build reads (#821). Outside
                 /// every signed payload, like `fee_from`: a report, ignored by an older coordinator.
-                /// Absent clears the seat's report. Nothing reads it yet.
+                /// NOT authenticated: whoever can register for the seat can set or clear it, so it
+                /// is a hint, never a guarantee. Absent clears the seat's report. Nothing reads it yet.
                 #[serde(default)]
                 reads_sign_request: Option<serde_json::Value>,
             }
@@ -7175,6 +7176,7 @@ mod tests {
             "-1",
             "2.5",
             "65536",
+            "65537",
             r#""2""#,
             "true",
             "[2]",

@@ -4211,6 +4211,33 @@ mod tests {
         );
     }
 
+    /// #821: a registry written by a coordinator without the field (staging f7cc7a43 wrote it
+    /// compact, with `fee_from` and nothing after it) reads back with no version reported, and a
+    /// report then adds the field without touching anything else on the record.
+    #[test]
+    fn a_registry_from_before_the_field_reads_as_reporting_no_version() {
+        let (dir, v) = report_dir("older");
+        let (c, w) = (comms_key(1), write_key(1));
+        let older = format!(r#"[{{"comms":"{c}","seat":1,"write":"{w}","fee_from":7}}]"#);
+        std::fs::write(device_keys_path(&dir, &v), &older).unwrap();
+        let rec = load_device_records(&dir, &v).unwrap().remove(0);
+        assert_eq!((rec.fee_from, rec.reads_sign_request), (Some(7), None));
+        assert!(record_seat_report(&dir, &v, Some(1), fee(Some(7))).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(device_keys_path(&dir, &v)).unwrap(),
+            older,
+            "nothing to write"
+        );
+        let report = SeatReport {
+            fee_from: Some(7),
+            reads_sign_request: Some(2),
+        };
+        assert!(record_seat_report(&dir, &v, Some(1), report).unwrap());
+        let rec = load_device_records(&dir, &v).unwrap().remove(0);
+        assert_eq!((rec.comms, rec.seat, rec.write), (c, Some(1), Some(w)));
+        assert_eq!(rec.reads_sign_request, Some(2));
+    }
+
     /// A request that names no seat writes and clears nothing.
     #[test]
     fn a_report_with_no_seat_changes_nothing() {
