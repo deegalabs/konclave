@@ -9,6 +9,10 @@
 //! Sealed form, always: `{"kind":"net-sign-request-v2","body":b64(seal_body(plaintext)),
 //! "boxes":{device pub hex: b64(seal(pub, body key, aad = pub))}}`. Unsealed v2 does not exist.
 
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
 pub const KIND: &str = "net-sign-request-v2";
 /// Largest PCZT a v2 request carries: 20 actions at the model's 4,506 bytes each is 90,120. The
 /// whole sealed request must fit one relay message (`konclave-http` RELAY_MAX_DATA = 131,072; not a
@@ -22,20 +26,166 @@ pub struct SignRequestV2 {
     pub pczt: Vec<u8>,
 }
 
-pub fn encode(_r: &SignRequestV2) -> Vec<u8> {
-    Vec::new()
+/// Bytes before the optional content hash: domain, sighash, flag.
+const HEAD: usize = crate::domains::SIGN_REQUEST_V2.len() + 32 + 1;
+
+pub fn encode(r: &SignRequestV2) -> Vec<u8> {
+    let mut o = Vec::with_capacity(HEAD + 36 + r.pczt.len());
+    o.extend_from_slice(crate::domains::SIGN_REQUEST_V2);
+    o.extend_from_slice(&r.sighash);
+    match &r.content {
+        Some(c) => {
+            o.push(1);
+            o.extend_from_slice(c);
+        }
+        None => o.push(0),
+    }
+    o.extend_from_slice(&(r.pczt.len() as u32).to_be_bytes());
+    o.extend_from_slice(&r.pczt);
+    o
 }
 
-pub fn decode(_b: &[u8]) -> Result<SignRequestV2, String> {
-    Err("not implemented".into())
+pub fn decode(b: &[u8]) -> Result<SignRequestV2, String> {
+    let dom = crate::domains::SIGN_REQUEST_V2;
+    if b.len() < HEAD || &b[..dom.len()] != dom {
+        return Err("sign request: wrong domain or truncated".into());
+    }
+    let mut sighash = [0u8; 32];
+    sighash.copy_from_slice(&b[dom.len()..dom.len() + 32]);
+    let mut at = HEAD;
+    let content = match b[HEAD - 1] {
+        0 => None,
+        1 => {
+            let c: [u8; 32] = b
+                .get(at..at + 32)
+                .ok_or("sign request: truncated content hash")?
+                .try_into()
+                .unwrap();
+            at += 32;
+            Some(c)
+        }
+        f => return Err(format!("sign request: content flag {f} is not 0 or 1")),
+    };
+    let len = u32::from_be_bytes(
+        b.get(at..at + 4)
+            .ok_or("sign request: truncated PCZT length")?
+            .try_into()
+            .unwrap(),
+    ) as usize;
+    at += 4;
+    if len == 0 {
+        return Err("sign request: empty PCZT".into());
+    }
+    if len > MAX_PCZT {
+        return Err(format!("sign request: PCZT too large ({len} > {MAX_PCZT})"));
+    }
+    if b.len() - at != len {
+        return Err(format!(
+            "sign request: PCZT length {len} disagrees with the {} bytes present",
+            b.len() - at
+        ));
+    }
+    Ok(SignRequestV2 {
+        sighash,
+        content,
+        pczt: b[at..].to_vec(),
+    })
 }
 
-pub fn seal_v2(_r: &SignRequestV2, _device_pubs: &[[u8; 32]]) -> Result<String, String> {
-    Err("not implemented".into())
+#[derive(Serialize)]
+struct WireOut<'a> {
+    kind: &'a str,
+    body: String,
+    boxes: BTreeMap<String, String>,
 }
 
-pub fn open_v2(_d: &crate::DeviceKey, _wire: &str) -> Result<SignRequestV2, String> {
-    Err("not implemented".into())
+/// Boxes read in order, so a repeated key is seen instead of silently overwritten.
+struct Boxes(Vec<(String, String)>);
+
+impl<'de> Deserialize<'de> for Boxes {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Boxes;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a map of device key to box")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Boxes, A::Error> {
+                let mut v: Vec<(String, String)> = Vec::new();
+                while let Some((k, x)) = m.next_entry::<String, String>()? {
+                    if v.iter().any(|(e, _)| *e == k) {
+                        return Err(serde::de::Error::custom(format!("duplicate box key {k}")));
+                    }
+                    v.push((k, x));
+                }
+                Ok(Boxes(v))
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireIn {
+    kind: String,
+    body: String,
+    boxes: Boxes,
+}
+
+fn b64(b: &[u8]) -> String {
+    B64.encode(b)
+}
+
+fn unb64(s: &str, what: &str) -> Result<Vec<u8>, String> {
+    B64.decode(s)
+        .map_err(|_| format!("sign request: {what} is not base64"))
+}
+
+/// Seal to every device: the body once under a random key, the key boxed per device with the
+/// device's own public key as AAD (the same rule as the coordinator's `seal_to_devices`).
+pub fn seal_v2(r: &SignRequestV2, device_pubs: &[[u8; 32]]) -> Result<String, String> {
+    if device_pubs.is_empty() {
+        return Err("sign request: no devices to seal to".into());
+    }
+    let key = crate::random_key();
+    let body = b64(&crate::seal_body(&key, &encode(r)));
+    let mut boxes = BTreeMap::new();
+    for pk in device_pubs {
+        let sealed = crate::seal(pk, &key, pk)?;
+        boxes.insert(crate::hex::encode_lower(pk), b64(&sealed));
+    }
+    serde_json::to_string(&WireOut {
+        kind: KIND,
+        body,
+        boxes,
+    })
+    .map_err(|e| e.to_string())
+}
+
+pub fn open_v2(device: &crate::DeviceKey, wire: &str) -> Result<SignRequestV2, String> {
+    let w: WireIn = serde_json::from_str(wire).map_err(|e| format!("sign request: {e}"))?;
+    if w.kind != KIND {
+        return Err(format!("sign request: kind {:?} is not {KIND}", w.kind));
+    }
+    for (k, _) in &w.boxes.0 {
+        let ok = k.len() == 64 && k.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
+        if !ok {
+            return Err(format!("sign request: ill-formed box key {k:?}"));
+        }
+    }
+    let mine = device.public_bytes();
+    let mine_hex = crate::hex::encode_lower(&mine);
+    let bx = w
+        .boxes
+        .0
+        .iter()
+        .find(|(k, _)| *k == mine_hex)
+        .ok_or("sign request: no box for this device")?;
+    let key: [u8; 32] = crate::open(device, &unb64(&bx.1, "box")?, &mine)?
+        .try_into()
+        .map_err(|_| "sign request: body key is not 32 bytes".to_string())?;
+    decode(&crate::open_body(&key, &unb64(&w.body, "body")?)?)
 }
 
 #[cfg(test)]
@@ -103,8 +253,7 @@ mod tests {
         long.push(0);
         assert!(decode(&long).unwrap_err().contains("length"));
         let mut short = fx_plain();
-        short[61] = 0;
-        short[62] = 4;
+        short[61] = 4; // claims 4 PCZT bytes, 3 are present
         assert!(decode(&short).unwrap_err().contains("length"));
         let empty = [DOM, &[0x11; 32], &[0], &[0, 0, 0, 0]].concat();
         assert!(decode(&empty).unwrap_err().contains("empty"));
