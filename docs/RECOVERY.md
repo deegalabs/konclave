@@ -248,7 +248,12 @@ unlocked; that is the one thing that no longer happens.)
    OPENS the vault to unsigned writes, and on an open vault approvals recorded without a signature
    count again (#575). Use `jq -e 'type == "array" and length > 0 and all(.[]; (.comms |
    type == "string") and (.seat | type == "number") and (.write | type == "string"))' new` (when every
-   record holds a seat) and `diff <(jq -S . old) <(jq -S . new)`, which must show only that record. Put it
+   record holds a seat) and `diff <(jq -S . old) <(jq -S . new)`, which must show only that record.
+   Those two do not check the form: write the file out with `jq -c . edited > new`, and require
+   `test "$(head -c1 new)" = '[' && jq -e -s 'length == 1' new >/dev/null && jq -c . new | cmp - new` to
+   exit 0 and every seat to be written as a whole number (`jq -e 'all(.[]; .seat == null or (.seat |
+   tojson | test("^[0-9]+$")))' new`), since a byte-order mark, two documents or a seat written `2.0`
+   pass a `jq` filter and read as unreadable (procedure G). Put it
    on the volume under a temporary name in the same directory, give it the owner and mode the
    coordinator reads (`chown konclave:konclave`, `chmod 644`), and `mv -T` it over the old one in a single
    step (`-T` refuses a directory). A file that does not parse freezes the whole vault (procedure G),
@@ -271,54 +276,91 @@ certificates, and its registry is not edited by hand.
 
 1. **The member unlocks first.** A seat with no record is still first come: the member's device
    registers it on unlock, and nothing on the volume changes by hand. The founders then read the
-   record for that seat (`cat`) and compare it with the member's values, as in steps 2 and 3 above. If
-   it matches, stop here. Go on only if the device's registration fails. If a record for that seat
-   appeared and it is NOT the member's, this is the case above, not this one.
+   record for that seat (`cat`) and compare it with the member's values, as in F steps 2 and 3. If it
+   matches, stop here. Go on only if the device's registration fails, and find out why first: the
+   coordinator refuses a registration only for a malformed key, a seat out of range, a record that
+   conflicts or a registry it cannot read, and editing the file fixes none of these on its own. If a
+   record for that seat appeared and it is NOT the member's, this is the case above, not this one.
 2. **Say what the edit turns on before doing it.** On a vault where no record holds both a seat and a
    write key, the coordinator accepts governance writes (approve, refuse, propose, send, rename)
-   without a signature. The first record that holds both turns the check on, and from then on a write
-   from a seat with no record is refused until that seat's member unlocks and registers. Tell the
-   members before the edit, not after.
-3. The member's three values come from their device, with the caveat of step 2 above (no tool reads
-   them out yet). Build the new file ON YOUR OWN MACHINE from a copy of the old one. If a record
-   already holds the member's comms key with no seat and no write key, give that record the seat and
-   the write key (what the device itself would have done); otherwise add one record
-   `{"comms": "<comms>", "seat": <seat>, "write": "<write>"}`. Nothing else changes.
-4. **Check it, with these checks and not the ones above.** The diff above "must show only that
-   record", which does not describe an added one. Set `S` to the seat and `N` to the vault's `total`
-   from `registration.json` (32 when it is 0). The first check reads the new file whole: every record
-   is a comms key, or a comms key with a seat in 1..=N and a write key, all as 64 lower-case hex; no
-   seat is named twice; seat S is named exactly once, and its comms key by no other record:
+   without a signature. The first record that holds both turns the check on. From then on a write
+   from a seat with no record is refused until that seat's member unlocks and registers, and the
+   approvals and refusals recorded without a signature on a proposal that is not yet sent or refused
+   stop counting: those members vote again, signed, after they register. Tell the members before the
+   edit, not after.
+3. **Do not go past this step until a tool reads the member's three values** (the comms key, the
+   seat, the write key) from their device or their export (see F step 2). Values read out by hand or
+   sent in a message cannot be told apart from someone else's, and a seat given the wrong keys stays
+   given until procedure F replaces it. Go on only with values that came from the member's device,
+   and when the member is who they say.
+4. **Build the new file with `jq`, not by hand,** ON YOUR OWN MACHINE, from a copy of the old one
+   named `old` (if the vault has no `device-keys.json`, `old` is a file holding `[]`). The command
+   writes the member's record and nothing else: it gives the seat and the write key to a record that
+   holds the member's comms key with no seat and no write key (what the device itself would have done),
+   and otherwise adds the record. An old flat file, a list of comms keys, becomes a list of records,
+   each holding one comms key, which is how the coordinator reads it. Set `S` to the seat:
 
    ```
-   jq -e --argjson n N --argjson s S 'type == "array" and length > 0
+   jq -c --argjson s S --arg c "<comms>" --arg w "<write>" '
+     map(if type == "string" then {comms: .} else . end)
+     | if any(.[]; .comms == $c and .seat == null and .write == null)
+       then map(if .comms == $c and .seat == null and .write == null then . + {seat: $s, write: $w} else . end)
+       else . + [{comms: $c, seat: $s, write: $w}] end' old > new
+   ```
+
+5. **Check it, with these checks and not the ones of F step 4,** whose diff "must show only that
+   record" does not describe an added one. First the form, which `jq -e` alone does not check: a
+   byte-order mark, two documents in one file, a key named twice or a seat written `2.0` all pass a
+   `jq` filter and make the coordinator read the registry as unreadable (procedure G). It must exit 0:
+
+   ```
+   test "$(head -c1 new)" = '[' && jq -e -s 'length == 1' new >/dev/null && jq -c . new | cmp - new
+   ```
+
+   Then the content. Set `N` to the vault's `total` from `registration.json` (32 when it is 0). The
+   new file holds at most 32 records; every record is a comms key, or a comms key with a seat in
+   1..=N written as a whole number and a write key, all as 64 lower-case hex; no comms key, seat or
+   write key is named twice; and seat S is named exactly once:
+
+   ```
+   jq -e --argjson n N --argjson s S 'type == "array" and length > 0 and length <= 32
      and all(.[]; (.comms | type == "string" and test("^[0-9a-f]{64}$"))
        and ((.seat == null and .write == null)
-         or ((.seat | type == "number" and . >= 1 and . <= $n) and (.write | type == "string" and test("^[0-9a-f]{64}$")))))
+         or ((.seat | tojson | test("^[0-9]+$")) and .seat >= 1 and .seat <= $n
+             and (.write | type == "string" and test("^[0-9a-f]{64}$")))))
+     and ([.[].comms] | length == (unique | length))
      and ([.[] | select(.seat != null) | .seat] | length == (unique | length))
-     and ([.[] | select(.seat == $s)] | length == 1)
-     and ([.[] | select(.seat == $s) | .comms][0] as $c | [.[] | select(.comms == $c)] | length == 1)' new
+     and ([.[] | select(.write != null) | .write] | length == (unique | length))
+     and ([.[] | select(.seat == $s)] | length == 1)' new
    ```
 
-   The second compares it with the old file: the old one named no seat S, the new one has exactly one
-   record the old one lacked and it is seat S, and every old record is still there unchanged, except a
-   record with the same comms key and no seat, when step 3 filled it in:
+   Then compare it with the old file: the old one is one document and named no seat S, the new one
+   has exactly one record the old one lacked and it is seat S, and every old record is still there
+   unchanged, except a record with the same comms key and no seat when step 4 filled it in:
 
    ```
-   jq -e --argjson s S --slurpfile old old '($old[0] | all(.[]; .seat != $s))
-     and ((. - $old[0]) | length == 1 and .[0].seat == $s)
-     and (($old[0] - .) as $gone | ($gone | length) == 0
-       or (($gone | length) == 1 and $gone[0].seat == null and $gone[0].write == null
-           and $gone[0].comms == ((. - $old[0])[0].comms)))' new
+   jq -e --argjson s S --slurpfile old old '($old | length == 1)
+     and ($old[0] | map(if type == "string" then {comms: .} else . end)) as $o
+     | ($o | all(.[]; .seat != $s))
+       and ((. - $o) | length == 1 and .[0].seat == $s)
+       and (($o - .) as $gone
+         | (($gone | length) == 0 and length == ($o | length) + 1)
+           or (($gone | length) == 1 and $gone[0].seat == null and $gone[0].write == null
+               and $gone[0].comms == ((. - $o)[0].comms) and length == ($o | length)))' new
    ```
 
-   Both must print `true`. If either fails, or the old file already names a seat twice, read it by
-   hand and do not edit. jq cannot tell whether a key is a usable point; a key that is not makes the
-   coordinator refuse the vault's writes (procedure G2), which is why the values come from the
-   member's device and not from anywhere else.
-5. Put it on the volume, `mv -T` it over the old one, and read it again, as in steps 4 and 5 above
-   (temporary name in the same directory, `chown konclave:konclave`, `chmod 644`, no member unlocking).
-6. The member unlocks once more: the registration now matches the record and changes nothing.
+   Each of the two must exit 0 and print a single `true`. If any check fails, or the old file already
+   names a seat twice, read it by hand and do not edit. `jq` cannot tell whether a key is a usable
+   point. A comms key that is not makes the coordinator refuse the vault's sealed sends and its
+   viewing key (procedure G2). A write key that is not refuses that seat's writes (every write, while
+   it is the only seat on record), and the member's device cannot replace it: procedure F again.
+6. Put it on the volume as in F steps 4 and 5 (temporary name in the same directory,
+   `chown konclave:konclave`, `chmod 644`, no member unlocking). Just before the `mv -T`, confirm the
+   live `device-keys.json` is still byte for byte the copy `old` was taken from (`sha256sum` on both
+   sides): if it changed, a device registered in the meantime, and the edit would overwrite it; start
+   again from step 1. Read the file again after the `mv`.
+7. The member unlocks once more and the registration is accepted. A 409 means the values on file are
+   not the device's: stop, this is procedure F. Only the device's reports (`fee_from`) may change.
 
 ### G. The device registry is unreadable
 
