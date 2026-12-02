@@ -89,7 +89,12 @@ describe('the branch of what this device signed', () => {
     expect(readSigned(old, 'v1', 'p1')).toEqual([{ h: await hashSighash(A), e: ALIVE }])
     const a = await decideFor(old, 'v1', 'p1', B)
     expect(a).toEqual(await decideFor(withB, 'v1', 'p1', B))
-    expect(a.kind).toBe('second')
+    // By the pinned clock NU7 is active, so an NU6.3 record is over whatever its expiry; the same
+    // record under NU7 still counts, which is what tells "read as NU6.3" from "read as the latest row".
+    expect(a.kind).toBe('afterExpiry')
+    const asNu7 = memory()
+    await recordSigned(asNu7, 'v1', 'p1', A, ALIVE, NU7)
+    expect((await decideFor(asNu7, 'v1', 'p1', B)).kind).toBe('second')
     // And the dead ones agree too.
     const oldDead = memory()
     oldDead.data.set('konclave.signed.v1', JSON.stringify({ p1: [{ h: await hashSighash(A), e: DEAD }] }))
@@ -97,8 +102,9 @@ describe('the branch of what this device signed', () => {
   })
 
   it('WASM takes h:e and h:e:b, and a branch this build does not know cannot be judged: it refuses', async () => {
-    expect(JSON.parse(approvalDecision(`aa:${ALIVE}`, 'bb')).kind).toBe('second')
-    expect(JSON.parse(approvalDecision(`aa:${ALIVE}:${NU63}`, 'bb')).kind).toBe('second')
+    expect(JSON.parse(approvalDecision(`aa:${ALIVE}`, 'bb')).kind).toBe('afterExpiry')
+    expect(JSON.parse(approvalDecision(`aa:${ALIVE}:${NU63}`, 'bb')).kind).toBe('afterExpiry')
+    expect(JSON.parse(approvalDecision(`aa:${ALIVE}:${NU7}`, 'bb')).kind).toBe('second')
     expect(() => approvalDecision(`aa:${ALIVE}:12345`, 'bb')).toThrow(/network upgrade/)
     expect(() => approvalDecision(`aa:${ALIVE}:x`, 'bb')).toThrow()
     // An unknown branch in the stored record refuses the decision as well, through the real path.
@@ -138,7 +144,7 @@ describe('the branch of what this device signed', () => {
     const s = memory()
     const soon = (await import('./test-vectors')).honestExpiry()
     await recordSigned(s, 'v1', 'p1', A, 0, NU7)
-    await recordSigned(s, 'v1', 'p1', 'ee'.repeat(32), soon, NU63)
+    await recordSigned(s, 'v1', 'p1', 'ee'.repeat(32), soon, NU7)
     const d = await decideFor(s, 'v1', 'p1', B)
     expect(d).toEqual({ kind: 'second', firstExpiry: soon, untilUnix: null, untilHeight: null, byEpoch: false })
   })
@@ -147,7 +153,7 @@ describe('the branch of what this device signed', () => {
     const s = memory()
     // An expiry a few days out: the time is in the future, and is where the decision turns.
     const soon = (await import('./test-vectors')).honestExpiry()
-    await recordSigned(s, 'v1', 'p1', A, soon, NU63)
+    await recordSigned(s, 'v1', 'p1', A, soon, NU7)
     const d = await decideFor(s, 'v1', 'p1', B)
     expect(d.kind).toBe('second')
     if (d.kind !== 'second') return
@@ -157,18 +163,13 @@ describe('the branch of what this device signed', () => {
 })
 
 describe('an NU6.3 record that outlives the NU7 upgrade (#638)', () => {
-  it('ends at the upgrade, not at its expiry: the time and the block come from the table WASM carries', async () => {
-    const { upgradeHeight } = await import('./wasm-pkg/konclave_wasm.js')
+  // The record ends at the upgrade, not at its expiry. Mainnet's table is anchored at the NU7 block, so
+  // a clock this suite can pin is past it and the record is already over; the time and block it ends at
+  // while the upgrade is still ahead are pinned in konclave-wasm on a table anchored before NU7.
+  it('is over by a clock past the upgrade, however far away its expiry is', async () => {
     const s = memory()
-    // An expiry far past the upgrade (a pool crossing's is weeks away): it can never be mined at or after
-    // the upgrade, so the warning ends a few blocks after it and says it is the upgrade that ends it.
     await recordSigned(s, 'v1', 'p1', A, ALIVE, NU63)
-    const d = await decideFor(s, 'v1', 'p1', B)
-    expect(d.kind).toBe('second')
-    if (d.kind !== 'second') return
-    expect(d.byEpoch).toBe(true)
-    expect(d.untilHeight).toBe(upgradeHeight() - 1)
-    expect(d.untilUnix).toBeGreaterThan(Date.now() / 1000)
+    expect(await decideFor(s, 'v1', 'p1', B)).toEqual({ kind: 'afterExpiry' })
   })
 })
 

@@ -30,7 +30,7 @@ const DKG_ALPHA = hexToBytes('b2ad61e8bf0de877dd01c52356526adf39b036ffed2e0217ec
 // so a test that reads the real time changes its verdict the day the window moves, with no code change.
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date('2026-11-01T00:00:00Z'))
+  vi.setSystemTime(new Date('2026-11-07T12:00:00Z'))
 })
 afterAll(() => {
   vi.useRealTimers()

@@ -165,8 +165,9 @@ vi.mock('./signing', async (importOriginal) => {
   }
 })
 
-// NU6.3's consensus branch id: an oracle written out here, not read from the code under test.
-const NU63 = 0x37a5165b
+// NU7's consensus branch id, the one `withExpiry` moves the vectors to: an oracle written out here,
+// not read from the code under test.
+const NU7 = 0x77190ad9
 
 const SEATS: Record<string, number> = { A: 1, B: 2, C: 3 }
 
@@ -609,7 +610,7 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
     // share. The store keeps one entry per transaction however often it is asked.
     expect(A.records.length).toBe(parseAlphas(pczt, dkgVaultKey()).length)
     expect(A.records.length).toBeGreaterThan(1)
-    for (const r of A.records) expect(r).toEqual([local, expiry, NU63])
+    for (const r of A.records) expect(r).toEqual([local, expiry, NU7])
     expect(A.claimExpiries).toEqual([expiry])
   })
 
@@ -618,7 +619,7 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
   // (any field, any spelling) changes nothing: that is the coordinator's word, and a record written
   // from it would say what the device was told. The lie rides in all three places, so a driver that
   // read the branch from any of them is caught.
-  const LIE = { branch: 0x77190ad9, branch_id: 0x77190ad9, b: 0x77190ad9, consensus_branch_id: 0x77190ad9, expiry: 7, expiry_height: 7 }
+  const LIE = { branch: 0x37a5165b, branch_id: 0x37a5165b, b: 0x37a5165b, consensus_branch_id: 0x37a5165b, expiry: 7, expiry_height: 7 }
   const lyingBus = () => {
     const bus = new Bus()
     bus.tamper = (data) => {
@@ -647,7 +648,7 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
       expect(A.sig?.ok).toBe(true)
       for (const dev of [A, B]) {
         expect(dev.records.length).toBeGreaterThan(0)
-        for (const r of dev.records) expect([r[1], r[2]]).toEqual([expiry, NU63])
+        for (const r of dev.records) expect([r[1], r[2]]).toEqual([expiry, NU7])
       }
     })
   }

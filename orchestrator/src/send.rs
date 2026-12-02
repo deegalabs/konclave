@@ -1510,17 +1510,29 @@ mod tests {
         (result, seen, proved)
     }
 
-    /// The clock of every test of the send path that is not about the clock: the anchor's own second, far
-    /// before any upgrade, so what the real clock reads on the day cannot change what a test sees.
+    /// Mainnet's rows with the NU6.3 activation block as the anchor: the era the fixtures were built
+    /// in (NU6.3 transactions). The real table is anchored at NU7, where the next block is NU7's and an
+    /// NU6.3 fixture is rightly refused, so the tests that are not about the clock read this one.
+    const PRE_NU7: konclave_seal::epochs::Table = konclave_seal::epochs::Table {
+        epochs: konclave_seal::epochs::MAINNET.epochs,
+        fees: konclave_seal::epochs::MAINNET.fees,
+        anchor: konclave_seal::epochs::Anchor {
+            height: 3_428_143,
+            unix: 1_785_247_643,
+        },
+    };
+
+    /// The clock of every test of the send path that is not about the clock: that table's anchor
+    /// second, far before NU7, so what the real clock reads on the day cannot change what a test sees.
     fn anchor_unix() -> i64 {
-        konclave_seal::epochs::MAINNET.anchor.unix
+        PRE_NU7.anchor.unix
     }
 
-    /// Mainnet's table with the caller's tip and a FIXED clock. Tests call `net_prepare_send_gated` with
+    /// Mainnet's rows with the caller's tip and a FIXED clock. Tests call `net_prepare_send_gated` with
     /// it, never `net_prepare_send_with`, which reads the real clock (`live_gate`).
     fn fixed_clock_gate<'a>(tip: &'a dyn Fn() -> Result<u64, ToolError>) -> EpochGate<'a> {
         EpochGate {
-            table: &konclave_seal::epochs::MAINNET,
+            table: &PRE_NU7,
             tip,
             now: &anchor_unix,
         }
@@ -2145,7 +2157,7 @@ mod tests {
             ((gate.now)() - real).abs() < 5,
             "the gate's clock is the system clock"
         );
-        assert_eq!(gate.table.anchor.height, 3_428_143);
+        assert_eq!(gate.table.anchor.height, 3_543_405);
         assert!(
             gate.table.epochs.len() >= 2,
             "mainnet's table has the later row"

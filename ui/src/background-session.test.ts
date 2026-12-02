@@ -28,7 +28,7 @@ vi.mock('./wasm-pkg/konclave_wasm.js', async (importOriginal) => {
 
 
 // NU6.3's consensus branch id: an oracle written out here, not read from the code under test.
-const NU63 = 0x37a5165b
+const NU7 = 0x77190ad9
 
 beforeAll(pinClock)
 afterAll(unpinClock)
@@ -1280,7 +1280,7 @@ describe('a second transaction for an approval, through the real session', () =>
     const mb = () => ({ keyPackage: s1.keyPackage(), groupVk, pubkeys })
     const sa = memoryStore()
     const oa = new OwnerSigning(sa), ob = new OwnerSigning(memoryStore())
-    await recordSigned(sa, 'v1', 'p1', bytesToHex(pcztSighash(withExpiry(dkgProvenPczt()))), honestExpiry(), NU63)
+    await recordSigned(sa, 'v1', 'p1', bytesToHex(pcztSighash(withExpiry(dkgProvenPczt()))), honestExpiry(), NU7)
     const bus = new Bus()
     const A = makeDev('a-tag', 1, bus, ma, () => oa.allows('p1'), () => 'match', 0, 2, hooks(oa))
     const B = makeDev('b-tag', 2, bus, mb, () => ob.allows('p1'), () => 'match', 0, 2, hooks(ob))
@@ -1302,7 +1302,7 @@ describe('a second transaction for an approval, through the real session', () =>
     const sa = memoryStore()
     const oa = new OwnerSigning(sa), ob = new OwnerSigning(memoryStore())
     // A signed an earlier attempt (its record says so); B never did.
-    await recordSigned(sa, 'v1', 'p1', bytesToHex(pcztSighash(withExpiry(dkgProvenPczt()))), honestExpiry(), NU63)
+    await recordSigned(sa, 'v1', 'p1', bytesToHex(pcztSighash(withExpiry(dkgProvenPczt()))), honestExpiry(), NU7)
     const bus = new Bus()
     const A = makeDev('a-tag', 1, bus, ma, () => oa.allows('p1'), () => 'match', 0, 2, hooks(oa))
     const B = makeDev('b-tag', 2, bus, mb, () => ob.allows('p1'), () => 'match', 0, 2, hooks(ob))

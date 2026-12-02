@@ -8,9 +8,9 @@
 //! coordinator's send record and its build hold, and the signer. The two sides differ only in the
 //! height they feed in (the device its clock's window, the coordinator the chain tip).
 //!
-//! The mainnet table has ONE row today (NU6.3). The row for the next upgrade is added the day its
-//! activation height is decided; until then nothing here can cap a transaction, and every rule
-//! reduces to what the device and the coordinator did before (`expiry + REORG_MARGIN`).
+//! The mainnet table has two rows, NU6.3 and NU7. A row is added the day an upgrade's activation
+//! height is decided; a branch with no later row has no cap, and its rule reduces to what the
+//! device and the coordinator did before (`expiry + REORG_MARGIN`).
 //!
 //! Test tables (with a later row) are defined by the tests that need them, never here.
 
@@ -92,12 +92,16 @@ pub fn conventional_fee(marginal: u64, logical_actions: u64) -> Option<u64> {
     marginal.checked_mul(actions)
 }
 
-/// The fewest actions a payment is ESTIMATED at before the wallet picks its notes, which is what a
-/// single payment was charged on mainnet (15,000 at 5,000). Decided for #847 so the payment screen,
-/// the proposal and the signing panel stop showing two figures for one payment (#692). It is an
+/// The fewest actions a payment is ESTIMATED at before the wallet picks its notes: two, what a
+/// single payment from one note pays (the payment and the change, #918). Measured on mainnet from
+/// the transactions' sizes (each action adds 3,156 bytes): `8fd40a06` (block 3,559,748, 10,000 at
+/// 5,000) and `7ac245ad` (block 3,590,637, 2,000 at 1,000) have two actions; `b232f20c` (block
+/// 3,543,421) and the two-line payroll `3d60747c` (block 3,544,485) have three. A payment that
+/// spends more notes needs more and is underestimated: only the wallet knows its note selection.
+/// One figure for the payment screen, the proposal and the signing panel (#847, #692). It is an
 /// estimate, not the shape a device accepts: that is `spends::check_action_bound`, from what the
 /// transaction's spends and outputs need.
-pub const ESTIMATE_MIN_ACTIONS: u64 = 3;
+pub const ESTIMATE_MIN_ACTIONS: u64 = 2;
 
 /// The actions a payment to `destinations` is estimated at: one spend, the destinations and change,
 /// never fewer than `ESTIMATE_MIN_ACTIONS`. An estimate, and always will be: only the wallet knows
@@ -177,12 +181,14 @@ pub struct FeeEra {
 /// id proposed earlier (0x77190AD8) is retired.
 pub const NU7: u32 = 0x7719_0ad9;
 
-/// Mainnet. NU6.3 activated at block 3,428,143, whose header time is 1785247643 (2026-07-28
-/// 14:07:23 UTC). NU7 (#638) activates at block 3,543,405 (`zcash_protocol` 0.11.0, consensus.rs:567;
-/// Zebra 7.0.0): its row is shipped before it activates, because a device on a bundle without it
-/// refuses every transaction of the new epoch. It keeps the v6 transaction format and group id; its
-/// blocks come every 25 s (ZIP 218), so an ordinary transaction expires 120 blocks past its target
-/// (`NU7_DEFAULT_TX_EXPIRY_DELTA` = 3 x 40, `zcash_primitives` 0.31.0).
+/// Mainnet. NU6.3 activated at block 3,428,143. NU7 (#638) activated at block 3,543,405
+/// (`zcash_protocol` 0.11.0, consensus.rs:567; Zebra 7.0.0), whose header time is 1793932442
+/// (2026-11-06 02:34:02 UTC, read from three lightwalletd servers and an explorer): the anchor, so a
+/// clock is turned into a height from a block at the spacing that runs now, and the slack counts
+/// from the upgrade instead of from July. A clock before that time confirms no window. NU7 keeps
+/// the v6 transaction format and group id; its blocks come every 25 s (ZIP 218), so an ordinary
+/// transaction expires 120 blocks past its target (`NU7_DEFAULT_TX_EXPIRY_DELTA` = 3 x 40,
+/// `zcash_primitives` 0.31.0).
 pub const MAINNET: Table = Table {
     epochs: &[
         Epoch {
@@ -217,8 +223,8 @@ pub const MAINNET: Table = Table {
         },
     ],
     anchor: Anchor {
-        height: 3_428_143,
-        unix: 1_785_247_643,
+        height: 3_543_405,
+        unix: 1_793_932_442,
     },
 };
 
@@ -591,8 +597,15 @@ mod tests {
     const NU63: u32 = NU6_3;
     const A: u32 = 3_500_000;
 
-    /// A table WITH a later row, for the rules that only act across an upgrade. Defined here, never in
-    /// the production table: the mainnet row is added the day its height is decided.
+    /// The NU6.3 activation block, 3,428,143, and its header time (2026-07-28 14:07:23 UTC): the
+    /// mainnet anchor until the NU7 one, kept for the test tables whose anchor row runs at 75 s.
+    const NU63_ANCHOR: Anchor = Anchor {
+        height: 3_428_143,
+        unix: 1_785_247_643,
+    };
+
+    /// A table WITH a later row, for the rules that only act across an upgrade, anchored before it.
+    /// Defined here, never in the production table.
     const WITH_NEXT: Table = Table {
         epochs: &[
             Epoch {
@@ -613,7 +626,7 @@ mod tests {
             },
         ],
         fees: MAINNET.fees,
-        anchor: MAINNET.anchor,
+        anchor: NU63_ANCHOR,
     };
 
     /// The published mainnet height of NU7, read from `zcash_protocol` 0.11.0 (consensus.rs:567) on
@@ -626,7 +639,7 @@ mod tests {
     const ONE_ROW: Table = Table {
         epochs: &[MAINNET.epochs[0]],
         fees: MAINNET.fees,
-        anchor: MAINNET.anchor,
+        anchor: NU63_ANCHOR,
     };
 
     #[test]
@@ -661,8 +674,8 @@ mod tests {
                 expiry_delta: 120,
             }
         );
-        assert_eq!(MAINNET.anchor.height, 3_428_143);
-        assert_eq!(MAINNET.anchor.unix, 1_785_247_643);
+        assert_eq!(MAINNET.anchor.height, NU7_HEIGHT);
+        assert_eq!(MAINNET.anchor.unix, 1_793_932_442);
         for t in [&MAINNET, &WITH_NEXT] {
             assert!(t
                 .epochs
@@ -738,7 +751,7 @@ mod tests {
 
     #[test]
     fn height_at_is_nominal_before_an_upgrade_and_faster_after_it() {
-        let a = MAINNET.anchor;
+        let a = WITH_NEXT.anchor;
         assert_eq!(WITH_NEXT.height_at(a.unix), a.height);
         assert_eq!(WITH_NEXT.height_at(a.unix + 75 * 1000), a.height + 1000);
         // The time block A is reached, then 25 s a block.
@@ -748,7 +761,7 @@ mod tests {
         assert_eq!(WITH_NEXT.height_at(t_a + 25 * 10), A + 10);
         assert_eq!(WITH_NEXT.height_at(t_a + 25 * 10 + 24), A + 10);
         // Without the later row it stays at 75 s.
-        assert_eq!(MAINNET.height_at(t_a + 25 * 10), A + 3);
+        assert_eq!(ONE_ROW.height_at(t_a + 25 * 10), A + 3);
     }
 
     #[test]
@@ -774,7 +787,7 @@ mod tests {
     fn a_clock_before_the_anchor_is_an_empty_window() {
         let b = MAINNET.height_bounds(MAINNET.anchor.unix - 1);
         assert_eq!((b.lo, b.est, b.hi), (u32::MAX, 0, 0));
-        let b = WITH_NEXT.height_bounds(MAINNET.anchor.unix - 86_400);
+        let b = WITH_NEXT.height_bounds(WITH_NEXT.anchor.unix - 86_400);
         assert_eq!((b.lo, b.est, b.hi), (u32::MAX, 0, 0));
         // An empty window accepts nothing.
         assert!(!WITH_NEXT.header_may_be_mined(NU63, 3_500_000, b.lo, b.hi));
@@ -838,9 +851,16 @@ mod tests {
 
     #[test]
     fn the_single_row_table_accepts_what_the_window_allows() {
+        let b = ONE_ROW.height_bounds(ONE_ROW.anchor.unix + 86_400 * 30);
+        assert!(ONE_ROW.header_may_be_mined(NU63, b.est, b.lo, b.hi));
+        assert!(!ONE_ROW.header_may_be_mined(NU7, b.est, b.lo, b.hi));
+    }
+
+    #[test]
+    fn a_month_after_the_mainnet_anchor_only_an_nu7_header_is_accepted() {
         let b = MAINNET.height_bounds(MAINNET.anchor.unix + 86_400 * 30);
-        assert!(MAINNET.header_may_be_mined(NU63, b.est, b.lo, b.hi));
-        assert!(!MAINNET.header_may_be_mined(NU7, b.est, b.lo, b.hi));
+        assert!(!MAINNET.header_may_be_mined(NU63, NU7_HEIGHT - 1, b.lo, b.hi));
+        assert!(MAINNET.header_may_be_mined(NU7, b.est + 120, b.lo, b.hi));
     }
 
     // The rules of this file, read on the MAINNET table with its real upgrade height: the numbers the
@@ -881,40 +901,6 @@ mod tests {
         assert!(MAINNET.header_may_be_mined(NU7, hi + 120, lo, hi));
     }
 
-    #[test]
-    fn on_mainnet_the_clock_crosses_a_at_75_seconds_a_block_and_then_runs_at_25() {
-        // 115,262 blocks of 75 s from the NU6.3 anchor: 2026-11-05 15:24:53 UTC by the device's clock (the
-        // anchor's time plus 75 s a block). The chain has run about 0.5% slower, so the real time is later; the
-        // margin around this estimate (about 27 hours) is what covers the difference.
-        let at_a = MAINNET.anchor.unix + i64::from(NU7_HEIGHT - MAINNET.anchor.height) * 75;
-        assert_eq!(at_a, 1_793_892_293);
-        assert_eq!(MAINNET.height_at(at_a - 75), NU7_HEIGHT - 1);
-        assert_eq!(MAINNET.height_at(at_a), NU7_HEIGHT);
-        // After A each block is 25 s: ten blocks in 250 s.
-        assert_eq!(MAINNET.height_at(at_a + 250), NU7_HEIGHT + 10);
-        // Monotonic across A, which the bisection of `lapses_at` relies on.
-        let mut prev = 0;
-        for t in (at_a - 10_000..at_a + 10_000).step_by(7) {
-            let h = MAINNET.height_at(t);
-            assert!(h >= prev);
-            prev = h;
-        }
-    }
-
-    #[test]
-    fn on_mainnet_the_slack_at_a_is_about_27_hours_with_the_nu63_anchor() {
-        // The design note's figure, pinned: (144 + 1153) blocks at 75 s. A re-anchored release shortens it.
-        let at_a = MAINNET.anchor.unix + i64::from(NU7_HEIGHT - MAINNET.anchor.height) * 75;
-        assert_eq!(MAINNET.slack(at_a), 97_275);
-        let b = MAINNET.height_bounds(at_a);
-        assert!(b.lo < NU7_HEIGHT - 1_000 && b.top > NU7_HEIGHT);
-        assert_eq!(
-            b.hi,
-            b.top + 120,
-            "the window meets the NU7 row, whose delta is 120"
-        );
-    }
-
     // The anchor is a MEASURED block, and these figures were measured outside this code: block
     // 3,543,405 (NU7's activation) has header time 1,793,932,442 (2026-11-06 02:34:02 UTC), read from
     // three lightwalletd servers (zec.rocks, na.zec.rocks, eu.zec.rocks) and from blockchair; block
@@ -946,6 +932,17 @@ mod tests {
         // At the anchor 144 blocks of 25 s; at the measured tip 25 x (144 + ceil(92,061 / 100)).
         assert_eq!(MAINNET.slack(1_793_932_442), 3_600);
         assert_eq!(MAINNET.slack(1_796_233_973), 26_625);
+        // At the anchor the window reaches below NU7 and takes the larger delta, NU7's 120.
+        let b = MAINNET.height_bounds(1_793_932_442);
+        assert!(b.lo < NU7_HEIGHT);
+        assert_eq!(b.hi, b.top + 120);
+        // Monotonic from the anchor on, which the bisection of `lapses_at` relies on.
+        let mut prev = 0;
+        for t in (1_793_932_442..1_793_932_442 + 20_000).step_by(7) {
+            let h = MAINNET.height_at(t);
+            assert!(h >= prev);
+            prev = h;
+        }
     }
 
     #[test]
@@ -1156,31 +1153,32 @@ mod tests {
 
     // ---- the device's fee rule, against numbers worked out by hand (not through height_bounds) ----
 
-    /// The nominal time the mainnet estimate reaches 3,590,000: the anchor (3,428,143 at
-    /// 1,785,247,643), 115,262 blocks at 75 s to NU7 (3,543,405), then 46,595 blocks at 25 s.
-    const T_F: i64 = 1_785_247_643 + 115_262 * 75 + 46_595 * 25;
+    /// The nominal time the mainnet estimate reaches 3,590,000: the anchor (3,543,405 at
+    /// 1,793,932,442), then 46,595 blocks at 25 s. (The block was mined at 1,795,101,932, 4,615 s
+    /// later: the window covers the difference.)
+    const T_F: i64 = 1_793_932_442 + 46_595 * 25;
 
     #[test]
     fn the_switch_time_is_the_hand_computed_one() {
-        assert_eq!(T_F, 1_795_057_168);
+        assert_eq!(T_F, 1_795_097_317);
         assert_eq!(MAINNET.height_at(T_F), FEE_H);
         assert_eq!(MAINNET.height_at(T_F - 25), FEE_H - 1);
     }
 
     #[test]
     fn a_1000_fee_is_refused_until_the_window_reaches_the_switch() {
-        // At T_F - 120,000 s, 129,193 blocks of 75 s have passed since the anchor, so the slack is
-        // 75 x (144 + ceil(129,193 / 100)) = 107,700 s, and the window
-        // top sits 12,300 s (492 blocks) short of 3,590,000: only 5,000 passes.
+        // At T_F - 120,000 s, 41,795 blocks of 25 s have passed since the anchor, so the slack is
+        // 25 x (144 + ceil(41,795 / 100)) = 14,050 s, and the window
+        // top sits 105,950 s (4,238 blocks) short of 3,590,000: only 5,000 passes.
         let early = T_F - 120_000;
-        assert_eq!(MAINNET.slack(early), 75 * (144 + 1_292));
+        assert_eq!(MAINNET.slack(early), 25 * (144 + 418));
         assert!(MAINNET.fee_accepted(10_000, 2, early));
         assert!(!MAINNET.fee_accepted(2_000, 2, early));
         assert!(!MAINNET.fee_accepted(3_000, 3, early));
-        // At T_F - 100,000 s the slack is 75 x (144 + 1,295) = 107,925 s: the top is past the switch,
-        // and the window straddles it, so both rates pass (about 30 h of early acceptance).
-        let straddle = T_F - 100_000;
-        assert_eq!(MAINNET.slack(straddle), 75 * (144 + 1_295));
+        // At T_F - 10,000 s the slack is 25 x (144 + 462) = 15,150 s: the top is past the switch,
+        // and the window straddles it, so both rates pass (about 4 h of early acceptance).
+        let straddle = T_F - 10_000;
+        assert_eq!(MAINNET.slack(straddle), 25 * (144 + 462));
         assert!(MAINNET.fee_accepted(10_000, 2, straddle));
         assert!(MAINNET.fee_accepted(2_000, 2, straddle));
     }
