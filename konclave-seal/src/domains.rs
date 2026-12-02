@@ -24,11 +24,13 @@ pub const SIGNED_V1: &[u8] = b"konclave-signed-v1\0";
 pub const PROPOSAL_V1: &[u8] = b"konclave-proposal-v1\0";
 /// The hash over a proposal's canonical content.
 pub const PROPOSAL_HASH_V1: &[u8] = b"konclave-proposal-hash-v1\0";
+/// A signing request's plaintext, as the coordinator seals it to the devices (SignRequest v2, #821).
+pub const SIGN_REQUEST_V2: &[u8] = b"konclave-sign-request-v2\0";
 /// Reserved for the demo signer, which may sign only messages under this prefix.
 pub const DEMO_V1: &[u8] = b"konclave-demo-v1\0";
 
 /// Every domain above.
-pub const ALL: [&[u8]; 10] = [
+pub const ALL: [&[u8]; 11] = [
     ROOM,
     SEAT,
     PKP,
@@ -38,5 +40,6 @@ pub const ALL: [&[u8]; 10] = [
     SIGNED_V1,
     PROPOSAL_V1,
     PROPOSAL_HASH_V1,
+    SIGN_REQUEST_V2,
     DEMO_V1,
 ];
