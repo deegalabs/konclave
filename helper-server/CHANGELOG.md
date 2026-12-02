@@ -200,6 +200,15 @@ section is live from then at the latest.
 
 ### Changed
 
+- **A registration with a key no vault can have, or with a quorum of one, is refused with its own
+  answer, before it is counted.** A group key that is not a key a vault can have (not a point on the curve,
+  the identity, or a point with an odd y) is answered with a 400 that says so, before the creation
+  gate and before the registration takes one of the coordinator's count slots. A quorum of 1 is
+  answered with a 400 that says a vault needs at least 2 approvals. Since creation protocol 3
+  (v0.18.0) both were already refused, as a package that is not well formed, before they counted
+  against any allowance. Before that, a key that was not a point reached the engine, failed there
+  with a 502 and counted. (#590, #589)
+
 - **The builder decides its network fee from a permission (#847), and an operator switch pins it.**
   `konclave-signer build-payroll` reads the wallet's target height before it builds its fee rule, and
   takes `--zip2009-permitted` and `--zip2009-from <height>`; without them it pays 5,000 per action, as
@@ -273,15 +282,6 @@ section is live from then at the latest.
   has run this since 2026-10-22.
 
 ### Fixed
-
-- **A registration with a key no vault can have, or with a quorum of one, is refused at once.** A
-  group key of the right length that is not a key a vault can have (not a point on the curve, the
-  identity, or a point with an odd y) went on to the engine, failed there with a 502, and counted
-  against the sender's allowance for new vaults. It is now answered with a 400 that says the key is
-  not a valid vault key, before anything counts it. A registration that asks for a quorum of 1 is
-  answered with a 400 that says a vault needs at least 2 approvals: any one member could spend from
-  such a vault, and the signing library refuses to create one. An older client that sends no quorum
-  (0 of 0) still registers. (#590, #589)
 
 - **A coordinator that lost its request workers now stops with a failure code, so the platform can restart it.** A
   worker that failed ended alone, and when none were left the coordinator exited with code 0, which a

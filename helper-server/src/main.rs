@@ -2605,7 +2605,8 @@ fn parse_registration(body: &[u8]) -> Result<Registration, Resp> {
         ));
     }
     // #589. A quorum of one is a vault any single member spends alone, and frost-core refuses fewer
-    // than 2 signers, so no proposal of it could ever be signed. 0/0 (an older client) still registers.
+    // than 2 signers, so no proposal of it could ever be signed. 0/0 passes this check; an older client
+    // that sends it is refused by the creation gate above.
     if req.threshold == 1 {
         return Err(resp(
             400,
