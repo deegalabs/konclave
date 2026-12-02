@@ -473,8 +473,8 @@ where
         if single_change {
             SplitPolicy::single_output()
         } else {
-            // How many change outputs the builder may make is konclave-seal's number, the one the
-            // device's check will allow, so the two cannot drift.
+            // How many change outputs the builder may make is konclave-seal's number (no device
+            // check reads it yet).
             SplitPolicy::with_min_output_value(
                 NonZeroUsize::new(konclave_seal::proposal::CHANGE_SPLIT_MAX).unwrap(),
                 Zatoshis::from_u64(10_000_000).unwrap(),
