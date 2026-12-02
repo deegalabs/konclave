@@ -19,7 +19,7 @@ pub const RELAY_MAX_DATA: usize = 131_072;
 /// Most devices a request is sealed to (the app creates at most 16 seats; 32 is the coordinator's cap).
 pub const MAX_BOXES: usize = 32;
 /// The largest PCZT whose sealed request, with a content hash and ONE device, fits RELAY_MAX_DATA.
-/// Each further device's box takes about 215 more bytes from the same message. Pinned from both
+/// Each further device's box takes 210 more bytes from the same message. Pinned from both
 /// sides by `max_pczt_is_the_largest_that_fits_one_relay_message`.
 pub const MAX_PCZT: usize = 97_975;
 
@@ -410,8 +410,8 @@ mod tests {
         }
         assert!(open_v2(&ks[0], &ok(format!(r#"{{"{k}":"not base64!"}}"#))).is_err());
         assert!(open_v2(&ks[0], "not json").is_err());
-        // More than MAX_BOXES boxes (each a distinct well-formed key) is refused.
-        let many: Vec<String> = (0..=MAX_BOXES)
+        // MAX_BOXES + 1 boxes (each a distinct well-formed key) are refused.
+        let many: Vec<String> = (0..MAX_BOXES)
             .map(|i| format!(r#""{i:064x}":"{bx}""#))
             .collect();
         let w = ok(format!("{{{},\"{k}\":\"{bx}\"}}", many.join(",")));
@@ -490,7 +490,7 @@ mod tests {
     /// Measures the ENCODING on filler of the coordinator's size model (3,150 + 4,506 per action,
     /// `orchestrator/src/net_send.rs`), not a real PCZT (821b builds the non-circular test). It
     /// decodes what it measures. CAPS is the measured table: the most devices that fit (21 actions
-    /// fit two devices only; each further box takes about 213 bytes).
+    /// fit two devices only; each further box takes 210 bytes).
     #[test]
     fn the_size_model_at_19_20_and_21_actions() {
         const CAPS: [(usize, usize); 3] = [(19, 32), (20, 30), (21, 2)];
@@ -511,7 +511,7 @@ mod tests {
             let margin = RELAY_MAX_DATA - wire.len();
             if most < MAX_BOXES {
                 assert!(
-                    margin < 215,
+                    margin < 210,
                     "{actions}: another device would fit ({margin} left)"
                 );
             }
