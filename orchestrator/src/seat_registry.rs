@@ -1753,6 +1753,66 @@ mod tests {
                 );
             }
 
+            /// #577 case E: an older vault whose every seat already has a record. No new seat binding
+            /// can be added through the door, with or without the read key: a seat held by one device
+            /// is refused to another, and a bound device can move neither its seat nor its key. The
+            /// registry is left byte for byte as it was; the exact registered triple still answers, and
+            /// adds nothing.
+            #[test]
+            fn a_complete_legacy_registry_refuses_every_new_binding() {
+                let (cfg, dir) = coordinator("offer-legacy-complete", false);
+                let v = vault(2, 3);
+                answer_for(&dir, &v);
+                let id = hex(&v.id);
+                let reg = crate::helper::register_vault(&cfg, &id, "v", 2, 3, Some(2)).unwrap();
+                let tok = token();
+                for seat in 1..=3 {
+                    let (c, w) = (hex(&comms(seat)), hex(&write(seat)));
+                    assert_eq!(
+                        offer_device(&cfg.vaults_dir, &reg, None, &claim_of(&c, &w, seat, None))
+                            .unwrap(),
+                        DeviceOutcome::Recorded { added: true }
+                    );
+                }
+                crate::helper::set_read_key(&cfg.vaults_dir, &id, &tok).unwrap();
+                let file = cfg.vaults_dir.join(&id).join("device-keys.json");
+                let before = std::fs::read(&file).unwrap();
+                let conflict = |c: &str, w: &str, seat: u16| {
+                    for t in [None, Some(tok.as_str())] {
+                        let r = offer_device(&cfg.vaults_dir, &reg, t, &claim_of(c, w, seat, None));
+                        match (t, r) {
+                            (None, Ok(DeviceOutcome::NeedsReadKey)) => {}
+                            (Some(_), Err(DeviceError::Conflict(_))) => {}
+                            (t, other) => panic!("seat {seat}, token {}: {other:?}", t.is_some()),
+                        }
+                    }
+                };
+                for seat in 1..=3 {
+                    // a new device on a held seat
+                    conflict(&hex(&comms(10 + seat)), &hex(&write(10 + seat)), seat);
+                    // a new device naming the holder's write key
+                    conflict(&hex(&comms(10 + seat)), &hex(&write(seat)), seat);
+                    // the holder with another write key
+                    conflict(&hex(&comms(seat)), &hex(&write(10 + seat)), seat);
+                    // the holder moving to another seat
+                    let other = seat % 3 + 1;
+                    conflict(&hex(&comms(seat)), &hex(&write(seat)), other);
+                }
+                assert_eq!(std::fs::read(&file).unwrap(), before, "nothing was written");
+                let (c, w) = (hex(&comms(2)), hex(&write(2)));
+                assert_eq!(
+                    offer_device(
+                        &cfg.vaults_dir,
+                        &reg,
+                        Some(&tok),
+                        &claim_of(&c, &w, 2, None)
+                    )
+                    .unwrap(),
+                    DeviceOutcome::Recorded { added: false }
+                );
+                assert_eq!(std::fs::read(&file).unwrap(), before);
+            }
+
             #[test]
             fn a_lost_key_file_beside_a_pin_is_unreadable_and_cannot_be_pinned_again() {
                 let (cfg, v, id, reg) = pinned("offer-lost");

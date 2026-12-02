@@ -19,6 +19,8 @@ orchard = { version = "0.16.0", default-features = false }
 zcash_address = "0.14.0"
 zcash_protocol = "0.11.0"
 rand = "0.8"
+# Real group keys (points on Pallas) for registration tests (#590); the release konclave-seal links.
+pasta_curves = { version = "0.5", default-features = false }
 
 [dependencies]
 konclave-http = { path = "../konclave-http" }

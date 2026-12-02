@@ -200,6 +200,15 @@ section is live from then at the latest.
 
 ### Changed
 
+- **A registration with a key no vault can have, or with a quorum of one, is refused with its own
+  answer, before it is counted.** A group key that is not a key a vault can have (not a point on the curve,
+  the identity, or a point with an odd y) is answered with a 400 that says so, before the creation
+  gate and before the registration takes one of the coordinator's count slots. A quorum of 1 is
+  answered with a 400 that says a vault needs at least 2 approvals. Since creation protocol 3
+  (v0.18.0) both were already refused, as a package that is not well formed, before they counted
+  against any allowance. Before that, a key that was not a point reached the engine, failed there
+  with a 502 and counted. (#590, #589)
+
 - **The builder decides its network fee from a permission (#847), and an operator switch pins it.**
   `konclave-signer build-payroll` reads the wallet's target height before it builds its fee rule, and
   takes `--zip2009-permitted` and `--zip2009-from <height>`; without them it pays 5,000 per action, as

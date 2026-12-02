@@ -2160,4 +2160,198 @@ mod tests {
         assert_eq!(sv.status()[1].ok, Some(false));
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    // ---- the case table of a four-server list (#1039) ----------------------------------------
+    //
+    // These pin TODAY's behaviour for the shape of list deploy/helper/README.md shows: four
+    // servers, three from one operator. A stale server answers with a frozen height; a failed one does not answer.
+    // Three rows are known limits, not wishes: two stale servers out of four split the median so the
+    // current one is kept even when it is the stale one, three stale servers move a live current
+    // onto a stale host, and a failed current with two stale and one live goes to a stale host. A
+    // change to any of these rules must change these tests on purpose.
+
+    const LIVE: u64 = 20_000;
+    const STALE: u64 = 18_000;
+
+    fn four() -> Vec<String> {
+        s(&["n", "a", "z", "g"])
+    }
+
+    /// Heights for the four servers: `S` stale, `F` failed, anything else live.
+    fn row(pattern: &str) -> Vec<Observed> {
+        pattern
+            .chars()
+            .map(|c| match c {
+                'S' => main_at(STALE),
+                'F' => Observed::Failed,
+                _ => main_at(LIVE),
+            })
+            .collect()
+    }
+
+    fn live_ones(pattern: &str) -> Vec<usize> {
+        pattern
+            .char_indices()
+            .filter(|(_, c)| *c == 'L')
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    #[test]
+    fn one_server_down_never_leaves_the_coordinator_on_it() {
+        for pattern in [
+            "SLLL", "LSLL", "LLSL", "LLLS", "FLLL", "LFLL", "LLFL", "LLLF",
+        ] {
+            let obs = row(pattern);
+            for current in 0..4 {
+                let to = choose(&four(), current, &obs, "main").index;
+                assert!(
+                    live_ones(pattern).contains(&to),
+                    "{pattern} from {current} -> {to}"
+                );
+            }
+        }
+        // A stale server pulls the birthday earlier, never later: the floor below the median binds.
+        assert_eq!(birthday(&row("SLLL"), "main"), Some(18_900));
+        assert_eq!(birthday(&row("FLLL"), "main"), Some(19_900));
+    }
+
+    #[test]
+    fn two_servers_failed_leave_the_coordinator_on_a_live_one() {
+        for pattern in ["FFLL", "FLFL", "FLLF", "LFFL", "LFLF", "LLFF"] {
+            let obs = row(pattern);
+            for current in 0..4 {
+                let to = choose(&four(), current, &obs, "main").index;
+                assert!(
+                    live_ones(pattern).contains(&to),
+                    "{pattern} from {current} -> {to}"
+                );
+            }
+            // Two answers are too few to agree on a birthday.
+            assert_eq!(birthday(&obs, "main"), None, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn two_servers_stale_split_the_median_and_the_current_is_kept_whichever_it_is() {
+        // Known limit: [stale, stale, live, live] has its median halfway, so nobody is in band and
+        // the current server is kept, the stale one included. The broadcast goes to it alone, no
+        // birthday is set, and the health route still calls all four usable.
+        for pattern in ["SSLL", "SLSL", "SLLS", "LSSL", "LSLS", "LLSS"] {
+            let obs = row(pattern);
+            for current in 0..4 {
+                let c = choose(&four(), current, &obs, "main");
+                assert_eq!(c.index, current, "{pattern} from {current}");
+                assert!(c.note.unwrap().contains("only 0 agree"), "{pattern}");
+            }
+            assert_eq!(birthday(&obs, "main"), None, "{pattern}");
+        }
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("LLLL"));
+        sv.record(row("SSLL"));
+        assert_eq!(sv.current(), "n:443", "kept on the stale first server");
+        assert_eq!(sv.broadcast_order("n:443"), ["n:443"]);
+        assert!(sv.status().iter().all(|x| x.ok == Some(true)));
+        // The current server stays only because nobody is in band, not because it is live: with the
+        // first two live and the last two stale, the first is kept for the same reason.
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("LLLL"));
+        sv.record(row("LLSS"));
+        assert_eq!(sv.current(), "n:443");
+        // Within twice the band, everyone is still in band and nothing moves.
+        let obs = [
+            main_at(LIVE - 40),
+            main_at(LIVE - 40),
+            main_at(LIVE),
+            main_at(LIVE),
+        ];
+        assert_eq!(
+            choose(&four(), 0, &obs, "main"),
+            Choice {
+                index: 0,
+                note: None
+            }
+        );
+    }
+
+    #[test]
+    fn three_servers_stale_move_a_live_current_onto_a_stale_host() {
+        // Known limit: three frozen answers ARE the median, so the one live server is the outlier.
+        // A live current is left for the first stale one, and a stale current is kept.
+        for (pattern, live) in [("SSSL", 3), ("SSLS", 2), ("SLSS", 1), ("LSSS", 0)] {
+            let obs = row(pattern);
+            let c = choose(&four(), live, &obs, "main");
+            assert_ne!(c.index, live, "{pattern}: the live current is moved");
+            assert_eq!(
+                c.index,
+                pattern.find('S').unwrap(),
+                "{pattern}: onto the first stale host"
+            );
+            assert!(c.note.unwrap().contains("out of band"));
+            for current in (0..4).filter(|i| *i != live) {
+                assert_eq!(choose(&four(), current, &obs, "main").index, current);
+            }
+            // The birthday follows the stale median: earlier, which costs scanning, never notes.
+            assert_eq!(birthday(&obs, "main"), Some(17_900), "{pattern}");
+        }
+        // Reached through the probe rounds: the first three fail, the fourth is taken, then the
+        // three come back frozen and the live fourth is left for the first of them.
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("FFFL"));
+        assert_eq!(sv.current(), "g:443");
+        sv.record(row("SSSL"));
+        assert_eq!(sv.current(), "n:443");
+        // What the wallets scanned does not hold it either: every stale host is behind the mark, so
+        // the switch falls back to the first in band, which is stale (the mark itself is pinned by
+        // the failed-current test with two answers below).
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("LLLL"));
+        sv.record(row("LSSS"));
+        assert_eq!(sv.current(), "a:443");
+    }
+
+    #[test]
+    fn a_failed_current_with_two_stale_and_one_live_goes_to_a_stale_host() {
+        // Known limit: [failed, stale, stale, live] has three eligible and the two stale ones are the
+        // band, so the live server is the outlier: not usable, not ok on the health route, left out
+        // of the broadcast, and the failed current goes to the first stale one.
+        let obs = row("FSSL");
+        assert_eq!(choose(&four(), 0, &obs, "main").index, 1);
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("LLLL"));
+        sv.record(row("FSSL"));
+        assert_eq!(sv.current(), "a:443");
+        let ok: Vec<_> = sv.status().iter().map(|x| x.ok).collect();
+        assert_eq!(ok, [Some(false), Some(true), Some(true), Some(false)]);
+        assert_eq!(sv.broadcast_order("a:443"), ["a:443", "z:443"]);
+    }
+
+    #[test]
+    fn a_failed_current_skips_a_stale_host_behind_what_the_wallets_scanned() {
+        // Two answers are too few for a band, so both are usable; the stale one is first but behind
+        // what was scanned while every server was live, so the live one is taken.
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("LLLL"));
+        sv.record(row("FFSL"));
+        assert_eq!(sv.current(), "g:443");
+        // With nothing scanned yet, the list order decides and the stale one is taken.
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("FFSL"));
+        assert_eq!(sv.current(), "z:443");
+    }
+
+    #[test]
+    fn three_servers_failed_leave_the_coordinator_on_the_one_that_answers() {
+        for (pattern, live) in [("FFFL", 3), ("FFLF", 2), ("FLFF", 1), ("LFFF", 0)] {
+            let obs = row(pattern);
+            for current in 0..4 {
+                assert_eq!(
+                    choose(&four(), current, &obs, "main").index,
+                    live,
+                    "{pattern}"
+                );
+            }
+            assert_eq!(birthday(&obs, "main"), None);
+        }
+    }
 }
