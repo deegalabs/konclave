@@ -82,6 +82,8 @@ test-seed = []
 rand_core_10 = { package = "rand_core", version = "0.10" }
 reddsa = { version = "0.5.2", features = ["frost"] }
 rand = "0.8"
+# Real group keys (points on Pallas) for registration tests (#590); the release konclave-seal links.
+pasta_curves = { version = "0.5", default-features = false }
 # The chain crates' own numbers, for tests/chain_crates_drift.rs (the epoch table and ZIP 317 constants
 # are copies of them). Same release the signer builds with.
 zcash_primitives = "0.31.0"

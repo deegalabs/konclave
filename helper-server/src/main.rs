@@ -2577,6 +2577,15 @@ fn parse_registration(body: &[u8]) -> Result<Registration, Resp> {
             json!({ "error": "group_key must be 64 hex chars" }).to_string(),
         ));
     }
+    // #590. The shape is not enough: a key that is not a point a vault can have would reach the
+    // engine, and once counted it holds a place under the new-vault limits. Refused here, before
+    // admission counts it, by the rule the package check uses.
+    if !orchestrator::helper::is_registrable_group_key(&req.group_key) {
+        return Err(resp(
+            400,
+            json!({ "error": "group_key is not a valid vault key" }).to_string(),
+        ));
+    }
     // The creation gate lives HERE and nowhere else: this function is the one the handler, admission
     // and `serve` all read (#558), so there is no second copy of the rule to fall out of step.
     let min = creation_min();
@@ -2592,7 +2601,16 @@ fn parse_registration(body: &[u8]) -> Result<Registration, Resp> {
     if (req.threshold == 0) != (req.total == 0) || req.threshold > req.total {
         return Err(resp(
             400,
-            json!({ "error": "threshold must be between 1 and total" }).to_string(),
+            json!({ "error": "threshold must be between 2 and total" }).to_string(),
+        ));
+    }
+    // #589. A quorum of one is a vault any single member spends alone, and frost-core refuses fewer
+    // than 2 signers, so no proposal of it could ever be signed. 0/0 passes this check; an older client
+    // that sends it is refused by the creation gate above.
+    if req.threshold == 1 {
+        return Err(resp(
+            400,
+            json!({ "error": "a vault needs at least 2 approvals" }).to_string(),
         ));
     }
     // #821. The app offers at most this many seats, and the signing request is sized for it: a vault
@@ -3290,6 +3308,18 @@ use orchestrator::helper::set_read_key;
 
 #[cfg(test)]
 mod tests {
+
+    /// A key a vault can have (#590), from `n`: the point `n·G`, or its negation when that one has
+    /// the even y, so distinct small `n` give distinct keys. `0` is the identity, which is not one.
+    fn point_key(n: u64) -> String {
+        use pasta_curves::group::{Group, GroupEncoding};
+        let p = pasta_curves::pallas::Point::generator() * pasta_curves::pallas::Scalar::from(n);
+        let mut b = p.to_bytes();
+        if b[31] & 0x80 != 0 {
+            b = (-p).to_bytes();
+        }
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
 
     /// No answer of the coordinator may be kept by the browser's HTTP cache. Its private reads
     /// (proposals, ledger, transactions, members, the viewing key) are fetched under URLs that carry
@@ -7457,13 +7487,69 @@ mod tests {
             br#"{"group_key":"aa","threshold":4,"total":3}"#.as_slice(),
         ];
         for body in bad {
-            let key = "a".repeat(64);
+            let key = point_key(9);
             let b = String::from_utf8(body.to_vec())
                 .unwrap()
                 .replace("\"aa\"", &format!("\"{key}\""));
             let r = handle(&st, &cfg(), &Method::Post, "/api/vault", b.as_bytes());
             assert_eq!(r.status, 400, "an unusable quorum must not register: {b}");
         }
+    }
+
+    /// #589. A quorum of one is refused at registration (any member could spend alone, and frost-core
+    /// signs nothing below 2), for every vault size; 0/0 from an older client and 2-of-2 still pass.
+    #[test]
+    fn a_quorum_of_one_is_refused_and_two_or_the_legacy_zero_is_not() {
+        let body = |t: u16, n: u16| {
+            format!(
+                r#"{{"group_key":"{}","threshold":{t},"total":{n}}}"#,
+                point_key(9)
+            )
+        };
+        for n in 1..=5 {
+            let r = parse_registration(body(1, n).as_bytes())
+                .err()
+                .unwrap_or_else(|| panic!("1-of-{n} must be refused"));
+            assert_eq!(r.status, 400, "1-of-{n}");
+            assert!(r.body.contains("at least 2 approvals"), "{}", r.body);
+        }
+        for (t, n) in [(0, 0), (2, 2), (2, 3)] {
+            assert!(
+                parse_registration(body(t, n).as_bytes()).is_ok(),
+                "{t}-of-{n}"
+            );
+        }
+    }
+
+    /// #590. A key of the right shape that no vault can have is refused with a 400 that names the key,
+    /// before the creation gate, the quorum or anything else is read.
+    #[test]
+    fn a_registration_key_that_is_not_a_vault_key_is_refused() {
+        let mut odd = konclave_seal::hex::decode_exact::<32>(&point_key(9)).unwrap();
+        odd[31] |= 0x80;
+        let odd: String = odd.iter().map(|x| format!("{x:02x}")).collect();
+        for key in [
+            "00".repeat(32),
+            odd,
+            "ff".repeat(32),
+            "01000000ed302d991bf94c09fc98462200000000000000000000000000000040".to_string(),
+        ] {
+            let body = format!(r#"{{"group_key":"{key}","threshold":2,"total":3}}"#);
+            let r = parse_registration(body.as_bytes())
+                .err()
+                .unwrap_or_else(|| panic!("{key} must be refused"));
+            assert_eq!(r.status, 400, "{key}");
+            assert!(
+                r.body.contains("not a valid vault key"),
+                "{key}: {}",
+                r.body
+            );
+        }
+        let real = format!(
+            r#"{{"group_key":"{}","threshold":2,"total":3}}"#,
+            point_key(9)
+        );
+        assert!(parse_registration(real.as_bytes()).is_ok());
     }
 
     /// #821: the signing request is sized for at most `MAX_SEATS` devices, so no vault has more seats.
@@ -7473,7 +7559,7 @@ mod tests {
         let body = |total: u16| {
             format!(
                 r#"{{"group_key":"{}","threshold":2,"total":{total}}}"#,
-                "a".repeat(64)
+                point_key(9)
             )
         };
         assert!(parse_registration(body(max).as_bytes()).is_ok());
@@ -8160,8 +8246,11 @@ mod tests {
     const T0: i64 = 1_800_000_000;
 
     fn register_body(n: u32, threshold: u16, total: u16) -> Vec<u8> {
-        format!(r#"{{"group_key":"{n:064x}","name":"v","threshold":{threshold},"total":{total}}}"#)
-            .into_bytes()
+        format!(
+            r#"{{"group_key":"{}","name":"v","threshold":{threshold},"total":{total}}}"#,
+            point_key(n.into())
+        )
+        .into_bytes()
     }
 
     fn registering(
@@ -8178,7 +8267,7 @@ mod tests {
     #[test]
     fn a_vault_the_coordinator_already_knows_is_never_counted() {
         let (l, st) = (admission::Limits::new(), HelperState::new());
-        let known = format!("{:064x}", 7);
+        let known = point_key(7);
         seed(&st, &known);
         let body = format!(r#"{{"group_key":"{known}","threshold":2,"total":3}}"#);
         for i in 0..200 {
@@ -8210,8 +8299,11 @@ mod tests {
             register_body(1, 3, 2), // threshold above total
             register_body(2, 0, 3), // a quorum of zero
             register_body(3, 2, 0), // a total of zero
-            format!(r#"{{"group_key":"{:064x}","name":7}}"#, 4).into_bytes(),
-            format!(r#"{{"group_key":"{:064x}","threshold":70000}}"#, 5).into_bytes(),
+            register_body(6, 1, 3), // a quorum of one (#589)
+            br#"{"group_key":"0000000000000000000000000000000000000000000000000000000000000000","threshold":2,"total":3}"#.to_vec(), // the identity (#590)
+            br#"{"group_key":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","threshold":2,"total":3}"#.to_vec(), // not a vault key (#590)
+            format!(r#"{{"group_key":"{}","name":7}}"#, point_key(4)).into_bytes(),
+            format!(r#"{{"group_key":"{}","threshold":70000}}"#, point_key(5)).into_bytes(),
         ];
         for body in &refused_by_the_handler {
             // The premise, checked rather than assumed: the handler does refuse each of these.
@@ -8565,7 +8657,8 @@ mod tests {
         let limits = admission::Limits::new();
         for n in 0..20u32 {
             let body = format!(
-                r#"{{"group_key":"{n:064x}","vault":"decoy","name":"v","threshold":2,"total":2}}"#
+                r#"{{"group_key":"{}","vault":"decoy","name":"v","threshold":2,"total":2}}"#,
+                point_key(u64::from(n) + 1)
             );
             let r = serve(
                 &st,
@@ -10221,8 +10314,8 @@ mod tests {
             let hexish = format!("{i:0>63x}{}", "z".repeat(64 * 1024));
             let bodies = [
                 json!({ "group_key": hexish }).to_string(),
-                json!({ "group_key": format!("{i:064x}"), "threshold": 3, "total": 2 }).to_string(),
-                json!({ "group_key": format!("{i:064x}"), "threshold": 1, "total": 0 }).to_string(),
+                json!({ "group_key": point_key(i + 1), "threshold": 3, "total": 2 }).to_string(),
+                json!({ "group_key": point_key(i + 1), "threshold": 1, "total": 0 }).to_string(),
                 "not json".to_string(),
             ];
             for body in &bodies {
@@ -11298,7 +11391,11 @@ mod tests {
 
     fn body_with_cp(n: u32, cp: Option<&str>) -> Vec<u8> {
         let cp = cp.map_or(String::new(), |c| format!(r#","cp":{c}"#));
-        format!(r#"{{"group_key":"{n:064x}","name":"v","threshold":2,"total":3{cp}}}"#).into_bytes()
+        format!(
+            r#"{{"group_key":"{}","name":"v","threshold":2,"total":3{cp}}}"#,
+            point_key(n.into())
+        )
+        .into_bytes()
     }
 
     /// The constant ships at `4`: this is the one test that changes when the number does. Everything
@@ -11385,7 +11482,7 @@ mod tests {
     #[test]
     fn a_known_key_without_cp_is_refused_below_the_minimum() {
         let st = HelperState::new();
-        let id = format!("{:064x}", 7);
+        let id = point_key(7);
         seed(&st, &id);
         let body = body_with_cp(7, None);
         let no_minimum = handle(&st, &cfg(), &Method::Post, "/api/vault", &body);
@@ -11449,7 +11546,7 @@ mod tests {
             "null",
         ];
         for (i, shape) in shapes.iter().enumerate() {
-            let body = body_with_cp(i as u32, Some(shape));
+            let body = body_with_cp(i as u32 + 1, Some(shape));
             let a = parse_registration(&body).ok().expect("accepted at 0");
             assert_eq!(a.cp, None, "{shape}");
             with_creation_min(2, || {
@@ -11473,7 +11570,7 @@ mod tests {
     #[test]
     fn a_refused_registration_takes_no_lock_and_does_not_queue() {
         let st = HelperState::new();
-        let known = format!("{:064x}", 0x77);
+        let known = point_key(0x77);
         seed(&st, &known);
         let c = cfg();
         let locks = concurrency::VaultLocks::new();
@@ -11563,7 +11660,7 @@ mod tests {
             "fake-devtool",
             "#!/bin/sh\ncase \"$4\" in\n  init-fvk) mkdir -p \"$3\"; printf 'network = \"main\"\\nbirthday = 3400000\\n' > \"$3/keys.toml\" ;;\n  list-addresses) echo 'Account AccountUuid(11111111-1111-1111-1111-111111111111)' ;;\nesac\n",
         );
-        let id = format!("{:064x}", 0x5151);
+        let id = point_key(0x5151);
         let r = handle(
             &st,
             &c,
@@ -11628,7 +11725,7 @@ mod tests {
             "fake-devtool",
             "#!/bin/sh\ncase \"$4\" in\n  init-fvk) mkdir -p \"$3\"; if [ -e \"$3/keys.toml\" ]; then echo 'File exists' >&2; exit 1; fi; printf 'network = \"main\"\\nbirthday = 3400000\\n' > \"$3/keys.toml\"; if [ -e \"$(dirname \"$0\")/block-registration\" ]; then mkdir -p \"$(dirname \"$3\")/registration.json\"; fi ;;\n  list-addresses) echo 'Account AccountUuid(11111111-1111-1111-1111-111111111111)' ;;\nesac\n",
         );
-        let id = format!("{:064x}", 0x6161);
+        let id = point_key(0x6161);
         let blocker = c.vaults_dir.join(&id).join("registration.json");
         std::fs::write(dir.join("block-registration"), "").unwrap();
 
@@ -11664,7 +11761,7 @@ mod tests {
         assert!(orchestrator::helper::load_registration(&c.vaults_dir, &id).is_some());
 
         // Three leftovers from earlier attempts: the next one is refused with the other code.
-        let id2 = format!("{:064x}", 0x6262);
+        let id2 = point_key(0x6262);
         for n in 1..=3 {
             std::fs::create_dir_all(
                 c.vaults_dir
@@ -11761,7 +11858,7 @@ mod tests {
             "fake-devtool",
             "#!/bin/sh\ncase \"$4\" in\n  init-fvk) echo 'engine says no' >&2; exit 1 ;;\nesac\n",
         );
-        let id = format!("{:064x}", 0x7171);
+        let id = point_key(0x7171);
         let r = handle(
             &st,
             &c,
@@ -11812,7 +11909,7 @@ mod tests {
                 "#!/bin/sh\ncase \"$4\" in\n  init-fvk) sleep 0.3; mkdir -p \"$3\" || exit 1; set -C; if ! printf 'network = \"main\"\\nbirthday = 3400000\\n' > \"$3/keys.toml\" 2>/dev/null; then echo 'File exists' >&2; exit 1; fi ;;\n  list-addresses) [ -e \"$3/keys.toml\" ] || { echo 'no wallet' >&2; exit 1; }; echo 'Account AccountUuid(11111111-1111-1111-1111-111111111111)' ;;\nesac\n",
             );
             let n = 0x7b00 + round;
-            let id = format!("{n:064x}");
+            let id = point_key(n.into());
             let locks = concurrency::VaultLocks::new();
             let limits = admission::Limits::new();
             let barrier = std::sync::Barrier::new(2);
@@ -12057,7 +12154,7 @@ mod tests {
             br#"{"group_key":"short"}"#.to_vec(),
             register_body(1, 3, 2),
             register_body(2, 0, 3),
-            format!(r#"{{"group_key":"{:064x}","name":7}}"#, 4).into_bytes(),
+            format!(r#"{{"group_key":"{}","name":7}}"#, point_key(4)).into_bytes(),
         ];
         for body in &bodies {
             let direct = handle(&st, &c, &Method::Post, "/api/vault", body);
@@ -12296,6 +12393,29 @@ mod tests {
                 assert_eq!(code(&r), "bundle_invalid", "{}", r.body);
             }
             assert!(!c.vaults_dir.join(hex(&v.id)).exists());
+        }
+
+        /// At the shipped minimum, a key no vault can have is answered as such, before the creation
+        /// gate reads the bundle: not as a package that is not well formed, which is what the
+        /// count said before #590. No vault folder is created.
+        #[test]
+        fn at_the_shipped_minimum_a_key_no_vault_can_have_is_named_before_the_bundle() {
+            with_creation_min(MIN_CREATION, || {
+                let v = vault(2, 3);
+                let (st, c) = (HelperState::new(), coordinator("odd-key", &v));
+                let good = [proof(&v, 1, &READ_KEY), proof(&v, 2, &READ_KEY)];
+                let mut odd = v.id;
+                odd[31] |= 0x80;
+                let mut b: serde_json::Value = serde_json::from_slice(&body(&v, &good)).unwrap();
+                b["cp"] = json!(MIN_CREATION);
+                b["group_key"] = json!(hex(&odd));
+                let r = post(&st, &c, b.to_string().as_bytes());
+                assert_eq!(r.status, 400, "{}", r.body);
+                assert_ne!(code(&r), "bundle_invalid", "{}", r.body);
+                assert!(r.body.contains("not a valid vault key"), "{}", r.body);
+                assert!(!c.vaults_dir.join(hex(&odd)).exists());
+                assert!(!st.contains(&hex(&odd)));
+            });
         }
 
         #[test]

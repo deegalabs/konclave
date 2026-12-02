@@ -1,0 +1,1 @@
+- **The vault key check has one home.** The coordinator and the seat certificate check now ask the same function whether a vault key is one a vault can have.
