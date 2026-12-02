@@ -3004,6 +3004,16 @@ pub fn is_valid_group_key(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// True for a key a NEW vault may register under: the shape above, and a key a vault can have
+/// (`share_sig::group_key_is_point`: a canonical Pallas point, not the identity, with an even y). The
+/// shape alone stays the test for a folder name, so a vault already on the volume is still found;
+/// this one is asked only where a registration starts (#590).
+pub fn is_registrable_group_key(s: &str) -> bool {
+    is_valid_group_key(s)
+        && konclave_seal::hex::decode_exact::<32>(s)
+            .is_some_and(|b| konclave_seal::share_sig::group_key_is_point(&b))
+}
+
 /// The view-only wallet directory a helper uses for a given vault.
 pub fn wallet_dir_for(vaults_dir: &Path, group_key: &str) -> String {
     format!("{}/{}/wallet", vaults_dir.display(), group_key)
@@ -3067,6 +3077,9 @@ fn register_vault_with(
             ),
         )
         .into());
+    }
+    if !is_registrable_group_key(group_key) {
+        return Err(ToolError::parse("helper", "group key is not a valid vault key").into());
     }
     // Persisted-registration shortcut: if this vault was registered before (surviving a restart),
     // return the STORED registration - no re-derivation, so the address stays stable and the
@@ -3715,6 +3728,18 @@ mod tests {
     const FIXED_NOW: u64 = 1_800_000_000;
 
     use super::*;
+
+    /// A key a vault can have, from `n`: the point `n·G`, or its negation when that one has the even
+    /// y (the two never meet for the small `n` the tests use), so distinct `n` give distinct keys.
+    fn point_key(n: u64) -> String {
+        use pasta_curves::group::{Group, GroupEncoding};
+        let p = pasta_curves::pallas::Point::generator() * pasta_curves::pallas::Scalar::from(n);
+        let mut b = p.to_bytes();
+        if b[31] & 0x80 != 0 {
+            b = (-p).to_bytes();
+        }
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
 
     #[test]
     fn parses_mainnet_address_and_ufvk() {
@@ -5660,6 +5685,45 @@ mod tests {
         assert!(register_vault(&cfg, "not-a-valid-key", "demo", 2, 3, None).is_err());
     }
 
+    /// #590. A key of the right shape that no vault can have (the identity, a point with an odd y, a
+    /// non-canonical encoding) is refused before any binary runs and leaves nothing on the volume.
+    #[test]
+    fn register_vault_refuses_a_key_no_vault_can_have_before_exec() {
+        let dir = std::env::temp_dir().join(format!("kc-590-{}", std::process::id()));
+        let cfg = HelperConfig {
+            zcash_sign: PathBuf::from("/nonexistent/zcash-sign"),
+            devtool: PathBuf::from("/nonexistent/zcash-devtool"),
+            servers: crate::lightclient::Servers::parse("testnet.zec.rocks:443", "test"),
+            network: "test".into(),
+            konclave_signer: PathBuf::from("/nonexistent/konclave-signer"),
+            vaults_dir: dir.clone(),
+            relays: Vec::new(),
+            send_max_polls: DEFAULT_SEND_MAX_POLLS,
+            fee_switch: Default::default(),
+            clock: now_secs,
+        };
+        let even = point_key(7);
+        let mut odd = konclave_seal::hex::decode_exact::<32>(&even).unwrap();
+        odd[31] |= 0x80;
+        let odd: String = odd.iter().map(|x| format!("{x:02x}")).collect();
+        for key in [
+            "00".repeat(32),
+            odd,
+            "ff".repeat(32),
+            // The field modulus, which a lenient decoder would reduce to 0.
+            "01000000ed302d991bf94c09fc98462200000000000000000000000000000040".to_string(),
+        ] {
+            assert!(is_valid_group_key(&key), "the shape passes: {key}");
+            assert!(!is_registrable_group_key(&key), "{key}");
+            let err = register_vault(&cfg, &key, "demo", 2, 3, None).expect_err(&key);
+            assert!(err.to_string().contains("not a valid vault key"), "{err}");
+            assert!(!dir.join(&key).exists(), "nothing written for {key}");
+        }
+        assert!(is_registrable_group_key(&even));
+        assert!(is_registrable_group_key(&vector_group_key()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn send_cfg(network: &str) -> HelperConfig {
         HelperConfig {
             zcash_sign: PathBuf::from("/bin/zcash-sign"),
@@ -7048,7 +7112,7 @@ mod change_receiver_tests {
             fee_switch: Default::default(),
             clock: now_secs,
         };
-        let key = format!("{:064x}", 0xabc);
+        let key = point_key(0xabc);
         let before = now_secs();
         let first = register_vault(&cfg, &key, "v", 2, 3, Some(2)).expect("registers");
         assert_eq!(first.cp, Some(2));
@@ -7068,7 +7132,7 @@ mod change_receiver_tests {
             Some(2)
         );
         // A key registered with no cp records none, and still records when.
-        let key2 = format!("{:064x}", 0xdef);
+        let key2 = point_key(0xdef);
         let bare = register_vault(&cfg, &key2, "v", 2, 3, None).expect("registers");
         assert_eq!(bare.cp, None);
         assert!(bare.created_at_unix.is_some());
@@ -7187,7 +7251,7 @@ mod change_receiver_tests {
     #[test]
     fn a_protocol_3_registration_the_key_does_not_derive_leaves_nothing_behind() {
         let (cfg, _dir) = n1_fixture("cp3-mismatch");
-        let key = format!("{:064x}", 0x3333);
+        let key = point_key(0x3333);
         let err = register_vault(&cfg, &key, "v", 2, 3, Some(3)).expect_err("must not be Ok");
         assert!(matches!(err, RegisterError::AddressMismatch(_)), "{err:?}");
         assert!(load_registration(&cfg.vaults_dir, &key).is_none());
@@ -7196,7 +7260,7 @@ mod change_receiver_tests {
             .unwrap_or_default();
         assert!(left.is_empty(), "{left:?}");
 
-        let other = format!("{:064x}", 0x4444);
+        let other = point_key(0x4444);
         assert!(register_vault(&cfg, &other, "v", 2, 3, Some(2)).is_ok());
     }
 
@@ -7209,7 +7273,7 @@ mod change_receiver_tests {
     #[test]
     fn a_registration_that_cannot_be_written_is_not_a_registration() {
         let (cfg, dir) = n1_fixture("unwritable");
-        let key = format!("{:064x}", 0x1111);
+        let key = point_key(0x1111);
         std::fs::write(dir.join("block-registration"), "").unwrap();
 
         let err = register_vault(&cfg, &key, "v", 2, 3, Some(2)).expect_err("must not be Ok");
@@ -7229,7 +7293,7 @@ mod change_receiver_tests {
     #[test]
     fn after_a_failed_write_the_same_vault_can_register_again_with_a_new_identity() {
         let (cfg, dir) = n1_fixture("retry");
-        let key = format!("{:064x}", 0x2222);
+        let key = point_key(0x2222);
         let blocker = cfg.vaults_dir.join(&key).join("registration.json");
         std::fs::write(dir.join("block-registration"), "").unwrap();
         assert!(register_vault(&cfg, &key, "v", 2, 3, None).is_err());
@@ -7260,7 +7324,7 @@ mod change_receiver_tests {
     #[test]
     fn a_failed_write_sets_the_wallet_aside_and_says_so_when_it_cannot() {
         let (cfg, dir) = n1_fixture("seam");
-        let key = format!("{:064x}", 0x3333);
+        let key = point_key(0x3333);
         let wallet = cfg.vaults_dir.join(&key).join("wallet");
         std::fs::create_dir_all(&wallet).unwrap();
         let reg = n1_registration(&key, &wallet);
@@ -7338,7 +7402,7 @@ mod change_receiver_tests {
     #[test]
     fn leftovers_are_bounded_and_the_fourth_attempt_creates_nothing() {
         let (cfg, dir) = n1_fixture("bounded");
-        let key = format!("{:064x}", 0x4444);
+        let key = point_key(0x4444);
         let vault = cfg.vaults_dir.join(&key);
         for n in 1..=3 {
             std::fs::create_dir_all(vault.join(format!("wallet.unpersisted-{n}"))).unwrap();
@@ -7358,7 +7422,7 @@ mod change_receiver_tests {
     #[test]
     fn an_engine_failure_after_the_wallet_was_started_does_not_lock_the_vault_out() {
         let (cfg, dir) = n1_fixture("engine-partial");
-        let key = format!("{:064x}", 0x7777);
+        let key = point_key(0x7777);
         std::fs::write(dir.join("init-fails"), "").unwrap();
         let err = register_vault(&cfg, &key, "v", 2, 3, None).expect_err("the engine failed");
         assert!(matches!(err, RegisterError::Engine(_)), "{err:?}");
@@ -7378,7 +7442,7 @@ mod change_receiver_tests {
     #[test]
     fn a_wallet_directory_with_no_registration_is_refused_and_left_alone() {
         let (cfg, dir) = n1_fixture("orphan");
-        let key = format!("{:064x}", 0x8888);
+        let key = point_key(0x8888);
         let wallet = cfg.vaults_dir.join(&key).join("wallet");
         std::fs::create_dir_all(&wallet).unwrap();
         std::fs::write(wallet.join("data.sqlite"), "THE ONLY COPY").unwrap();
@@ -7406,7 +7470,7 @@ mod change_receiver_tests {
     #[test]
     fn a_birthday_that_cannot_be_recorded_does_not_fail_a_stored_vault() {
         let (cfg, dir) = n1_fixture("birthday");
-        let key = format!("{:064x}", 0x5555);
+        let key = point_key(0x5555);
         let wallet = cfg.vaults_dir.join(&key).join("wallet");
         std::fs::create_dir_all(&wallet).unwrap();
         std::fs::write(
@@ -7441,7 +7505,7 @@ mod change_receiver_tests {
     /// Every line of the registration path names a vault by its 8-character prefix.
     #[test]
     fn a_registration_log_line_names_the_vault_by_its_prefix_only() {
-        let key = format!("{:0<64}", "abcdef12");
+        let key = point_key(0xabcdef12);
         let line = vault_log_line(&key, "registration refused");
         assert!(
             line.contains("abcdef12") && !line.contains("abcdef120"),
@@ -7468,7 +7532,7 @@ mod change_receiver_tests {
     #[test]
     fn a_dangling_symlink_at_wallet_is_refused_before_the_engine() {
         let (cfg, dir) = n1_fixture("symlink");
-        let key = format!("{:064x}", 0xa301);
+        let key = point_key(0xa301);
         let vault = cfg.vaults_dir.join(&key);
         std::fs::create_dir_all(&vault).unwrap();
         std::os::unix::fs::symlink("/nonexistent-konclave-target", vault.join("wallet")).unwrap();
@@ -7488,10 +7552,10 @@ mod change_receiver_tests {
     #[test]
     fn a_vault_directory_without_a_wallet_directory_is_not_listed_as_an_orphan() {
         let (cfg, dir) = n1_fixture("nowallet");
-        let key = format!("{:0<64}", "dddddddd");
+        let key = point_key(0xdddddddd);
         std::fs::create_dir_all(cfg.vaults_dir.join(&key).join("proposals")).unwrap();
         std::fs::write(cfg.vaults_dir.join(&key).join("members.json"), "{}").unwrap();
-        let key2 = format!("{:0<64}", "eeeeeeee");
+        let key2 = point_key(0xeeeeeeee);
         std::fs::create_dir_all(cfg.vaults_dir.join(&key2)).unwrap();
         std::fs::write(cfg.vaults_dir.join(&key2).join("wallet"), "x").unwrap();
         let (orphans, unreadable) = registrations_needing_attention(&cfg.vaults_dir);
@@ -7505,7 +7569,7 @@ mod change_receiver_tests {
     #[test]
     fn a_set_aside_wallet_keeps_its_contents() {
         let (cfg, dir) = n1_fixture("keeps");
-        let key = format!("{:064x}", 0xc601);
+        let key = point_key(0xc601);
         let wallet = cfg.vaults_dir.join(&key).join("wallet");
         std::fs::create_dir_all(&wallet).unwrap();
         std::fs::write(wallet.join("data.sqlite"), "VIEWING DATA").unwrap();
@@ -7532,7 +7596,7 @@ mod change_receiver_tests {
     #[test]
     fn two_leftovers_do_not_block_a_healthy_registration() {
         let (cfg, dir) = n1_fixture("two");
-        let key = format!("{:064x}", 0xb201);
+        let key = point_key(0xb201);
         for n in 1..=2 {
             std::fs::create_dir_all(
                 cfg.vaults_dir
@@ -7552,7 +7616,7 @@ mod change_receiver_tests {
     #[test]
     fn a_second_failure_in_the_same_second_is_set_aside_too() {
         let (cfg, dir) = n1_fixture("samesec");
-        let key = format!("{:064x}", 0xc901);
+        let key = point_key(0xc901);
         let full = |_: &Path, _: &[u8]| -> std::io::Result<()> {
             Err(std::io::Error::new(std::io::ErrorKind::StorageFull, "full"))
         };
@@ -7581,7 +7645,7 @@ mod change_receiver_tests {
     #[test]
     fn a_stored_vault_gets_its_birthday_recorded_on_a_healthy_volume() {
         let (cfg, dir) = n1_fixture("birthday-ok");
-        let key = format!("{:064x}", 0x5a55);
+        let key = point_key(0x5a55);
         let wallet = cfg.vaults_dir.join(&key).join("wallet");
         std::fs::create_dir_all(&wallet).unwrap();
         std::fs::write(
@@ -7657,12 +7721,12 @@ mod change_receiver_tests {
             ))
         };
         LOG_SINK.with(|s| *s.borrow_mut() = Some(Vec::new()));
-        let k1 = format!("{:064x}", 0xfeed_0001u64);
-        let k2 = format!("{:064x}", 0xfeed_0002u64);
-        let k3 = format!("{:064x}", 0xfeed_0003u64);
-        let k4 = format!("{:064x}", 0xfeed_0004u64);
-        let k5 = format!("{:064x}", 0xfeed_0005u64);
-        let k6 = format!("{:064x}", 0xfeed_0006u64);
+        let k1 = point_key(0xfeed_0001u64);
+        let k2 = point_key(0xfeed_0002u64);
+        let k3 = point_key(0xfeed_0003u64);
+        let k4 = point_key(0xfeed_0004u64);
+        let k5 = point_key(0xfeed_0005u64);
+        let k6 = point_key(0xfeed_0006u64);
         // The write fails, then the set-aside works / fails.
         let _ = register_vault_with(&cfg, &k1, "v", 2, 3, None, full, |a, b| {
             std::fs::rename(a, b)
@@ -7727,9 +7791,9 @@ mod change_receiver_tests {
     #[test]
     fn the_listing_tells_a_missing_registration_from_an_unreadable_one() {
         let (cfg, dir) = n1_fixture("orphans");
-        let with = format!("{:0<64}", "aaaaaaaa");
-        let without = format!("{:0<64}", "bbbbbbbb");
-        let broken = format!("{:0<64}", "cccccccc");
+        let with = point_key(0xaaaaaaaa);
+        let without = point_key(0xbbbbbbbb);
+        let broken = point_key(0xcccccccc);
         for key in [&with, &without, &broken] {
             std::fs::create_dir_all(cfg.vaults_dir.join(key).join("wallet")).unwrap();
         }
@@ -7764,7 +7828,7 @@ mod change_receiver_tests {
             (0x9992, true, false),
             (0x9993, false, true),
         ] {
-            let key = format!("{:064x}", n);
+            let key = point_key(n);
             let vault = cfg.vaults_dir.join(&key);
             std::fs::create_dir_all(&vault).unwrap();
             let broken =
@@ -7800,7 +7864,7 @@ mod change_receiver_tests {
     #[test]
     fn an_engine_failure_that_cannot_be_cleaned_up_asks_for_the_operator() {
         let (cfg, dir) = n1_fixture("engine-stuck");
-        let key = format!("{:064x}", 0x7778);
+        let key = point_key(0x7778);
         std::fs::write(dir.join("init-fails"), "").unwrap();
         let err = register_vault_with(&cfg, &key, "v", 2, 3, None, write_synced, |_, _| {
             Err(std::io::Error::new(

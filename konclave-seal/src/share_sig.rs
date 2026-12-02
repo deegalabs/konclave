@@ -289,8 +289,7 @@ fn package_up_to(pkp: &PkpCanonical, vault_id: &[u8; 32], max_n: u16) -> Result<
     if !quorum_up_to(pkp.t, n, max_n) {
         return Err(PackageError::Quorum);
     }
-    // A group key with an odd y can never be a vault's spend-validating key.
-    if pkp.group_key[31] & 0x80 != 0 {
+    if !group_key_is_point(&pkp.group_key) {
         return Err(PackageError::BadPoint);
     }
     // The polynomial is fixed by its value at 0 (the group key) and at seats 1..t-1.
@@ -308,6 +307,13 @@ fn package_up_to(pkp: &PkpCanonical, vault_id: &[u8; 32], max_n: u16) -> Result<
         }
     }
     Ok(())
+}
+
+/// A key a vault can have as its group key: a canonical Pallas point, not the identity, with an even
+/// y. A key with an odd y can never be a vault's spend-validating key, and a creation never yields
+/// one. The ONE rule: the package check above and the coordinator's registration both ask it.
+pub fn group_key_is_point(bytes: &[u8; 32]) -> bool {
+    bytes[31] & 0x80 == 0 && point_of(bytes).is_ok()
 }
 
 /// A canonical point that is not the identity.
@@ -658,6 +664,37 @@ mod tests {
             verify_package(&pkp, &pkp.group_key),
             Err(PackageError::BadPoint)
         );
+    }
+
+    #[test]
+    fn a_group_key_is_an_even_y_point_that_is_not_the_identity() {
+        let mut even = 5;
+        while bytes(point(even))[31] & 0x80 != 0 {
+            even += 1;
+        }
+        let mut odd = 5;
+        while bytes(point(odd))[31] & 0x80 == 0 {
+            odd += 1;
+        }
+        assert!(group_key_is_point(&bytes(point(even))));
+        assert!(!group_key_is_point(&bytes(point(odd))));
+        // The identity encodes as all zeros.
+        assert_eq!(bytes(pallas::Point::identity()), [0u8; 32]);
+        assert!(!group_key_is_point(&[0u8; 32]));
+        // Not a point at all: an x with no y on the curve, found here rather than assumed.
+        let off = (1u8..=255)
+            .map(|b| {
+                let mut x = [0u8; 32];
+                x[0] = b;
+                x
+            })
+            .find(|x| bool::from(pallas::Point::from_bytes(x).is_none()))
+            .expect("some small x is off the curve");
+        assert!(!group_key_is_point(&off));
+        // A non-canonical x (the field modulus itself, which reduces to 0) is refused, not reduced.
+        let modulus = crate::hex::decode("01000000ed302d991bf94c09fc98462200000000000000000000000000000040")
+            .unwrap();
+        assert!(!group_key_is_point(&modulus.try_into().unwrap()));
     }
 
     /// `PkpCanonical`'s fields are public, so the check cannot lean on `parse`.

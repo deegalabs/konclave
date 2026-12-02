@@ -274,6 +274,15 @@ section is live from then at the latest.
 
 ### Fixed
 
+- **A registration with a key no vault can have, or with a quorum of one, is refused at once.** A
+  group key of the right length that is not a key a vault can have (not a point on the curve, the
+  identity, or a point with an odd y) went on to the engine, failed there with a 502, and counted
+  against the sender's allowance for new vaults. It is now answered with a 400 that says the key is
+  not a valid vault key, before anything counts it. A registration that asks for a quorum of 1 is
+  answered with a 400 that says a vault needs at least 2 approvals: any one member could spend from
+  such a vault, and the signing library refuses to create one. An older client that sends no quorum
+  (0 of 0) still registers. (#590, #589)
+
 - **A coordinator that lost its request workers now stops with a failure code, so the platform can restart it.** A
   worker that failed ended alone, and when none were left the coordinator exited with code 0, which a
   restart-on-failure policy does not restart. Now the first worker to end takes the process with it, with code 70, and
