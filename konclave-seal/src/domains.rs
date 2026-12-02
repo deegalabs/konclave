@@ -1,7 +1,8 @@
 //! The closed list of domain separators Konclave signs or hashes under (ADR-0012 D2).
 //!
-//! Every message the Rust crates sign, and every canonical form they hash for a signature, starts
-//! with one of these (key-derivation labels, AEAD associated data like the DKG sealing's, and the
+//! Every message the Rust crates sign, every canonical form they hash for a signature, and the
+//! plaintext of a sealed message, which binds what kind of message it is (the v2 request's domain),
+//! starts with one of these (key-derivation labels, AEAD associated data like the DKG sealing's, and the
 //! browser's fingerprint strings are not on the list), and they live here only, so two messages
 //! cannot share a prefix by accident and a new one is added where the others can be seen. A scan
 //! (tests/one_home_for_domains.rs) refuses a domain literal anywhere else in the Rust crates.
