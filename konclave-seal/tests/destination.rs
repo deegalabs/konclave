@@ -1,8 +1,9 @@
 //! The destination decoder, read against the SAME proven vectors konclave-wasm's `ua_receiver`
 //! tests use: the address a person typed (the output's `user_address`, set by an Updater) must
 //! decode to the receiver the prover bound into the note (`recipient`). Both come from real sends
-//! (the Orchard vectors on mainnet, the Ironwood one on testnet); neither is produced by the code
-//! under test.
+//! (the Orchard vectors on mainnet, the Ironwood one on testnet, its label written again as the
+//! mainnet address of the same receiver when the reader became mainnet-only); neither is produced
+//! by the code under test.
 #![cfg(all(feature = "receivers", feature = "pczt"))]
 
 mod support;
@@ -30,12 +31,13 @@ fn labelled(name: &str, pool: Pool) -> Vec<(String, [u8; 43])> {
 #[test]
 fn it_reproduces_what_the_prover_bound_into_the_note() {
     let mut seen = 0;
-    // The Ironwood vector is a testnet send; the two Orchard vectors are mainnet sends.
+    // Every label is a mainnet address: the two Orchard vectors are mainnet sends, and the
+    // Ironwood vector's label was written again as mainnet (see the module note).
     for (name, pool, net) in [
         (
             "ironwood_single_spend.proven.pczt",
             Pool::Ironwood,
-            NetworkType::Test,
+            NetworkType::Main,
         ),
         (
             "orchard_mainnet_dkg_single_spend.proven.pczt",
@@ -85,10 +87,21 @@ fn one(name: &str, pool: Pool) -> (String, [u8; 43]) {
     labelled(name, pool).pop().expect("a labelled output")
 }
 
+/// The unified address `native` written again for `network`, by zcash_address (not by the code
+/// under test); the same helper konclave-wasm's network test uses.
+fn written_for(native: &str, network: NetworkType) -> String {
+    use zcash_address::unified::{Address, Encoding};
+    let (_, _, unified) = Address::decode(native).expect("a unified address");
+    unified.encode(&network)
+}
+
 #[test]
 fn it_refuses_an_address_of_another_network() {
-    // The address of a testnet send, read as mainnet, and the reverse.
-    let (test_ua, test_r) = one("ironwood_single_spend.proven.pczt", Pool::Ironwood);
+    // A testnet address of a real note's receiver, read as mainnet, and a mainnet label read as
+    // testnet.
+    let (label, test_r) = one("ironwood_single_spend.proven.pczt", Pool::Ironwood);
+    let test_ua = written_for(&label, NetworkType::Test);
+    assert!(test_ua.starts_with("utest1"), "{test_ua}");
     assert_eq!(orchard_receiver(&test_ua, NetworkType::Test), Ok(test_r));
     let refused = orchard_receiver(&test_ua, NetworkType::Main).unwrap_err();
     assert!(refused.contains("not Main"), "{refused}");

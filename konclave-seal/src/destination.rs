@@ -5,9 +5,9 @@
 //! from the same code. Per ZIP 326 a receiver is scoped to the Orchard protocol, not to a pool, so
 //! one decode covers an Orchard or an Ironwood output.
 //!
-//! Interim state, 2026-11-15: `konclave-wasm` still has its own `ua_receiver`, which does not take
-//! the network. It switches to this function once the wasm crate's pending changes land, and a
-//! source scan then keeps a second decoder out.
+//! Interim state, 2026-12-02: `konclave-wasm` still has its own `ua_receiver`, which since #1135
+//! checks the address against mainnet. It switches to this function once the wasm crate's pending
+//! changes land, and a source scan then keeps a second decoder out.
 
 pub use zcash_protocol::consensus::NetworkType;
 
