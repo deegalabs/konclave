@@ -3721,6 +3721,19 @@ fn extract_quoted(out: &str, after: &str) -> Result<String, ToolError> {
     ))
 }
 
+/// A key a vault can have, from `n`: the point `n·G`, or its negation when that one has the even
+/// y (the two never meet for the small `n` the tests use), so distinct `n` give distinct keys.
+#[cfg(test)]
+fn point_key(n: u64) -> String {
+    use pasta_curves::group::{Group, GroupEncoding};
+    let p = pasta_curves::pallas::Point::generator() * pasta_curves::pallas::Scalar::from(n);
+    let mut b = p.to_bytes();
+    if b[31] & 0x80 != 0 {
+        b = (-p).to_bytes();
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     /// A fixed instant for the sync-window tests: they must not depend on the machine's wall clock
@@ -3728,18 +3741,6 @@ mod tests {
     const FIXED_NOW: u64 = 1_800_000_000;
 
     use super::*;
-
-    /// A key a vault can have, from `n`: the point `n·G`, or its negation when that one has the even
-    /// y (the two never meet for the small `n` the tests use), so distinct `n` give distinct keys.
-    fn point_key(n: u64) -> String {
-        use pasta_curves::group::{Group, GroupEncoding};
-        let p = pasta_curves::pallas::Point::generator() * pasta_curves::pallas::Scalar::from(n);
-        let mut b = p.to_bytes();
-        if b[31] & 0x80 != 0 {
-            b = (-p).to_bytes();
-        }
-        b.iter().map(|x| format!("{x:02x}")).collect()
-    }
 
     #[test]
     fn parses_mainnet_address_and_ufvk() {
@@ -5720,7 +5721,9 @@ mod tests {
             assert!(!dir.join(&key).exists(), "nothing written for {key}");
         }
         assert!(is_registrable_group_key(&even));
-        assert!(is_registrable_group_key(&vector_group_key()));
+        assert!(is_registrable_group_key(
+            &super::change_receiver_tests::vector_group_key()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -6964,7 +6967,7 @@ mod change_receiver_tests {
     const EXTERNAL: &str = "u1cl9hwu3v580lgfuz9z9u8wp9scpy4c2yzcre7kvghtfuyyvsan33g0fgmkyx246mtq6s5x2qzraetalqfhkmul2agejjxynqxvz5e3el";
 
     /// The group key of the vector, read out of the key itself.
-    fn vector_group_key() -> String {
+    pub(super) fn vector_group_key() -> String {
         use zcash_address::unified::{Container, Encoding, Fvk, Ufvk, Uitem};
         let (_, _, parsed) = Ufvk::decode(UFVK).unwrap();
         let [Uitem::Data(Fvk::Orchard(bytes))] = parsed.items_as_parsed() else {
@@ -7505,7 +7508,7 @@ mod change_receiver_tests {
     /// Every line of the registration path names a vault by its 8-character prefix.
     #[test]
     fn a_registration_log_line_names_the_vault_by_its_prefix_only() {
-        let key = point_key(0xabcdef12);
+        let key = format!("{:0<64}", "abcdef12");
         let line = vault_log_line(&key, "registration refused");
         assert!(
             line.contains("abcdef12") && !line.contains("abcdef120"),
@@ -7791,9 +7794,9 @@ mod change_receiver_tests {
     #[test]
     fn the_listing_tells_a_missing_registration_from_an_unreadable_one() {
         let (cfg, dir) = n1_fixture("orphans");
-        let with = point_key(0xaaaaaaaa);
-        let without = point_key(0xbbbbbbbb);
-        let broken = point_key(0xcccccccc);
+        let with = format!("{:0<64}", "aaaaaaaa");
+        let without = format!("{:0<64}", "bbbbbbbb");
+        let broken = format!("{:0<64}", "cccccccc");
         for key in [&with, &without, &broken] {
             std::fs::create_dir_all(cfg.vaults_dir.join(key).join("wallet")).unwrap();
         }

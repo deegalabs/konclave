@@ -692,8 +692,9 @@ mod tests {
             .expect("some small x is off the curve");
         assert!(!group_key_is_point(&off));
         // A non-canonical x (the field modulus itself, which reduces to 0) is refused, not reduced.
-        let modulus = crate::hex::decode("01000000ed302d991bf94c09fc98462200000000000000000000000000000040")
-            .unwrap();
+        let modulus =
+            crate::hex::decode("01000000ed302d991bf94c09fc98462200000000000000000000000000000040")
+                .unwrap();
         assert!(!group_key_is_point(&modulus.try_into().unwrap()));
     }
 

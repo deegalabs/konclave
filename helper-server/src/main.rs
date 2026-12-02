@@ -7513,7 +7513,10 @@ mod tests {
             assert!(r.body.contains("at least 2 approvals"), "{}", r.body);
         }
         for (t, n) in [(0, 0), (2, 2), (2, 3)] {
-            assert!(parse_registration(body(t, n).as_bytes()).is_ok(), "{t}-of-{n}");
+            assert!(
+                parse_registration(body(t, n).as_bytes()).is_ok(),
+                "{t}-of-{n}"
+            );
         }
     }
 
@@ -7521,9 +7524,9 @@ mod tests {
     /// before the creation gate, the quorum or anything else is read.
     #[test]
     fn a_registration_key_that_is_not_a_vault_key_is_refused() {
-        let mut odd = point_key(9);
-        let last = u8::from_str_radix(&odd[62..], 16).unwrap() | 0x80;
-        odd.replace_range(62.., &format!("{last:02x}"));
+        let mut odd = konclave_seal::hex::decode_exact::<32>(&point_key(9)).unwrap();
+        odd[31] |= 0x80;
+        let odd: String = odd.iter().map(|x| format!("{x:02x}")).collect();
         for key in [
             "00".repeat(32),
             odd,
@@ -7535,9 +7538,16 @@ mod tests {
                 .err()
                 .unwrap_or_else(|| panic!("{key} must be refused"));
             assert_eq!(r.status, 400, "{key}");
-            assert!(r.body.contains("not a valid vault key"), "{key}: {}", r.body);
+            assert!(
+                r.body.contains("not a valid vault key"),
+                "{key}: {}",
+                r.body
+            );
         }
-        let real = format!(r#"{{"group_key":"{}","threshold":2,"total":3}}"#, point_key(9));
+        let real = format!(
+            r#"{{"group_key":"{}","threshold":2,"total":3}}"#,
+            point_key(9)
+        );
         assert!(parse_registration(real.as_bytes()).is_ok());
     }
 
@@ -11535,7 +11545,7 @@ mod tests {
             "null",
         ];
         for (i, shape) in shapes.iter().enumerate() {
-            let body = body_with_cp(i as u32, Some(shape));
+            let body = body_with_cp(i as u32 + 1, Some(shape));
             let a = parse_registration(&body).ok().expect("accepted at 0");
             assert_eq!(a.cp, None, "{shape}");
             with_creation_min(2, || {
