@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useT } from './i18n'
+import { dialogOutside } from './disclosure'
 
 // Transient feedback for Konclave: a context exposes `useToast()` with `ok/warn/err/info`, and a
 // single <Toaster/> renders the live stack (bottom-right on desktop, bottom-centre on mobile).
@@ -124,7 +125,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key !== 'Escape' || e.defaultPrevented) return
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      if (dialogOutside()) return
       const last = toasts[toasts.length - 1]
       if (last) dismiss(last.id)
     }

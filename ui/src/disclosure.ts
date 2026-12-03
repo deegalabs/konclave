@@ -22,6 +22,12 @@ export function focusLeft(e: FocusEvent, ...inside: (Node | null | undefined)[])
   return !!to && !inside.some((n) => n?.contains(to))
 }
 
+/** A dialog is open and `own` is in none of them: the dialog takes Escape first. Shared. */
+export function dialogOutside(own?: Node | null): boolean {
+  const open = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')]
+  return open.length > 0 && !open.some((d) => own && d.contains(own))
+}
+
 export function useDisclosure(open: boolean, setOpen: (open: boolean) => void) {
   const panelId = useId()
   const triggerRef = useRef<HTMLButtonElement>(null)

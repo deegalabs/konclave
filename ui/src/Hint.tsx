@@ -17,7 +17,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useT } from './i18n'
 import { edgeShift } from './edge-shift'
-import { focusLeft, unhandledEscape } from './disclosure'
+import { dialogOutside, focusLeft, unhandledEscape } from './disclosure'
 import type { FocusEvent, ReactNode, SyntheticEvent } from 'react'
 
 /** Gap kept between an open box and the edge of the screen, in px. */
@@ -37,12 +37,13 @@ export default function Hint({ children }: { children: ReactNode }) {
     const cur = parseFloat(el.style.left) || 0
     setShift(edgeShift(r.left - cur, r.right - cur, document.documentElement.clientWidth, EDGE))
   }
-  // A native <details> stays open when focus leaves it, so an open box sat over the control after its
-  // `?` and Tab moved focus to something nobody could see (WCAG 2.4.11). It closes on Escape from
-  // anywhere while open (a click in Safari does not focus the `?`), handing focus back to the `?`
-  // when it was in the box, and when focus moves to a control outside it. Focus going nowhere (a click on its own text) or
-  // inside it (a link in it) leaves it open. The rules are useDisclosure's, shared from there; the hook
-  // itself needs a button and React-held state, and this stays a <details> for the reasons above.
+  // A native <details> stays open when focus leaves it, so an open box sat over the control after
+  // its `?` and Tab moved focus to something nobody could see (WCAG 2.4.11). It closes on Escape
+  // from anywhere while open (a click in Safari does not focus the `?`), handing focus back to the
+  // `?` when it was in the box, and when focus moves to a control outside it. Focus going nowhere
+  // (a click on its own text) or inside it (a link in it) leaves it open. The rules are
+  // useDisclosure's, shared from there; the hook itself needs a button and React-held state, and
+  // this stays a <details> for the reasons above.
   const details = useRef<HTMLDetailsElement>(null)
   // Listening for the component's whole life and reading `open` from the element itself: waiting for
   // the toggle event to attach it would miss an Escape pressed right after opening.
@@ -50,11 +51,9 @@ export default function Hint({ children }: { children: ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       const d = details.current
       if (!unhandledEscape(e) || !d?.open) return
-      // A dialog opened over it takes Escape first, as toast.tsx leaves it.
-      const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]')
-      if (dialog && !dialog.contains(d)) return
+      if (dialogOutside(d)) return // a dialog opened over it takes Escape first
       e.preventDefault() // handled: a toast or disclosure listening for Escape leaves it alone
-      // Focus goes back to the `?` only from inside the box or from nowhere; a control elsewhere keeps it.
+      // Focus returns to the `?` only from inside the box or from nowhere.
       const at = document.activeElement
       const back = !at || at === document.body || d.contains(at)
       d.open = false

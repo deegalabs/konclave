@@ -16,7 +16,7 @@ async function setup() {
 }
 
 describe('closing an open explanation', () => {
-  afterEach(() => cleanup())
+  afterEach(() => { cleanup(); document.querySelectorAll('[data-test-dialog]').forEach((n) => n.remove()) })
   it('closes on Escape from inside it, and hands focus back to its ?', async () => {
     const { details, summary, link } = await setup()
     link.focus()
@@ -51,15 +51,16 @@ describe('closing an open explanation', () => {
     fireEvent.keyDown(summary, { key: 'Escape' })
     expect(details.open).toBe(true)
   })
-  it('leaves an Escape to a dialog opened over it', async () => {
+  it('leaves an Escape to a dialog opened over it, and takes it inside one', async () => {
     const { details } = await setup()
-    const dialog = document.body.appendChild(Object.assign(document.createElement('div'), { role: 'dialog' }))
-    dialog.setAttribute('role', 'dialog')
+    const dialog = document.body.appendChild(document.createElement('div'))
+    dialog.setAttribute('role', 'dialog'); dialog.setAttribute('data-test-dialog', '')
     const field = dialog.appendChild(document.createElement('input'))
     field.focus()
     expect(fireEvent.keyDown(field, { key: 'Escape' })).toBe(true) // not taken
     expect(details.open).toBe(true)
     expect(document.activeElement).toBe(field)
-    dialog.remove()
+    dialog.appendChild(document.body.firstElementChild!); fireEvent.keyDown(field, { key: 'Escape' })
+    expect(details.open).toBe(false)
   })
 })
