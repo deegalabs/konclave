@@ -1,0 +1,1 @@
+- **Removing a vault with no name asks for the same word on every screen.** The vault list asked the member to type "Shared vault", the placeholder it shows on the card, and Settings asked for "Vault", the stand-in the vault read gives, while /net asked for the first 8 characters of the vault id. Every screen now asks for those 8 characters (#1083).

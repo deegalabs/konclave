@@ -42,7 +42,9 @@ import '../redesign.css'
 // card's unlock correctly: 'net' = a browser-DKG vault this device holds a share for (encrypted
 // IndexedDB, unlocked by decrypting the share); 'local' = a local-bridge/orchestrator vault.
 type Src = 'net' | 'local'
-type Row = { v: Vault; src: Src }
+/** `recordName`: the name on this device's record, as saved (`''` when the vault has none). What a
+ *  member types to remove it comes from here, never from `v.name`, which shows a stand-in (#1083). */
+type Row = { v: Vault; src: Src; recordName?: string }
 
 /** What a click on the card belongs to instead of the card: its controls, its tips, its notices, and a
  *  badge's own words (`[data-tip]`), so a tap beside the veil on the amount is not a tap on the vault. */
@@ -216,7 +218,7 @@ export default function Vaults() {
   function removed(row: Row) {
     setRows((prev) => prev.filter((r) => r.v.id !== row.v.id))
     setRemoving(null)
-    toast.ok(t('toast.vaultRemoved', { name: removeLabel(row.v.id, row.v.name) }))
+    toast.ok(t('toast.vaultRemoved', { name: removeLabel(row.v.id, row.recordName ?? row.v.name) }))
     // The opener is gone with its row; without a target, focus would fall to the document body.
     window.setTimeout(() => document.getElementById('vaults-shell')?.focus(), 0)
   }
@@ -363,6 +365,7 @@ export default function Vaults() {
       setRereading(false)
       const netRows: Row[] = saved.map((s) => ({
         src: 'net',
+        recordName: s.name ?? '',
         v: {
           id: s.id,
           name: s.name || t('vaults.networkedVault'),
@@ -685,7 +688,7 @@ export default function Vaults() {
       </main>
 
       {removing && (
-        <RemoveVaultDialog id={removing.v.id} name={removing.v.name}
+        <RemoveVaultDialog id={removing.v.id} name={removing.recordName ?? removing.v.name}
           remove={async () => ((await removeVaultFromDevice(removing.v.id)) ? 'ok' : 'fail')}
           onExport={() => { setSelectedVault(removing.v.id); nav('/settings') }}
           onClose={() => setRemoving(null)}

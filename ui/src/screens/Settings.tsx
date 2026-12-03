@@ -587,7 +587,10 @@ export default function Settings() {
       </>}
 
       {confirming && vault && (
-        <RemoveVaultDialog id={vault.id} name={vault.name}
+        <RemoveVaultDialog id={vault.id}
+          // The word to type comes from this device's record: the vault read answers a stand-in
+          // name for a vault with none, which the other screens never ask for (#1083).
+          name={localRec?.id === vault.id ? localRec.name : vault.name}
           remove={removeFromDevice}
           onExport={hasLocal ? () => { setConfirming(false); setXpErr(null); setXpOpen(true); document.getElementById('s-keys')?.scrollIntoView({ block: 'start' }) } : undefined}
           onClose={() => setConfirming(false)}
