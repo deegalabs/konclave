@@ -10,7 +10,7 @@ import { en as dictEn } from './i18n/en'
 vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 vi.mock('./signing', () => ({ decodeBundle: () => ({ keyPackage: {}, seat: 2 }) }))
 vi.mock('./device-key', () => ({ devicePubHex: () => 'c0'.repeat(32), deviceWriteKeyHex: () => 'e1'.repeat(32) }))
-vi.mock('./vault-secret', () => ({ deriveReadKey: async () => new Uint8Array([1]) }))
+vi.mock('./vault-secret', () => ({ deriveReadKey: async () => new Uint8Array([1]), deriveLocalKey: async () => ({}) as CryptoKey }))
 vi.mock('./wasm-pkg/konclave_wasm.js', () => ({ seatCertificateFromBundle: () => 'cert' }))
 const sent = vi.hoisted(() => ({ device: vi.fn(async (..._a: unknown[]) => ({ ok: true })) }))
 vi.mock('./helper', async (orig) => ({
@@ -48,6 +48,8 @@ describe('Settings reads out this device\'s seat record', () => {
 
   it('shows no values for a vault whose share is not unlocked here, and says how to get them', async () => {
     const { SeatRecord } = await import('./screens/SeatRecord')
+    // A passkey unlock: S is in the session, the share is not. The books open, the seat does not.
+    ;(await import('./session')).setReadSecret(VID, new Uint8Array(32))
     render(<I18nProvider><SeatRecord vaultId={VID} /></I18nProvider>)
     expect(screen.getByText(en('seatRecord.locked'))).toBeTruthy()
     expect(screen.queryByText('c0'.repeat(32))).toBeNull()
