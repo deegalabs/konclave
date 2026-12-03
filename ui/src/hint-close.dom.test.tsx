@@ -12,7 +12,7 @@ async function setup() {
   const summary = details.querySelector('summary')!
   // jsdom fires the toggle event a task later, as browsers do.
   await act(async () => { details.open = true; await new Promise((r) => setTimeout(r, 0)) })
-  return { details, summary, link: details.querySelector('a')!, next: r.getByText('Next') }
+  return { details, summary, link: details.querySelector('a')!, next: r.getByText('Next'), box: r.container }
 }
 
 describe('closing an open explanation', () => {
@@ -52,7 +52,7 @@ describe('closing an open explanation', () => {
     expect(details.open).toBe(true)
   })
   it('leaves an Escape to a dialog opened over it, and takes it inside one', async () => {
-    const { details } = await setup()
+    const { details, box } = await setup()
     const dialog = document.body.appendChild(document.createElement('div'))
     dialog.setAttribute('role', 'dialog'); dialog.setAttribute('data-test-dialog', '')
     const field = dialog.appendChild(document.createElement('input'))
@@ -60,7 +60,7 @@ describe('closing an open explanation', () => {
     expect(fireEvent.keyDown(field, { key: 'Escape' })).toBe(true) // not taken
     expect(details.open).toBe(true)
     expect(document.activeElement).toBe(field)
-    dialog.appendChild(document.body.firstElementChild!); fireEvent.keyDown(field, { key: 'Escape' })
+    dialog.appendChild(box); fireEvent.keyDown(field, { key: 'Escape' })
     expect(details.open).toBe(false)
   })
 })

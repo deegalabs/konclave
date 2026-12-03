@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useT } from './i18n'
-import { dialogOutside } from './disclosure'
+import { dialogOutside, unhandledEscape } from './disclosure'
 
 // Transient feedback for Konclave: a context exposes `useToast()` with `ok/warn/err/info`, and a
 // single <Toaster/> renders the live stack (bottom-right on desktop, bottom-centre on mobile).
@@ -124,8 +124,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // Escape dismisses the newest, wherever focus happens to be, unless a dialog already took it.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
-      if (dialogOutside()) return
+      if (!unhandledEscape(e) || dialogOutside()) return
       const last = toasts[toasts.length - 1]
       if (last) dismiss(last.id)
     }
