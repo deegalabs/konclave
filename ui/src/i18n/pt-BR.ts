@@ -477,7 +477,7 @@ export const ptBR: Record<string, string> = {
   'set.secAccess': 'Acesso neste aparelho',
   'set.secKeys': 'Chaves e cópia reserva',
   'seatRecord.title': 'O registro deste aparelho para o seu assento',
-  'seatRecord.note': 'Estes são os três valores que este aparelho registra para o seu assento. Se o seu assento parar de assinar, quem opera o coordenador do seu cofre (a equipe do Konclave, no coordenador hospedado) pode pedir estes valores para comparar com o que o coordenador tem registrado. Passe-os só quando pedirem, e só de um jeito que permita saber que é você. Uma mensagem colada sozinha não prova nada. Nada aqui move fundos nem abre os livros.',
+  'seatRecord.note': 'Estes são os três valores que este aparelho registra para o seu assento. Se o seu assento parar de assinar, quem opera o coordenador do seu cofre (a equipe do Konclave, no coordenador hospedado) pode pedir estes valores para comparar com o que o coordenador tem registrado. Passe-os só quando pedirem, e só de um jeito que permita saber que é você. Uma mensagem colada sozinha não prova nada. Eles nunca precisam da sua frase-senha nem da sua cópia reserva. Nada aqui move fundos nem abre os livros.',
   'seatRecord.locked': 'Desbloqueie este cofre com a frase-senha para ver estes valores. Uma passkey abre só os livros, não o seu assento.',
   'seatRecord.failed': 'Não foi possível calcular estes valores neste aparelho. Recarregue a página e desbloqueie de novo.',
   'seatRecord.seat': 'Assento',

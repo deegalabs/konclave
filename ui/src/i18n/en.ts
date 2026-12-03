@@ -477,7 +477,7 @@ export const en: Record<string, string> = {
   'set.secAccess': 'Access on this device',
   'set.secKeys': 'Keys and spare copy',
   'seatRecord.title': 'This device\'s record for your seat',
-  'seatRecord.note': 'These are the three values this device registers for your seat. If your seat stops signing, the people who run your vault\'s coordinator (the Konclave team, for the hosted one) may ask for them to compare with what the coordinator has on file. Give them only when they ask, and only in a way they can tell it is you. A pasted message alone is not proof. Nothing here can move funds or open the books.',
+  'seatRecord.note': 'These are the three values this device registers for your seat. If your seat stops signing, the people who run your vault\'s coordinator (the Konclave team, for the hosted one) may ask for them to compare with what the coordinator has on file. Give them only when they ask, and only in a way they can tell it is you. A pasted message alone is not proof. They never need your passphrase or your spare copy. Nothing here can move funds or open the books.',
   'seatRecord.locked': 'Unlock this vault with its passphrase to see them. A passkey opens the books only, not your seat.',
   'seatRecord.failed': 'These could not be computed on this device. Reload the page and unlock again.',
   'seatRecord.seat': 'Seat',

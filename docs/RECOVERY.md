@@ -232,6 +232,9 @@ record holds a seat and a key it does not change by itself, so a record that is 
 until an operator replaces it. (Before this rule a member's device put it right the next time it
 unlocked; that is the one thing that no longer happens.)
 
+Here "the founders" are the people who run the coordinator (the Konclave team, for the hosted one),
+which is what the app calls them.
+
 1. The member tells the group, out of band, that their seat does not sign.
 2. The member reads their own three values from THEIR device: the comms key, the seat, the write key. The
    device computes them from its share. From 0.27.0 the app shows them in Settings, under "Keys and
@@ -242,7 +245,10 @@ unlocked; that is the one thing that no longer happens.)
    what they say (step 3). (A script that derives the three values from a member's export is still a
    follow-up.)
 3. The founders compare them with the record, read-only (`cat` the file; the record is the one for
-   that seat). Only if they differ and the member is who they say, go on.
+   that seat). Only if they differ and the member is who they say, go on. The values reach you read
+   out or sent, which is the only way they can, so what counts is whether you can tell the member
+   themselves gave them. A pasted or forwarded message alone does not show that, and if you cannot
+   tell, stop here.
 4. **Replace the record, do not remove it.** Removing it leaves the seat unregistered until the
    member next unlocks, and in that gap anyone with the read key can register the seat first and
    freeze the wrong key again. Build the replacement ON YOUR OWN MACHINE from a copy of the file (the
@@ -296,10 +302,10 @@ certificates, and its registry is not edited by hand.
    stop counting: those members vote again, signed, after they register. Tell the members before the
    edit, not after.
 3. **Do not go past this step without the member's three values read from their device** (the comms
-   key, the seat, the write key; from 0.27.0 the app shows them, see F step 2). Values read out by hand
-   or sent in a message cannot be told apart from someone else's, and a seat given the wrong keys stays
-   given until procedure F replaces it. Go on only with values that came from the member's device,
-   and when the member is who they say.
+   key, the seat, the write key; from 0.27.0 the app shows them, see F step 2). They reach you read
+   out or sent, and a seat given the wrong keys stays given until procedure F replaces it, so go on
+   only when you can tell the member themselves gave them (F step 3). A pasted message alone does not
+   show that.
 4. **Build the new file with `jq`, not by hand,** ON YOUR OWN MACHINE, from a copy of the old one
    named `old` (if the vault has no `device-keys.json`, make it with `printf '[]' > old`). First check
    that `old` is a file the coordinator reads as the same list `jq` does; if this does not exit 0,
