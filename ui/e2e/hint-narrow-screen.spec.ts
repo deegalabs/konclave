@@ -50,12 +50,19 @@ test.describe('an open explanation on a phone', () => {
         await expect(body).toBeVisible()
         // Polled: the box is placed when the browser reports it open, a moment after the tap.
         await expect.poll(async () => { const b = (await body.boundingBox())!; return b.x + b.width }, { message: `hint ${i} right edge` })
-          .toBeLessThanOrEqual(width + 0.5)
-        expect((await body.boundingBox())!.x, `hint ${i} left edge`).toBeGreaterThanOrEqual(0)
+          .toBeLessThanOrEqual(width - 8 + 0.5)
+        expect((await body.boundingBox())!.x, `hint ${i} left edge`).toBeGreaterThanOrEqual(8 - 0.5)
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `hint ${i} page width`).toBe(true)
         await hint.locator('summary').tap()
         await expect(body).toBeHidden()
       }
+      // Opened a second time, a box that had to move lands in the same place, not moved twice.
+      const last = hints.nth(n - 1)
+      const lastBody = last.locator('.hintbox-body')
+      await last.locator('summary').tap()
+      await expect.poll(async () => { const b = (await lastBody.boundingBox())!; return b.x + b.width }, { message: 'reopened right edge' })
+        .toBeLessThanOrEqual(width - 8 + 0.5)
+      expect((await lastBody.boundingBox())!.x, 'reopened left edge').toBeGreaterThanOrEqual(8 - 0.5)
     })
   }
 })

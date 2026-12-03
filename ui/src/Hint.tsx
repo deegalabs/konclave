@@ -16,32 +16,25 @@
 
 import { useRef, useState } from 'react'
 import { useT } from './i18n'
+import { edgeShift } from './edge-shift'
 import type { ReactNode, SyntheticEvent } from 'react'
 
 /** Gap kept between an open box and the edge of the screen, in px. */
 const EDGE = 8
 
-/** How far to move an open box to the left so it stays on screen. It opens to the right of its `?`,
- *  and on a phone a `?` far enough right pushed it past the right edge, its text cut off. `left` and
- *  `right` are the box's edges as it opens, `viewport` the screen's width. Never moves it past the
- *  left edge: the CSS caps its width below the screen's, so the two never both apply. */
-export function hintShift(left: number, right: number, viewport: number): number {
-  const over = right - (viewport - EDGE)
-  if (over <= 0) return 0
-  const by = Math.min(over, left - EDGE)
-  return by > 0 ? -by : 0
-}
-
 export default function Hint({ children }: { children: ReactNode }) {
   const t = useT()
   const body = useRef<HTMLDivElement>(null)
   const [shift, setShift] = useState(0)
-  // Measured when it opens, with no shift applied (closing resets it), so the box is where the CSS
-  // put it. Here, in the one component, rather than per screen.
+  // It opens to the right of its `?`, so on a phone one far enough right ran past the screen's edge.
+  // Measured when it opens, net of any move still applied, and placed here in the one component
+  // rather than per screen. The CSS caps its width below the screen's, so it always fits.
   const onToggle = (e: SyntheticEvent<HTMLDetailsElement>) => {
-    if (!e.currentTarget.open || !body.current) { setShift(0); return }
-    const r = body.current.getBoundingClientRect()
-    setShift(hintShift(r.left, r.right, document.documentElement.clientWidth))
+    const el = body.current
+    if (!e.currentTarget.open || !el) { setShift(0); return }
+    const r = el.getBoundingClientRect()
+    const cur = parseFloat(el.style.left) || 0
+    setShift(edgeShift(r.left - cur, r.right - cur, document.documentElement.clientWidth, EDGE))
   }
   return (
     <details className="hintbox" onToggle={onToggle}>
