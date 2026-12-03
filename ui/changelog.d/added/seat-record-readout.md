@@ -1,0 +1,1 @@
+- Settings shows this device's seat record (the seat, the comms key and the write key) once the vault is unlocked with its passphrase, so a member can compare it with the coordinator's record when the group asks. The values are the ones the device registers, read from its share; none of them spends or reveals the vault.

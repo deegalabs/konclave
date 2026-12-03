@@ -52,6 +52,16 @@ function reportedFeeFrom(): number | undefined {
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 
+/** The three values the coordinator records for this device's seat (`comms`, `seat`, `write`, the
+ *  field names of its record). The seat is the one the saved share names, which the unlock checked
+ *  against the share itself (share-check.ts); both keys are derived from the share. One function:
+ *  what `registerThisDevice` sends and what Settings shows the member are the same by construction.
+ *  The wasm must be loaded. */
+export function seatRecordOf(share: VaultLoaded): { comms: string; seat: number; write: string } {
+  const b = decodeBundle(share)
+  return { comms: devicePubHex(b.keyPackage), seat: b.seat, write: deviceWriteKeyHex(b.keyPackage) }
+}
+
 /**
  * Register this device's comms and write keys for `vaultId`.
  *
@@ -95,9 +105,10 @@ export async function registerThisDevice(vaultId: string, share: VaultLoaded): P
     const proof = share.cp !== undefined && share.cp >= 3 && share.accessSecret
       ? wasm.seatCertificateFromBundle(b.keyPackage, b.pubkeys, b.seat, b.t, b.n, share.cp, await deriveReadKey(share.accessSecret))
       : undefined
-    const sent = await registerDeviceKeyResult(hex(share.groupKey), devicePubHex(b.keyPackage), {
-      seat: b.seat,
-      pub: deviceWriteKeyHex(b.keyPackage),
+    const rec = seatRecordOf(share)
+    const sent = await registerDeviceKeyResult(hex(share.groupKey), rec.comms, {
+      seat: rec.seat,
+      pub: rec.write,
     }, proof, reportedFeeFrom())
     if ('failure' in sent) {
       const code = sent.failure?.code

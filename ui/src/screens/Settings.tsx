@@ -27,6 +27,7 @@ import { trustRows, type Cell } from '../trust-facts'
 import { downloadText } from '../download'
 import { vaultFingerprint } from '../format'
 import { ReceiversRepair } from './ReceiversRepair'
+import { SeatRecord } from './SeatRecord'
 import { getCoordMode, setCoordMode, getCustomHelper, localCoordAvailable, HELPER_BASE, type CoordMode } from '../helper'
 import { parseServiceUrl, readServiceUrl } from '../service-url'
 import { isDesktop } from '../platform'
@@ -557,6 +558,9 @@ export default function Settings() {
           </div>
         </div>
       ) : null}
+      {/* What the coordinator should hold for this device's seat, read from the unlocked share, for
+          when the group compares it with the coordinator's record (RECOVERY F). Closed by default. */}
+      {settled && hasLocal && localRec && <SeatRecord vaultId={localRec.id} />}
 
       {localRec && <ReceiversRepair rec={localRec} onDone={() => { void listVaults().then((all) => setLocalRec(all.find((v) => v.id === localRec.id) ?? null)) }} />}
 
