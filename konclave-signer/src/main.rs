@@ -1434,7 +1434,7 @@ mod note_order {
         konclave_wasm::pczt_bridge::read_payment_with(
             &konclave_wasm::pczt_bridge::MAINNET,
             &copy,
-            konclave_wasm::pczt_bridge::MAINNET.anchor.unix + 30 * 86_400,
+            konclave_wasm::pczt_bridge::MAINNET.anchor.unix + 86_400,
             Some(&receivers),
             Some(fvk),
         )

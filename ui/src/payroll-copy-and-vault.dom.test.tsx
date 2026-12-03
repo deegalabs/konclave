@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
+import { mockFeeEstimate } from './fee-estimate-mock'
 const en = (k: string, v: Record<string, string | number> = {}): string =>
   Object.entries(v).reduce((s, [k2, x]) => s.replace(`{${k2}}`, String(x)), dict[k] ?? k)
 
@@ -23,7 +24,7 @@ const readBalance = vi.hoisted(() => vi.fn())
 vi.mock('./fee-estimate', async (orig) => ({
   ...(await orig<typeof import('./fee-estimate')>()),
   // The real estimate needs the wasm, which jsdom does not load; this is the rule's figure (fee-estimate.test.ts).
-  useFeeEstimate: () => ({ state: 'ready', estimate: (d: number) => 5000 * Math.max(3, Math.max(1, d) + 1) }),
+  useFeeEstimate: () => ({ state: 'ready', estimate: (d: number) => mockFeeEstimate(d) }),
 }))
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()), actingAs: async () => ({ ok: true, seat: 1, name: 'Alice' }), health, getBeneficiaries, getLedger, getVault, getProposals, getProposalDetail, readBalance, IS_NET: true,

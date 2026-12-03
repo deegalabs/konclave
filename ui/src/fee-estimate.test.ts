@@ -7,6 +7,7 @@ import { join, sep } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import init, { estimatedFeeZat, feeFrom } from './wasm-pkg/konclave_wasm.js'
 import { readFeeEstimator } from './fee-estimate'
+import { mockFeeEstimate } from './fee-estimate-mock'
 import { codeAt, codeOf } from './source-scan'
 import { en as enDict } from './i18n/en'
 import { ptBR as ptDict } from './i18n/pt-BR'
@@ -23,9 +24,9 @@ const at = (iso: string) => {
 }
 
 describe('the fee estimate is the rule in konclave_seal', () => {
-  it('one payee is three actions, more payees one action each, at the reserve rate', () => {
+  it('one payee is two actions (its output and the change), each more payee one more, at the reserve rate', () => {
     at('2026-11-06T12:00:00Z')
-    expect(estimatedFeeZat(1)).toBe(15_000)
+    expect(estimatedFeeZat(1)).toBe(10_000)
     expect(estimatedFeeZat(2)).toBe(15_000)
     expect(estimatedFeeZat(3)).toBe(20_000)
     expect(estimatedFeeZat(10)).toBe(55_000)
@@ -33,7 +34,7 @@ describe('the fee estimate is the rule in konclave_seal', () => {
 
   it('still reserves 5,000 a action after block 3,590,000, because the device still accepts 5,000', () => {
     at('2027-01-15T12:00:00Z')
-    expect(estimatedFeeZat(1)).toBe(15_000)
+    expect(estimatedFeeZat(1)).toBe(10_000)
   })
 
   it('a clock before the network this app signs for gives no estimate, never a default', () => {
@@ -45,8 +46,8 @@ describe('the fee estimate is the rule in konclave_seal', () => {
   it('the estimator reads the clock on each call and refuses an unusable answer', () => {
     at('2026-11-06T12:00:00Z')
     const est = readFeeEstimator()
-    expect(est?.(1)).toBe(15_000)
-    expect(est?.(0)).toBe(15_000)
+    expect(est?.(1)).toBe(10_000)
+    expect(est?.(0)).toBe(10_000)
     expect(readFeeEstimator(() => 0)).toBeNull()
     expect(readFeeEstimator(() => 1.5)).toBeNull()
     expect(readFeeEstimator(() => Number.NaN)).toBeNull()
@@ -91,7 +92,9 @@ describe('no fee arithmetic outside the rule', () => {
       const p = join(d, n)
       if (statSync(p).isDirectory()) {
         if (n !== 'wasm-pkg') walk(p)
-      } else if (/\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n) && n !== 'source-scan.ts') files.push(p.split(sep).join('/'))
+      // fee-estimate-mock.ts is the screen tests' copy of the estimate, held to the rule above and imported
+      // by no app file (checked below).
+      } else if (/\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n) && n !== 'source-scan.ts' && n !== 'fee-estimate-mock.ts') files.push(p.split(sep).join('/'))
     }
   }
   walk(SRC)
@@ -158,5 +161,24 @@ describe('the fee era this build accepts, reported to the coordinator', () => {
   it('feeFrom is the height ZIP 2009 switches on, read from the table in the wasm', () => {
     // A literal on purpose: the number is the table's, and this fails the day it moves alone.
     expect(feeFrom()).toBe(3_590_000)
+  })
+})
+
+describe('the estimate the screen tests mock in', () => {
+  it('is the device rule, for every payroll size', () => {
+    for (let d = 0; d <= 60; d++) expect(mockFeeEstimate(d), String(d)).toBe(estimatedFeeZat(d))
+  })
+  it('is imported by tests only, never by the app', () => {
+    const SRC = fileURLToPath(new URL('.', import.meta.url))
+    const app: string[] = []
+    const walk = (d: string) => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n)
+        if (statSync(p).isDirectory()) { if (n !== 'wasm-pkg') walk(p) }
+        else if (/\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n)) app.push(p)
+      }
+    }
+    walk(SRC)
+    expect(app.filter((f) => readFileSync(f, 'utf8').includes('fee-estimate-mock'))).toEqual([])
   })
 })

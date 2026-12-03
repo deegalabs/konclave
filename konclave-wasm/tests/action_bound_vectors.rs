@@ -27,7 +27,7 @@ fn vault_fvk(name: &str) -> Option<orchard::keys::FullViewingKey> {
 }
 
 /// A clock inside the 5,000 era every vector was built in.
-const CLOCK: i64 = TABLE.anchor.unix + 30 * 86_400;
+const CLOCK: i64 = TABLE.anchor.unix + 86_400;
 
 /// Every honest vector: name, fee it paid, actions it carries.
 const HONEST: &[(&str, u64, u64)] = &[
@@ -69,7 +69,7 @@ fn the_real_nu7_testnet_vector_reads_at_its_fee() {
     let bytes = vector("nu7_testnet.proven.pczt");
     let (paid, n) = fee_and_actions(&Pczt::parse(&bytes).unwrap()).unwrap();
     assert_eq!(n, 5);
-    let clock = TABLE.anchor.unix + 30 * 86_400;
+    let clock = TABLE.anchor.unix + 86_400;
     // The nu7 vector is read against its own table in `nu7_real_vector.rs`; here only the bound:
     // the fee it paid is exact at 5,000 for 5 actions.
     assert_eq!(paid, 25_000);

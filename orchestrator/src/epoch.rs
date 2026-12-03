@@ -13,8 +13,9 @@
 //! * the BOOT CHECK of the table's A against the engine's, which decides whether `settle` may call a
 //!   transaction dead because of an upgrade at all.
 //!
-//! With the table as it is on mainnet today (one row) none of the first and third can act: there is
-//! no A. Nothing here changes what a send does until the next upgrade's row is added.
+//! On mainnet's table today the latest row is NU7 (A = 3,543,405, passed on 2026-11-06), which has
+//! no later row: for a transaction on NU7 the first and third have no A to act on, and they act again
+//! once the next upgrade's row is added.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
