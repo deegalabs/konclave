@@ -39,7 +39,6 @@ const PAYMENT = '0.01234567'
 const FEE = '0.00015'
 const TOTAL = '0.01249567'
 const SHORT = '0.00249567'
-const SPENDABLE = '0.01'
 const p = withStances({
   vault_id: 'v', proposer: 'Alice', is_public: false, approvals: ['Alice'], refusals: [], approvals_count: 1, created_at: 1759300000,
   id: 'p1', kind: 'payment', state: 'awaiting', memo: 'Tip', to_address: ADDR, value_zat: 1234567, value_zec: PAYMENT,
