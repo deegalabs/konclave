@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { ToastProvider } from './toast'
@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({ list: vi.fn() }))
 vi.mock('./screens/NetVault', () => ({ default: () => null }))
 vi.mock('./helper', async (orig) => ({ ...(await orig<typeof import('./helper')>()), helperConfigured: () => true }))
 vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), health: async () => false, getVaults: async () => [], isVaultUnlocked: () => true, setSelectedVault: vi.fn() }))
+vi.mock('./remove-vault', () => ({ removeVaultFromDevice: async () => true, clearVaultTraces: vi.fn() }))
 vi.mock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage')>()), listVaults: h.list, readVaults: h.list }))
 const Vaults = (await import('./screens/Vaults')).default
 
@@ -34,6 +35,10 @@ describe('removing an unnamed vault from the vault list (#1083)', () => {
     const label = field.closest('label')!.textContent!
     expect(label).toContain(GK.slice(0, 8))
     expect(label).not.toContain(en('vaults.networkedVault'))
+    // The toast after removing names the vault the same way.
+    fireEvent.change(field, { target: { value: GK.slice(0, 8) } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en('dashboard.deletePermanently') })) })
+    expect((await screen.findAllByText(en('toast.vaultRemoved').replace('{name}', GK.slice(0, 8)))).length).toBeGreaterThan(0)
   })
 
   it('a named vault still asks for its name', async () => {
