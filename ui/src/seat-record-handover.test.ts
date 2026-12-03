@@ -9,7 +9,7 @@ const doc = readFileSync(new URL('../../docs/RECOVERY.md', import.meta.url), 'ut
 const f = doc.slice(doc.indexOf('### F.'), doc.indexOf('### G.'))
 const step = (body: string, n: number) => {
   const m = body.match(new RegExp(`\\n${n}\\. ([\\s\\S]*?)(?=\\n\\d+\\. |\\n#|$)`))
-  return m ? m[1] : ''
+  return m?.[1] ?? ''
 }
 
 describe('handing over the seat record', () => {
