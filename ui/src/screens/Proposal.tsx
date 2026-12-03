@@ -4,7 +4,7 @@ import ReadState from '../ReadState'
 import type { ReadFailureInfo } from '../read-failure'
 import { usePoll } from '../usePoll'
 import { Link, useLocation } from 'react-router-dom'
-import { Secret, Dialog } from '../components'
+import { Secret, SentenceWithSecret, SECRET_MARK, Dialog } from '../components'
 import { PageHeader } from '../page'
 import { Identicon, seedForName } from '../avatar'
 import { fmtZecExact, fmtDateTime, expiryLabel } from '../format'
@@ -325,15 +325,18 @@ export default function Proposal() {
           <div className={'p-cost' + (cost.short > 0 ? ' short' : '')}>
             <span className="p-cost-line">
               <span className="p-cost-k">{t('proposal.costFee')}</span>
-              <span className="p-cost-v num">+ {fmtZecExact(cost.feeZat / 1e8)} ZEC</span>
+              <span className="p-cost-v num">+ <Secret sm label={t('proposal.costFee')}>{fmtZecExact(cost.feeZat / 1e8)}</Secret> ZEC</span>
             </span>
             <span className="p-cost-line">
               <span className="p-cost-k">{t('proposal.costTotal')}</span>
-              <span className="p-cost-v num"><b>{fmtZecExact(cost.totalZat / 1e8)} ZEC</b></span>
+              <span className="p-cost-v num"><b><Secret sm label={t('proposal.costTotal')}>{fmtZecExact(cost.totalZat / 1e8)}</Secret> ZEC</b></span>
             </span>
             {cost.short > 0 && (
-              <div className="hint warn mt-sm" role="status">
-                {tr('proposal.costShort', { short: fmtZecExact(cost.short / 1e8) })}
+              <div className="hint warn mt-sm" role="status" aria-atomic="false">
+                {/* aria-atomic false: the veil sits inside this live region, and revealing must
+                    announce the figure that changed, not re-read the whole warning (#1079). */}
+                {/* The total less the shortfall is the vault's balance: veiled like the figures above (#1079). */}
+                <SentenceWithSecret sentence={t('proposal.costShort', { short: SECRET_MARK })} sm label={t('proposal.costShortLabel')}>{fmtZecExact(cost.short / 1e8)}</SentenceWithSecret>
               </div>
             )}
           </div>
