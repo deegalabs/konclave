@@ -71,3 +71,31 @@ test.describe('an open explanation on a phone', () => {
     })
   }
 })
+
+// With the keyboard, an open explanation used to stay over the control after its `?` (on a phone,
+// the Export button sits right under it), so Tab moved focus to something nobody could see.
+test.describe('an open explanation and the keyboard', () => {
+  for (const width of [320, 768]) {
+    test(`gets out of the way of the next control at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await seed(page)
+      await page.goto('/#/settings')
+      const hints = page.locator('details.hintbox')
+      await expect(hints.first()).toBeVisible()
+      const n = await hints.count()
+      for (let i = 0; i < n; i++) {
+        const hint = hints.nth(i)
+        await hint.locator('summary').focus()
+        await page.keyboard.press('Enter')
+        await expect(hint.locator('.hintbox-body')).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(hint.locator('.hintbox-body'), `hint ${i} Escape`).toBeHidden()
+        await expect(hint.locator('summary'), `hint ${i} focus back`).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(hint.locator('.hintbox-body')).toBeVisible()
+        await page.keyboard.press('Tab')
+        await expect(hint.locator('.hintbox-body'), `hint ${i} Tab away`).toBeHidden()
+      }
+    })
+  }
+})

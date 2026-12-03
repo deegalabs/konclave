@@ -14,10 +14,10 @@
 // gives <details> the open/close state, the keyboard behaviour and the screen-reader announcement
 // for free - all the things a hand-rolled tooltip gets wrong.
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useT } from './i18n'
 import { edgeShift } from './edge-shift'
-import type { ReactNode, SyntheticEvent } from 'react'
+import type { FocusEvent, ReactNode, SyntheticEvent } from 'react'
 
 /** Gap kept between an open box and the edge of the screen, in px. */
 const EDGE = 8
@@ -36,8 +36,32 @@ export default function Hint({ children }: { children: ReactNode }) {
     const cur = parseFloat(el.style.left) || 0
     setShift(edgeShift(r.left - cur, r.right - cur, document.documentElement.clientWidth, EDGE))
   }
+  // A native <details> stays open when focus leaves it, so an open box sat over the control after its
+  // `?` and Tab moved focus to something nobody could see (WCAG 2.4.11). It closes on Escape from
+  // anywhere while open (a click in Safari does not focus the `?`), handing focus back to the `?`,
+  // and when focus moves to a control outside it. Focus going nowhere (a click on its own text) or
+  // inside it (a link in it) leaves it open. The same rules as useDisclosure, which needs a button
+  // and React-held state; this stays a <details> for the reasons above.
+  const details = useRef<HTMLDetailsElement>(null)
+  // Listening for the component's whole life and reading `open` from the element itself: waiting for
+  // the toggle event to attach it would miss an Escape pressed right after opening.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const d = details.current
+      if (e.key !== 'Escape' || e.defaultPrevented || !d?.open) return
+      e.preventDefault() // handled: a toast or disclosure listening for Escape leaves it alone
+      d.open = false
+      d.querySelector('summary')?.focus()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+  const onBlur = (e: FocusEvent<HTMLDetailsElement>) => {
+    const to = e.relatedTarget as Node | null
+    if (to && !e.currentTarget.contains(to)) e.currentTarget.open = false
+  }
   return (
-    <details className="hintbox" onToggle={onToggle}>
+    <details className="hintbox" ref={details} onToggle={onToggle} onBlur={onBlur}>
       <summary aria-label={t('common.whatIsThis')} title={t('common.whatIsThis')}>
         <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none"
           stroke="currentColor" strokeWidth="2" strokeLinecap="round">
