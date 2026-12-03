@@ -481,7 +481,7 @@ export const en: Record<string, string> = {
   'seatRecord.locked': 'Unlock this vault with its passphrase to see them. A passkey opens the books only, not your seat.',
   'seatRecord.failed': 'These could not be computed on this device. Reload the page and unlock again.',
   'seatRecord.seat': 'Seat',
-  'seatRecord.seatFrom': 'The seat number saved with your share on this device. The app checked it against your share when you unlocked.',
+  'seatRecord.seatFrom': 'The seat number saved with your share on this device. The app checks it against your share each time you unlock with the passphrase.',
   'seatRecord.comms': 'Comms key',
   'seatRecord.write': 'Write key',
   'seatRecord.copyComms': 'Copy the comms key',

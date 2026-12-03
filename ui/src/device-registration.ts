@@ -53,8 +53,10 @@ function reportedFeeFrom(): number | undefined {
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 
 /** The three values the coordinator records for this device's seat (`comms`, `seat`, `write`, the
- *  field names of its record). The seat is the one the saved share names, which the unlock checked
- *  against the share itself (share-check.ts); both keys are derived from the share. One function:
+ *  field names of its record). The seat is the one the saved share names, which a passphrase unlock
+ *  checks against the share itself (share-check.ts; the session that has just created the vault put
+ *  the bundle there from the same key generation, without that check); both keys are derived from
+ *  the share. One function:
  *  what `registerThisDevice` sends and what Settings shows the member are the same by construction.
  *  The wasm must be loaded. */
 export function seatRecordOf(share: VaultLoaded): { comms: string; seat: number; write: string } {

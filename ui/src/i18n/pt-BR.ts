@@ -481,7 +481,7 @@ export const ptBR: Record<string, string> = {
   'seatRecord.locked': 'Desbloqueie este cofre com a frase-senha para ver estes valores. Uma passkey abre só os livros, não o seu assento.',
   'seatRecord.failed': 'Não foi possível calcular estes valores neste aparelho. Recarregue a página e desbloqueie de novo.',
   'seatRecord.seat': 'Assento',
-  'seatRecord.seatFrom': 'O número do assento salvo com a sua parte neste aparelho. O app conferiu esse número com a sua parte quando você desbloqueou.',
+  'seatRecord.seatFrom': 'O número do assento salvo com a sua parte neste aparelho. O app confere esse número com a sua parte cada vez que você desbloqueia com a frase-senha.',
   'seatRecord.comms': 'Chave de comunicação',
   'seatRecord.write': 'Chave de escrita',
   'seatRecord.copyComms': 'Copiar a chave de comunicação',

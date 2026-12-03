@@ -9,8 +9,8 @@ import { seatRecordOf } from '../device-registration'
 /** This device's seat record: the three values the coordinator keeps for the device that holds this
  *  seat (comms key, seat, write key), read from the share unlocked in this session. They come from
  *  `seatRecordOf`, the same function the registration sends them with, so what this shows is what this
- *  device registers. A member reads them when the group compares the coordinator's record with the
- *  device (docs/RECOVERY.md, procedure F). All three are public values; the share never leaves. */
+ *  device registers. A member gives them, when asked, to the people who compare them with the
+ *  coordinator's record (docs/RECOVERY.md, procedure F). All three are public values; the share never leaves. */
 export function SeatRecord({ vaultId }: { vaultId: string }) {
   const t = useT()
   const [rec, setRec] = useState<{ comms: string; seat: number; write: string } | null>(null)
