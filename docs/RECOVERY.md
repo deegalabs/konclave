@@ -234,10 +234,13 @@ unlocked; that is the one thing that no longer happens.)
 
 1. The member tells the group, out of band, that their seat does not sign.
 2. The member reads their own three values from THEIR device: the comms key, the seat, the write key. The
-   device computes them from its share, and **there is no tool for it yet**: no screen shows them and
-   there is no script. Until one exists this step cannot be done by a member alone, and the founders
-   should not go on to step 4 on the strength of a record that merely looks odd. (A script that derives
-   the three values from a member's export is the follow-up this procedure is waiting for.)
+   device computes them from its share. From 0.27.0 the app shows them in Settings, under "Keys and
+   spare copy", in the block "This device's record for your seat", once the vault is unlocked with its
+   passphrase (a passkey unlock does not show them). An older app shows them nowhere, and the founders
+   should not go on to step 4 on the strength of a record that merely looks odd. Values typed by hand
+   or sent in a message can still be someone else's, so how the member gives them matters as much as
+   what they say (step 3). (A script that derives the three values from a member's export is still a
+   follow-up.)
 3. The founders compare them with the record, read-only (`cat` the file; the record is the one for
    that seat). Only if they differ and the member is who they say, go on.
 4. **Replace the record, do not remove it.** Removing it leaves the seat unregistered until the
@@ -292,9 +295,9 @@ certificates, and its registry is not edited by hand.
    approvals and refusals recorded without a signature on a proposal that is not yet sent or refused
    stop counting: those members vote again, signed, after they register. Tell the members before the
    edit, not after.
-3. **Do not go past this step until a tool reads the member's three values** (the comms key, the
-   seat, the write key) from their device or their export (see F step 2). Values read out by hand or
-   sent in a message cannot be told apart from someone else's, and a seat given the wrong keys stays
+3. **Do not go past this step without the member's three values read from their device** (the comms
+   key, the seat, the write key; from 0.27.0 the app shows them, see F step 2). Values read out by hand
+   or sent in a message cannot be told apart from someone else's, and a seat given the wrong keys stays
    given until procedure F replaces it. Go on only with values that came from the member's device,
    and when the member is who they say.
 4. **Build the new file with `jq`, not by hand,** ON YOUR OWN MACHINE, from a copy of the old one

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { I18nProvider } from './i18n'
 import { en as dictEn } from './i18n/en'
 
@@ -33,9 +33,12 @@ describe('Settings reads out this device\'s seat record', () => {
     const { registerThisDevice } = await import('./device-registration')
     setUnlockedShare(VID, share)
     render(<I18nProvider><SeatRecord vaultId={VID} /></I18nProvider>)
-    expect(await screen.findByText('c0'.repeat(32))).toBeTruthy()
-    expect(screen.getByText('e1'.repeat(32))).toBeTruthy()
-    expect(screen.getByText('2')).toBeTruthy()
+    await screen.findByText('c0'.repeat(32))
+    // Each value in its own row: swapping two rows' values must fail, not only a missing value.
+    const row = (k: string) => screen.getByText(en(k)).closest('.set-row') as HTMLElement
+    expect(within(row('seatRecord.comms')).getByText('c0'.repeat(32))).toBeTruthy()
+    expect(within(row('seatRecord.write')).getByText('e1'.repeat(32))).toBeTruthy()
+    expect(within(row('seatRecord.seat')).getByText('2')).toBeTruthy()
     // It names where the seat number comes from.
     expect(screen.getByText(en('seatRecord.seatFrom'))).toBeTruthy()
     await registerThisDevice(VID, share)

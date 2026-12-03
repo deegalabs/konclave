@@ -34,7 +34,7 @@ export function SeatRecord({ vaultId }: { vaultId: string }) {
       {!share ? (
         <p className="set-hint">{t('seatRecord.locked')}</p>
       ) : failed ? (
-        <p className="set-hint" role="alert">{t('seatRecord.failed')}</p>
+        <p className="set-hint">{t('seatRecord.failed')}</p>
       ) : rec ? (
         <div className="set-list">
           <div className="set-row">
