@@ -10,6 +10,24 @@
 // Focus is NOT moved into the panel on open: the panel is the next Tab stop, as the pattern says.
 import { useCallback, useEffect, useId, useRef, type FocusEvent } from 'react'
 
+/** An Escape nothing else has handled yet: a dialog or field that took it keeps it. Shared with Hint. */
+export function unhandledEscape(e: globalThis.KeyboardEvent): boolean {
+  return e.key === 'Escape' && !e.defaultPrevented
+}
+
+/** Focus moved to a known element outside all of `inside`. A null target (Safari does not focus a
+ *  link on click, a tap on an item) is not a move away. Shared with Hint. */
+export function focusLeft(e: FocusEvent, ...inside: (Node | null | undefined)[]): boolean {
+  const to = e.relatedTarget as Node | null
+  return !!to && !inside.some((n) => n?.contains(to))
+}
+
+/** A dialog is open and `own` is in none of them: the dialog takes Escape first. Shared. */
+export function dialogOutside(own?: Node | null): boolean {
+  const open = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')]
+  return open.length > 0 && !open.some((d) => own && d.contains(own))
+}
+
 export function useDisclosure(open: boolean, setOpen: (open: boolean) => void) {
   const panelId = useId()
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -24,21 +42,15 @@ export function useDisclosure(open: boolean, setOpen: (open: boolean) => void) {
   useEffect(() => {
     if (!open) return
     const onKey = (e: globalThis.KeyboardEvent) => {
-      // A dialog or field that already handled this Escape keeps it.
-      if (e.key !== 'Escape' || e.defaultPrevented) return
-      close(true)
+      if (unhandledEscape(e)) close(true)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [open, close])
 
-  // Only a move to a known element outside closes it: a null target (Safari does not focus a link
-  // on click, a tap on an item) must not close the panel before the item's click lands.
+  // Only a move to a known element outside closes it, so the item's click lands first.
   const onBlur = useCallback((e: FocusEvent) => {
-    const to = e.relatedTarget as Node | null
-    if (!open || !to) return
-    if (triggerRef.current?.contains(to) || panelRef.current?.contains(to)) return
-    setOpen(false)
+    if (open && focusLeft(e, triggerRef.current, panelRef.current)) setOpen(false)
   }, [open, setOpen])
 
   return {
