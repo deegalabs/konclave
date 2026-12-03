@@ -50,8 +50,7 @@ export default function Hint({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const d = details.current
-      if (!unhandledEscape(e) || !d?.open) return
-      if (dialogOutside(d)) return // a dialog opened over it takes Escape first
+      if (!unhandledEscape(e) || !d?.open || dialogOutside(d)) return // a dialog over it goes first
       e.preventDefault() // handled: a toast or disclosure listening for Escape leaves it alone
       // Focus returns to the `?` only from inside the box or from nowhere.
       const at = document.activeElement
