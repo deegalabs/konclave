@@ -1013,6 +1013,7 @@ export const en: Record<string, string> = {
   'proposal.trailSent': 'Sent',
   'proposal.costFee': 'Network fee',
   'proposal.costTotal': 'Leaves the vault',
+  'proposal.costShortLabel': 'Shortfall',
   'proposal.costShort': 'The vault is **{short}** ZEC short of paying this. Approving is fine; signing is not, until the funds arrive. Funds you just sent to the vault count once the network mines them, and can be spent after a few blocks. Nothing is lost.',
   'proposal.colLabel': 'Label',
   'proposal.colDest': 'Destination',

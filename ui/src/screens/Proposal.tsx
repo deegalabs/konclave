@@ -332,9 +332,11 @@ export default function Proposal() {
               <span className="p-cost-v num"><b><Secret sm label={t('proposal.costTotal')}>{fmtZecExact(cost.totalZat / 1e8)}</Secret> ZEC</b></span>
             </span>
             {cost.short > 0 && (
-              <div className="hint warn mt-sm" role="status">
+              <div className="hint warn mt-sm" role="status" aria-atomic="false">
+                {/* aria-atomic false: the veil sits inside this live region, and revealing must
+                    announce the figure that changed, not re-read the whole warning (#1079). */}
                 {/* The total less the shortfall is the vault's balance: veiled like the figures above (#1079). */}
-                <SentenceWithSecret sentence={t('proposal.costShort', { short: SECRET_MARK })} sm>{fmtZecExact(cost.short / 1e8)}</SentenceWithSecret>
+                <SentenceWithSecret sentence={t('proposal.costShort', { short: SECRET_MARK })} sm label={t('proposal.costShortLabel')}>{fmtZecExact(cost.short / 1e8)}</SentenceWithSecret>
               </div>
             )}
           </div>

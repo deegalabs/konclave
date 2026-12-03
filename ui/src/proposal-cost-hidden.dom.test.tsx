@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { RevealProvider } from './reveal'
 import { en as dict } from './i18n/en'
+import { ptBR } from './i18n/pt-BR'
 const en = (k: string): string => dict[k] ?? k
 
 // #1079: with amounts hidden, the proposal page veiled the payment but printed the fee, the total
@@ -94,18 +95,26 @@ describe('the proposal page veils the fee, the total and the shortfall (#1079)',
     expect(box.textContent).toContain(`${TOTAL} ZEC`)
     expect(box.textContent).toContain(`${SHORT} ZEC`)
     expect(box.textContent).not.toContain('**')
-    // The arithmetic the veil exists to stop is still the page's when revealed, by design.
-    expect(Number(TOTAL) - Number(SHORT)).toBeCloseTo(Number(SPENDABLE), 8)
   })
 
   it('revealing from one bar reveals the cost box too: one shared state, not a second mechanism', async () => {
     mount(false)
     await screen.findByText(en('proposal.costTotal'))
     await vi.waitFor(() => { if (!document.querySelector('.p-cost.short')) throw new Error('no shortfall yet') })
-    fireEvent.click(document.querySelector('.p-amt .secret .bar') as HTMLElement)
     const box = document.querySelector('.p-cost') as HTMLElement
+    for (const f of [FEE, TOTAL, SHORT]) expect(box.textContent).not.toContain(f)
+    fireEvent.click(document.querySelector('.p-amt .secret .bar') as HTMLElement)
     expect(box.textContent).toContain(FEE)
     expect(box.textContent).toContain(TOTAL)
     expect(box.textContent).toContain(SHORT)
+  })
+
+  it('every bar in the cost box is named, and both locales bold the figure the veil can find', async () => {
+    mount(false)
+    await vi.waitFor(() => { if (!document.querySelector('.p-cost.short')) throw new Error('no shortfall yet') })
+    const names = [...document.querySelectorAll('.p-cost .secret .bar')].map((b) => b.getAttribute('aria-label'))
+    expect(names).toEqual([en('proposal.costFee'), en('proposal.costTotal'), en('proposal.costShortLabel')].map((l) => expect.stringContaining(l)))
+    // The bold is found only when ** sits right around the mark (components.tsx SentenceWithSecret).
+    for (const d of [dict, ptBR]) expect(d['proposal.costShort']).toContain('**{short}**')
   })
 })
