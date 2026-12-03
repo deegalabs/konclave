@@ -9,7 +9,7 @@ import { decodeBundle, deviceGroupKey } from './signing'
 import { OpenVaultError } from './signing-refusal'
 import { receiversFingerprint } from './format'
 import { listVaults, loadVault, recordReceiversRefused, recordVerifiedReceivers, replaceRefusedReceivers, type VaultLoaded } from './storage'
-import { StorageError } from './storage-errors'
+import { failureOf } from './storage-errors'
 import { ensureWasm } from './wasm-ready'
 import { addressText, ourReceiversFrom } from './approved-payment'
 import { getUnlockedShare, setUnlockedShare } from './session'
@@ -54,7 +54,7 @@ export async function adoptVaultReceivers(vaultId: string, share: VaultLoaded): 
   return { state: 'verified', address: kept }
 }
 
-export type RepairVerdict = ReceiversVerdict | { state: 'notConfirmed' } | { state: 'wrongPassphrase' } | { state: 'wrongSeat' } | { state: 'unreadable' }
+export type RepairVerdict = ReceiversVerdict | { state: 'notConfirmed' } | { state: 'wrongPassphrase' } | { state: 'wrongSeat' } | { state: 'damaged' } | { state: 'unreadable' }
 
 // As the alphabet reads it: spacing, and the letters it maps onto its digits, do not change a code.
 const code = (text: string) => text.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0')
@@ -72,8 +72,11 @@ export async function repairVaultReceivers(vaultId: string, passphrase: string, 
   try {
     share = await loadVault(vaultId, passphrase)
   } catch (e) {
-    // The share opened and is not this seat's (#965): the passphrase is not what to retype.
-    if (e instanceof StorageError && e.code === 'wrong-seat') return { state: 'wrongSeat' }
+    // Read once, as the unlock reads it: a share that is not this seat's (#965), or a record this app
+    // never wrote (#1084), is not fixed by retyping the passphrase.
+    const f = failureOf(e)
+    if (f.notThisSeat) return { state: 'wrongSeat' }
+    if (f.damaged) return { state: 'damaged' }
     return { state: 'wrongPassphrase' }
   }
   await ensureWasm()

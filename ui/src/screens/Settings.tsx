@@ -253,7 +253,9 @@ export default function Settings() {
       if (said.length) setXpErr(said.join(' '))
       return { json: b.json, name: b.name, complete: b.complete }
     } catch (e) {
-      setXpErr(t(storageErrorKey(e, 'export.errGeneric')))
+      // A damaged record or another seat's share is said as the unlock says it, not as a bad backup file.
+      const f = failureOf(e)
+      setXpErr(t(f.damaged || f.notThisSeat ? unlockFailKey(f) : storageErrorKey(e, 'export.errGeneric')))
       return null
     }
   }

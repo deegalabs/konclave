@@ -50,9 +50,16 @@ describe('unlocking a saved record whose settings were altered (#1084)', () => {
 describe('screens that open a record themselves read a thrown failure through one function (#1084)', () => {
   it('no screen builds the sentence from the error on its own', async () => {
     const { codeOf } = await import('./source-scan')
-    for (const f of ['./screens/Vaults.tsx', './screens/Settings.tsx', './PlainKeyNotice.tsx']) {
+    // Counted per site: a file with two catches passes a "matches once" check with one of them reverted.
+    const sites: Array<[string, number]> = [['./screens/Vaults.tsx', 2], ['./screens/Settings.tsx', 1], ['./PlainKeyNotice.tsx', 1]]
+    for (const [f, n] of sites) {
       expect(codeOf(f), f).not.toMatch(/openFailKey\(/)
-      expect(codeOf(f), f).toMatch(/unlockFailKey\(failureOf\(e\)/)
+      expect(codeOf(f).match(/unlockFailKey\(failureOf\(e\)/g) ?? [], f).toHaveLength(n)
     }
+    // The export (Settings) and the receivers repair read it the same way, not from the error code.
+    expect(codeOf('./screens/Settings.tsx')).toMatch(/const f = failureOf\(e\)\s+setXpErr\(t\(f\.damaged \|\| f\.notThisSeat \? unlockFailKey\(f\)/)
+    const repair = codeOf('./vault-receivers.ts')
+    expect(repair).toMatch(/const f = failureOf\(e\)/)
+    expect(repair).not.toMatch(/e\.code === '(wrong-seat|corrupt)'/)
   })
 })

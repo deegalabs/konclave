@@ -107,6 +107,11 @@ describe('repairing a device that pinned a key the vault does not answer with', 
     expect(await repair(await agreedCode())).toEqual({ state: 'wrongSeat' })
     expect(h.swap).not.toHaveBeenCalled()
   })
+  it('a damaged record is not called a wrong passphrase either (#1084)', async () => {
+    h.load.mockRejectedValueOnce(storageError('corrupt', 'kdf'))
+    expect(await repair(await agreedCode())).toEqual({ state: 'damaged' })
+    expect(h.swap).not.toHaveBeenCalled()
+  })
   it('only the key whose code the member typed is taken, whatever the coordinator answers at that click', async () => {
     h.derive.mockReturnValue(JSON.stringify({ external: 'e2', internal: 'd2', externalUa: 'ua-e2', internalUa: 'ua-d2' }))
     expect(await repair(await agreedCode())).toEqual({ state: 'notConfirmed' })

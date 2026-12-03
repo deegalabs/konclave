@@ -10,7 +10,10 @@
 import { unlockVault, markVaultUnlocked } from './api'
 import { importVault, type VaultExport, type VaultPublic } from './storage'
 import { loadVault } from './storage'
-import { StorageError } from './storage-errors'
+import { StorageError, failureOf, isWrongPassphrase } from './storage-errors'
+// Re-exported: the screens read both from here; they live beside StorageError so vault-receivers.ts,
+// which unlock.ts imports, can read a failure the same way without an import cycle.
+export { failureOf, isWrongPassphrase }
 import { setUnlockedShare } from './session'
 import { noteSeatRefused, noteSeatRegistered } from './seat-registration'
 import { registerThisDevice } from './device-registration'
@@ -40,21 +43,6 @@ export interface UnlockDeps {
   adoptVaultReceivers: typeof adoptVaultReceivers
 }
 
-/** Was this failure the seal refusing to open, the one thing retyping can fix? */
-export function isWrongPassphrase(e: unknown): boolean {
-  return e instanceof StorageError && e.code === 'wrong-passphrase-saved'
-}
-
-/** What a thrown open failure means, read once: `unlockWith` returns it, and a screen that opened the
- *  record itself passes it to `unlockFailKey`, so no screen decides from the error on its own. A
- *  record naming a setting this app never writes is refused before anything is derived (#1084). */
-export function failureOf(e: unknown): { ok: false; wrong: boolean; notThisSeat?: boolean; damaged?: boolean } {
-  return {
-    ok: false, wrong: isWrongPassphrase(e),
-    ...(e instanceof StorageError && e.code === 'wrong-seat' ? { notThisSeat: true } : {}),
-    ...(e instanceof StorageError && e.code === 'corrupt' ? { damaged: true } : {}),
-  }
-}
 
 /** The sentence a screen shows when a vault did not open: the one decision. On a local vault the
  *  fallback names the bridge; on a device vault nothing is offline, so it must not say so. */
@@ -66,7 +54,7 @@ export function openFailKey(wrong: boolean, src: VaultSrc = 'net', notThisSeat =
 
 /** The sentence for a failed `UnlockResult`, read whole: a screen that passed `r.wrong` alone dropped
  *  `notThisSeat` and told the member to retry a passphrase that may be right (#965). Screens holding a
- *  result call this; `openFailKey` stays for a caught error, which carries no seat flag. */
+ *  result call this; A caught error goes through `failureOf` first; `openFailKey` is this function's own step. */
 export function unlockFailKey(r: Extract<UnlockResult, { ok: false }>, src: VaultSrc = 'net'): string {
   return openFailKey(r.wrong, src, r.notThisSeat === true, r.damaged === true)
 }
