@@ -1,0 +1,1 @@
+- **An open `?` explanation in Settings stays on a phone's screen.** On a narrow screen it could run past the right edge, its text cut off and the page scrolling sideways; it now moves left as far as it needs to.
