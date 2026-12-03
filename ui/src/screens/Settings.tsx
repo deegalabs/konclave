@@ -8,7 +8,7 @@ import CopyButton from '../CopyButton'
 import { changePassphrase } from '../storage'
 import { newPassphraseProblem } from '../passphrase'
 import { StorageError, storageErrorKey } from '../storage-errors'
-import { isWrongPassphrase, openFailKey } from '../unlock'
+import { failureOf, isWrongPassphrase, unlockFailKey } from '../unlock'
 import { useNavigate, Link } from 'react-router-dom'
 import { Seal } from '../components'
 import { PageHeader, PageFooter } from '../page'
@@ -226,7 +226,7 @@ export default function Settings() {
       const msg = e instanceof StorageError && e.code === 'same-passphrase' ? t('rotate.errSame')
         : e instanceof StorageError && e.code === 'sealed-field-unreadable' ? t('storage.err.sealedFieldUnreadable')
         : e instanceof StorageError && e.code === 'weak-passphrase' ? t('storage.err.weakPassphrase')
-        : t(isWrongPassphrase(e) ? 'rotate.errWrong' : openFailKey(false))
+        : t(isWrongPassphrase(e) ? 'rotate.errWrong' : unlockFailKey(failureOf(e)))
       if (!mounted.current) { toast.err(msg); return }
       setRotErr(msg)
       setRotAt(e instanceof StorageError && (e.code === 'same-passphrase' || e.code === 'weak-passphrase') ? 'new'

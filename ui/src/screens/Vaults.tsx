@@ -26,7 +26,7 @@ import { loadPrfWrap } from '../prf-store'
 import { unlockWithPasskey } from '../passkey-unlock'
 import { OPEN_DENIAL_COPY } from '../prf-denial-copy'
 import type { PrfOpenDenial } from '../prf-wrap'
-import { unlockOnDevice, importAndUnlock, openFailKey, unlockFailKey, isWrongPassphrase } from '../unlock'
+import { unlockOnDevice, importAndUnlock, unlockFailKey, failureOf } from '../unlock'
 import { Identicon, memberSeed } from '../avatar'
 import { Dialog, Letterhead, activateOnKey } from '../components'
 import PasskeyButton from '../PasskeyButton'
@@ -166,7 +166,7 @@ export default function Vaults() {
       const b = await buildVaultBackup(id, backupPass, recs[id]?.name)
       setResumeDone((d) => ({ ...d, [id]: b }))
     } catch (e) {
-      setResumeMsg((m) => ({ ...m, [id]: t(openFailKey(isWrongPassphrase(e))) }))
+      setResumeMsg((m) => ({ ...m, [id]: t(unlockFailKey(failureOf(e))) }))
     } finally {
       setBackupPass('')
       concluding.current.delete(id)
@@ -333,7 +333,7 @@ export default function Vaults() {
       }
       setUnlockErr(t(unlockFailKey(r, src)))
     } catch (e) {
-      setUnlockErr(t(openFailKey(isWrongPassphrase(e), src)))
+      setUnlockErr(t(unlockFailKey(failureOf(e), src)))
     } finally {
       setUnlockBusy(false)
     }
