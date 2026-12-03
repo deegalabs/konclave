@@ -7133,7 +7133,7 @@ mod tests {
         );
     }
 
-    /// #821 (821c0): what a seat says it reads is stored on that seat's record, beside its fee
+    /// #821: what a seat says it reads is stored on that seat's record, beside its fee
     /// report and apart from it, cleared by a registration without it, and refused when malformed.
     /// Nothing reads it yet.
     #[test]
@@ -7210,7 +7210,7 @@ mod tests {
         assert_eq!(reads(1), None);
     }
 
-    /// VERSION MATRIX for 821c0: a rollback to a coordinator without the field (the `DeviceRecord`
+    /// VERSION MATRIX for #821: a rollback to a coordinator without the field (the `DeviceRecord`
     /// of staging f7cc7a43, frozen) still reads the registry, and the field rides in no signed
     /// payload.
     #[test]

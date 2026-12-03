@@ -4222,7 +4222,7 @@ mod tests {
         std::fs::write(device_keys_path(&dir, &v), &older).unwrap();
         let rec = load_device_records(&dir, &v).unwrap().remove(0);
         assert_eq!((rec.fee_from, rec.reads_sign_request), (Some(7), None));
-        assert!(record_seat_report(&dir, &v, Some(1), fee(Some(7))).is_ok());
+        assert!(!record_seat_report(&dir, &v, Some(1), fee(Some(7))).unwrap());
         assert_eq!(
             std::fs::read_to_string(device_keys_path(&dir, &v)).unwrap(),
             older,

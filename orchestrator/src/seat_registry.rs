@@ -1529,7 +1529,7 @@ mod tests {
                 assert_eq!(seat_fee_reports(&cfg.vaults_dir, &id, 3).unwrap()[0], None);
             }
 
-            /// #821 (821c0): on a pinned vault both doors, a recorded seat answered by reading and a
+            /// #821: on a pinned vault both doors, a recorded seat answered by reading and a
             /// new seat entering with its own proof, store what the seat says it reads, and a
             /// registration without it clears it. It binds nothing: the keys are what they were.
             #[test]
