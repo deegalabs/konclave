@@ -232,8 +232,8 @@ record holds a seat and a key it does not change by itself, so a record that is 
 until an operator replaces it. (Before this rule a member's device put it right the next time it
 unlocked; that is the one thing that no longer happens.)
 
-Here "the founders" are the people who run the coordinator (the Konclave team, for the hosted one),
-which is what the app calls them.
+Here "the founders" are the people who run the coordinator (the Konclave team, for the hosted one);
+the app calls them "the people who run your vault's coordinator".
 
 1. The member tells the group, out of band, that their seat does not sign.
 2. The member reads their own three values from THEIR device: the comms key, the seat, the write key. The
@@ -242,8 +242,8 @@ which is what the app calls them.
    passphrase (a passkey unlock does not show them). An older app shows them nowhere, and the founders
    should not go on to step 4 on the strength of a record that merely looks odd. Values typed by hand
    or sent in a message can still be someone else's, so how the member gives them matters as much as
-   what they say (step 3). (A script that derives the three values from a member's export is still a
-   follow-up.)
+   what they say (step 3). (A script the member runs on their own export, on their own machine, to derive
+   the three values is still a follow-up.)
 3. The founders compare them with the record, read-only (`cat` the file; the record is the one for
    that seat). Only if they differ and the member is who they say, go on. The values reach you read
    out or sent, which is the only way they can, so what counts is whether you can tell the member
