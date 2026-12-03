@@ -255,7 +255,7 @@ export default function Settings() {
     } catch (e) {
       // A damaged record or another seat's share is said as the unlock says it, not as a bad backup file.
       const f = failureOf(e)
-      setXpErr(t(f.damaged || f.notThisSeat ? unlockFailKey(f) : storageErrorKey(e, 'export.errGeneric')))
+      setXpErr(f.damaged || f.notThisSeat ? t(unlockFailKey(f)) : t(storageErrorKey(e, 'export.errGeneric')))
       return null
     }
   }

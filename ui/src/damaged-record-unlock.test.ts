@@ -57,7 +57,7 @@ describe('screens that open a record themselves read a thrown failure through on
       expect(codeOf(f).match(/unlockFailKey\(failureOf\(e\)/g) ?? [], f).toHaveLength(n)
     }
     // The export (Settings) and the receivers repair read it the same way, not from the error code.
-    expect(codeOf('./screens/Settings.tsx')).toMatch(/const f = failureOf\(e\)\s+setXpErr\(t\(f\.damaged \|\| f\.notThisSeat \? unlockFailKey\(f\)/)
+    expect(codeOf('./screens/Settings.tsx')).toMatch(/const f = failureOf\(e\)\s+setXpErr\(f\.damaged \|\| f\.notThisSeat \? t\(unlockFailKey\(f\)\)/)
     const repair = codeOf('./vault-receivers.ts')
     expect(repair).toMatch(/const f = failureOf\(e\)/)
     expect(repair).not.toMatch(/e\.code === '(wrong-seat|corrupt)'/)
