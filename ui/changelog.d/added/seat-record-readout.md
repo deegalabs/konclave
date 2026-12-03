@@ -1,0 +1,1 @@
+- Settings shows this device's seat record (the seat, the comms key and the write key) once the vault is unlocked with its passphrase, so the people who run the vault's coordinator can compare it with what the coordinator has on file when a seat stops signing. The values are the ones the device registers, read from its share; none of them can move funds or open the books.
