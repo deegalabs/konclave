@@ -17,12 +17,19 @@ async function setup() {
 
 describe('closing an open explanation', () => {
   afterEach(() => cleanup())
-  it('closes on Escape from anywhere while open, and hands focus back to its ?', async () => {
-    const { details, summary, next } = await setup()
-    next.focus() // from anywhere: a click in Safari does not focus the ?
-    expect(fireEvent.keyDown(next, { key: 'Escape' })).toBe(false) // marked handled
+  it('closes on Escape from inside it, and hands focus back to its ?', async () => {
+    const { details, summary, link } = await setup()
+    link.focus()
+    expect(fireEvent.keyDown(link, { key: 'Escape' })).toBe(false) // marked handled
     expect(details.open).toBe(false)
     expect(document.activeElement).toBe(summary)
+  })
+  it('closes on Escape from elsewhere (a click in Safari does not focus the ?) and leaves focus there', async () => {
+    const { details, next } = await setup()
+    next.focus()
+    fireEvent.keyDown(next, { key: 'Escape' })
+    expect(details.open).toBe(false)
+    expect(document.activeElement).toBe(next)
   })
   it('closes when focus moves to a control outside it', async () => {
     const { details, summary, next } = await setup()
@@ -43,5 +50,16 @@ describe('closing an open explanation', () => {
     summary.addEventListener('keydown', (e) => e.preventDefault())
     fireEvent.keyDown(summary, { key: 'Escape' })
     expect(details.open).toBe(true)
+  })
+  it('leaves an Escape to a dialog opened over it', async () => {
+    const { details } = await setup()
+    const dialog = document.body.appendChild(Object.assign(document.createElement('div'), { role: 'dialog' }))
+    dialog.setAttribute('role', 'dialog')
+    const field = dialog.appendChild(document.createElement('input'))
+    field.focus()
+    expect(fireEvent.keyDown(field, { key: 'Escape' })).toBe(true) // not taken
+    expect(details.open).toBe(true)
+    expect(document.activeElement).toBe(field)
+    dialog.remove()
   })
 })
