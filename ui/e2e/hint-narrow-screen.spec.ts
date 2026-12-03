@@ -42,6 +42,7 @@ test.describe('an open explanation on a phone', () => {
       await expect(hints.first()).toBeVisible()
       const n = await hints.count()
       expect(n).toBeGreaterThanOrEqual(2)
+      const firstX: number[] = []
       for (let i = 0; i < n; i++) {
         const hint = hints.nth(i)
         await hint.locator('summary').scrollIntoViewIfNeeded()
@@ -52,6 +53,7 @@ test.describe('an open explanation on a phone', () => {
         await expect.poll(async () => { const b = (await body.boundingBox())!; return b.x + b.width }, { message: `hint ${i} right edge` })
           .toBeLessThanOrEqual(width - 8 + 0.5)
         expect((await body.boundingBox())!.x, `hint ${i} left edge`).toBeGreaterThanOrEqual(8 - 0.5)
+        firstX.push((await body.boundingBox())!.x)
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `hint ${i} page width`).toBe(true)
         await hint.locator('summary').tap()
         await expect(body).toBeHidden()
@@ -60,9 +62,12 @@ test.describe('an open explanation on a phone', () => {
       const last = hints.nth(n - 1)
       const lastBody = last.locator('.hintbox-body')
       await last.locator('summary').tap()
+      // Let the toggle event and its re-render land before reading, or a box that jumps back over the
+      // edge a moment later would still pass.
+      await page.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 50)))
       await expect.poll(async () => { const b = (await lastBody.boundingBox())!; return b.x + b.width }, { message: 'reopened right edge' })
         .toBeLessThanOrEqual(width - 8 + 0.5)
-      expect((await lastBody.boundingBox())!.x, 'reopened left edge').toBeGreaterThanOrEqual(8 - 0.5)
+      expect((await lastBody.boundingBox())!.x, 'reopened in the same place').toBeCloseTo(firstX[n - 1], 0)
     })
   }
 })
