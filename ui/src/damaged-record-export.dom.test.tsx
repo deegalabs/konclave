@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { ToastProvider } from './toast'
 import { en as dict } from './i18n/en'
-import { storageError, type StorageErrorCode } from './storage-errors'
+import type { StorageErrorCode } from './storage-errors'
 const en = (k: string): string => dict[k] ?? k
 
 // Exporting opens the record with the passphrase, so a damaged record fails there too. It used to be
@@ -42,4 +42,3 @@ describe('the export on a damaged record says what the unlock says', () => {
     })
   }
 })
-void storageError

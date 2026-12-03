@@ -54,7 +54,7 @@ export function openFailKey(wrong: boolean, src: VaultSrc = 'net', notThisSeat =
 
 /** The sentence for a failed `UnlockResult`, read whole: a screen that passed `r.wrong` alone dropped
  *  `notThisSeat` and told the member to retry a passphrase that may be right (#965). Screens holding a
- *  result call this; A caught error goes through `failureOf` first; `openFailKey` is this function's own step. */
+ *  result call this, and a caught error goes through `failureOf` first; `openFailKey` is this function's own step. */
 export function unlockFailKey(r: Extract<UnlockResult, { ok: false }>, src: VaultSrc = 'net'): string {
   return openFailKey(r.wrong, src, r.notThisSeat === true, r.damaged === true)
 }
