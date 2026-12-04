@@ -121,7 +121,7 @@ fn write(path: &str) {
     let room_sig = sign_room(&share(), ROOM_MSG).unwrap();
     let pj = ProofJson::from(&proof(seat_sig));
     let mut text = String::from(
-        "# Written by konclave-seal/tests/v026_statements.rs; the committed copy at the v0.26.0 tag (4b492e1c).\n",
+        "# Written by konclave-seal/tests/v026_statements.rs at the v0.26.0 tag (4b492e1c).\n",
     );
     for (k, v) in deterministic() {
         text += &format!("{k} {v}\n");
