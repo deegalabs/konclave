@@ -1,0 +1,1 @@
+- **A damaged vault record on this device now says it is damaged.** A saved record that names a setting Konclave never writes did not open and showed only the generic "did not open", while a damaged backup said it was damaged. Unlocking it now says the record is damaged and that nothing was changed (#1084).

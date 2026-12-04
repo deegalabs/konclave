@@ -257,6 +257,7 @@ export const en: Record<string, string> = {
   'vaults.plainKeyBusy': 'Encrypting…',
   'vaults.openFailed': 'This vault did not open on this device, and your passphrase may be right. Try again. If this continues, open a backup of it in another browser profile, and keep this copy until that works.',
   'vaults.openWrongSeat': 'The copy saved on this device does not belong to this seat of the vault, so it was not opened. Restore this seat from its own backup.',
+  'vaults.openDamaged': 'This vault\'s record on this device is damaged, so it did not open. Nothing was changed. Open a backup of it in another browser profile, and keep this copy until that works.',
   'vaults.plainKeyWrong': 'That passphrase did not open this vault. Nothing changed.',
   'dashboard.evictionBanner': "This browser has not promised to keep your key share, so it can be deleted without warning.",
   'dashboard.evictionInstall': "Installing the app is what makes it promise.",

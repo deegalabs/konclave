@@ -54,3 +54,19 @@ const KEY: Record<StorageErrorCode, string> = {
 export function storageErrorKey(e: unknown, fallbackKey: string): string {
   return e instanceof StorageError ? KEY[e.code] : fallbackKey
 }
+
+/** Was this failure the seal refusing to open, the one thing retyping can fix? */
+export function isWrongPassphrase(e: unknown): boolean {
+  return e instanceof StorageError && e.code === 'wrong-passphrase-saved'
+}
+
+/** What a thrown open failure means, read once: `unlockWith` returns it, and a screen that opened the
+ *  record itself passes it to `unlockFailKey`, so no screen decides from the error on its own. A
+ *  record naming a setting this app never writes is refused before anything is derived (#1084). */
+export function failureOf(e: unknown): { ok: false; wrong: boolean; notThisSeat?: boolean; damaged?: boolean } {
+  return {
+    ok: false, wrong: isWrongPassphrase(e),
+    ...(e instanceof StorageError && e.code === 'wrong-seat' ? { notThisSeat: true } : {}),
+    ...(e instanceof StorageError && e.code === 'corrupt' ? { damaged: true } : {}),
+  }
+}
