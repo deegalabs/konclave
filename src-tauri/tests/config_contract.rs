@@ -81,12 +81,28 @@ fn nsis_installs_per_user() {
 const PINNED_CLI: &str = "2.12.4";
 
 /// The release workflow's build steps, parsed: a comment or a commented-out line cannot satisfy it.
+/// Each platform builds in a job of its own, from one list of steps (an alias of the first job's),
+/// so the three lists are the same and the one checked here is the one every platform runs.
 fn release_steps() -> Vec<yaml_rust2::Yaml> {
     let docs = yaml_rust2::YamlLoader::load_from_str(RELEASE_WORKFLOW).expect("valid YAML");
-    docs[0]["jobs"]["build"]["steps"]
-        .as_vec()
-        .expect("jobs.build.steps is a list")
-        .clone()
+    let steps = |job: &str| {
+        docs[0]["jobs"][job]["steps"]
+            .as_vec()
+            .unwrap_or_else(|| panic!("jobs.{job}.steps is a list"))
+            .clone()
+    };
+    let linux = steps("build-linux");
+    assert_eq!(
+        steps("build-macos"),
+        linux,
+        "macOS builds with the same steps as Linux"
+    );
+    assert_eq!(
+        steps("build-windows"),
+        linux,
+        "Windows builds with the same steps as Linux"
+    );
+    linux
 }
 
 // The release installs the pinned CLI with a step of its own, and tauri-action runs that CLI
@@ -119,6 +135,59 @@ fn release_bundles_with_the_pinned_cli() {
         Some("cargo tauri"),
         "tauri-action runs the installed CLI, not one it installs itself"
     );
+}
+
+// The privilege tests in ui/src/release-workflow-privilege.test.ts read the workflow as text. This
+// one reads it parsed, so a key or a step that the text checks would miss, however it is written
+// (quoted, in flow style, through another alias), still has to pass: a build job sets nothing but
+// its runner, token, one output and the shared steps, and the two jobs that may write or sign carry
+// no step of a job that builds, other than one of GitHub's own actions.
+#[test]
+fn release_privileged_jobs_carry_no_build_step() {
+    let docs = yaml_rust2::YamlLoader::load_from_str(RELEASE_WORKFLOW).expect("valid YAML");
+    let jobs = &docs[0]["jobs"];
+    let keys = |y: &yaml_rust2::Yaml| -> Vec<String> {
+        y.as_hash()
+            .expect("a mapping")
+            .keys()
+            .map(|k| k.as_str().expect("a string key").to_owned())
+            .collect()
+    };
+    for job in ["build-linux", "build-macos", "build-windows"] {
+        assert_eq!(
+            keys(&jobs[job]),
+            ["runs-on", "permissions", "outputs", "steps"],
+            "{job} sets only its runner, token, output and the shared steps"
+        );
+        assert_eq!(keys(&jobs[job]["outputs"]), ["id"], "{job} reports one id");
+    }
+    let steps = |job: &str| -> Vec<yaml_rust2::Yaml> {
+        jobs[job]["steps"]
+            .as_vec()
+            .unwrap_or_else(|| panic!("jobs.{job}.steps is a list"))
+            .clone()
+    };
+    let building: Vec<yaml_rust2::Yaml> = ["build-linux", "notes", "web"]
+        .iter()
+        .flat_map(|j| steps(j))
+        .collect();
+    // GitHub's own actions (checkout, setup-node) may be written the same in both; anything else a
+    // building job runs may not reach a privileged one.
+    let githubs_own = |s: &yaml_rust2::Yaml| {
+        s["run"].is_badvalue()
+            && s["uses"]
+                .as_str()
+                .is_some_and(|u| u.starts_with("actions/"))
+    };
+    for job in ["publish", "attest"] {
+        for s in steps(job) {
+            assert!(
+                githubs_own(&s) || !building.contains(&s),
+                "{job} runs a step of a job that builds: {:?}",
+                s["name"]
+            );
+        }
+    }
 }
 
 // The uninstall hook reads two variables internal to Tauri's NSIS template. makensis does not
