@@ -53,7 +53,7 @@ fn make_tmpfs_dir() -> Result<std::path::PathBuf, ToolError> {
     } else {
         std::env::temp_dir()
     };
-    let dir = base.join(format!("konclave-dkg-{}", short_id()));
+    let dir = base.join(format!("konclave-dkg-{}", short_id()?));
     std::fs::create_dir_all(&dir).map_err(ToolError::Io)?;
     #[cfg(unix)]
     {
@@ -104,7 +104,7 @@ pub fn create_vault_dkg(
             }
         })
         .collect();
-    let vdir = format!("{vaults_dir}/{slug}-{}", short_id());
+    let vdir = format!("{vaults_dir}/{slug}-{}", short_id()?);
     std::fs::create_dir_all(&vdir).map_err(ToolError::Io)?;
     // C3: the cleartext configs (which hold the raw share) live ONLY in tmpfs and are wiped
     // when `_cfg_guard` drops - even on panic. The durable vault dir gets only the sealed
@@ -362,14 +362,21 @@ fn parse_group_pubkey(out: &str) -> Result<String, ToolError> {
         .ok_or_else(|| err("dkg", "groups output missing 'Public key'"))
 }
 
-fn short_id() -> String {
-    let mut b = [0u8; 4];
-    let _ = getrandom::getrandom(&mut b);
-    b.iter().map(|x| format!("{x:02x}")).collect()
+/// A short random hex suffix for a ceremony's directories. An error when the OS RNG fails, so two
+/// ceremonies never share an all-zero directory (#1044).
+fn short_id() -> Result<String, ToolError> {
+    crate::secrets::random_hex(4).map_err(|e| ToolError::Io(std::io::Error::other(e.to_string())))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_ceremony_suffix_needs_randomness() {
+        // #1044: a failed RNG used to give "00000000", so two ceremonies shared a directory.
+        assert!(crate::secrets::with_failing_rng(super::short_id).is_err());
+        assert_eq!(super::short_id().unwrap().len(), 8);
+    }
+
     use super::*;
 
     #[test]

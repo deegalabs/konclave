@@ -55,7 +55,47 @@ impl std::fmt::Display for SecretError {
 impl std::error::Error for SecretError {}
 
 fn random(buf: &mut [u8]) -> Result<(), SecretError> {
+    #[cfg(test)]
+    if RNG_FAILS.with(|f| f.get()) {
+        return Err(SecretError::Rng);
+    }
     getrandom::getrandom(buf).map_err(|_| SecretError::Rng)
+}
+
+#[cfg(test)]
+thread_local! {
+    static RNG_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with this thread's OS RNG failing, so a test can show what a caller does then (#1044).
+#[cfg(test)]
+pub(crate) fn with_failing_rng<T>(f: impl FnOnce() -> T) -> T {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            RNG_FAILS.with(|x| x.set(false));
+        }
+    }
+    RNG_FAILS.with(|x| x.set(true));
+    let _reset = Reset;
+    f()
+}
+
+/// `len` random bytes from the OS RNG, as lowercase hex. The one place the crate mints a random
+/// id or token: it fails when the RNG fails, so a caller never gets an all-zero value it would
+/// take for a fresh one (#1044).
+pub fn random_hex(len: usize) -> Result<String, SecretError> {
+    random_hex_with(len, random)
+}
+
+/// [`random_hex`] over a given fill function, so a test can make the RNG fail.
+fn random_hex_with(
+    len: usize,
+    fill: impl FnOnce(&mut [u8]) -> Result<(), SecretError>,
+) -> Result<String, SecretError> {
+    let mut b = vec![0u8; len];
+    fill(&mut b)?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
 /// Seal `plaintext` under `key`, returning `nonce || ciphertext+tag`.
@@ -513,6 +553,77 @@ pub fn unseal_to_file(sealed: &[u8], key: &[u8; 32]) -> Result<UnsealedFile, Sec
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn random_hex_fails_when_the_rng_fails() {
+        // The fill writes nothing and reports a failure: no id may come out of it (#1044).
+        assert!(matches!(
+            random_hex_with(8, |_| Err(SecretError::Rng)),
+            Err(SecretError::Rng)
+        ));
+        let id = random_hex_with(4, |b| {
+            b.copy_from_slice(&[0xde, 0xad, 0x00, 0x01]);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(id, "dead0001");
+        assert_eq!(random_hex(24).unwrap().len(), 48);
+    }
+
+    /// No module but this one calls `getrandom` directly, so the RNG has one caller and its error
+    /// one handling. A source scan, because the defect was a hand-rolled copy of the same three
+    /// lines (#1044). What a caller does with `random_hex`'s error is checked by the tests of each
+    /// caller (the bridge's creates, `serve`, the DKG suffix), not here.
+    #[test]
+    fn no_other_module_calls_the_rng_directly() {
+        // Production code only: every line but those of a `#[cfg(test)] mod ...` block, wherever
+        // in the file it sits (the same cut as `lightclient.rs`).
+        fn production(src: &str) -> String {
+            let mut code = Vec::new();
+            let mut lines = src.lines().peekable();
+            while let Some(line) = lines.next() {
+                if line.trim_end() == "#[cfg(test)]"
+                    && lines
+                        .peek()
+                        .is_some_and(|n| n.starts_with("mod ") && n.trim_end().ends_with('{'))
+                {
+                    for skipped in lines.by_ref() {
+                        if skipped.trim_end() == "}" {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                code.push(line);
+            }
+            code.join("\n")
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders = Vec::new();
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if path.extension().and_then(|x| x.to_str()) != Some("rs")
+                    || path.ends_with("secrets.rs")
+                {
+                    continue;
+                }
+                let src = std::fs::read_to_string(&path).unwrap();
+                if production(&src).contains("getrandom") {
+                    offenders.push(path.display().to_string());
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "call secrets::random_hex instead: {offenders:?}"
+        );
+    }
     use std::collections::HashMap;
 
     /// In-memory KeyStore for tests (the real one is OS-keychain-backed).
