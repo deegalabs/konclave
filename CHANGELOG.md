@@ -69,6 +69,11 @@ explicitly accepted.
   Creating now refuses an id already stored, and changing a proposal updates only one already
   stored for the same vault, so neither path can do the other's job. The coordinator's store is not
   changed here.
+- **The local bridge's key ceremony makes its working directories by the same rule as its other
+  private files.** The ceremony's temporary directory and the new vault's directory are now always
+  fresh and private to the user who runs the bridge, and the sealed files are written only as new
+  files. A vaults directory other users can write to is now refused, with the command that fixes
+  it. The rule lives once, in `orchestrator/src/secrets.rs`.
 
 ## [0.26.0] 2026-11-30
 
