@@ -168,7 +168,8 @@ section is live from then at the latest.
   `ok` is true when the last background check found the server on the configured chain and, once three or more
   answered, within 20 blocks of the median of the answers (when no answer is that close, as in an even split, every server on
   the right chain counts as ok), false when it did not answer or fell outside that, and `null` before any check has run
-  (always, with a single configured server, which is not checked). `height_lag` is how many blocks it is behind that
+  (always, with a single configured server, which is not checked) and while the server is on one side of a tie between
+  network branches, which decides nothing about it. `height_lag` is how many blocks it is behind that
   median. The route serves the cache the background check fills and never starts a check itself; the hosts are public
   and nothing in the entry concerns a vault. The boot log lists each server.
 - **The coordinator can use several light-client servers.** `KONCLAVE_LIGHTWALLETD` takes one server or a

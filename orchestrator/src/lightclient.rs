@@ -98,6 +98,8 @@ pub fn run_text(
 //    value any one server of the list can choose.
 //  - The choice is sticky: a server that answers and stays within the band is kept, and nothing is
 //    switched on fewer than [`MIN_AGREE`] agreeing answers unless the current server has failed.
+//  - A branch tie goes to the branch of the server in use: one answer against another corroborates
+//    neither, so a tie never makes a server that answers count as failed ([`assess`]).
 //  - A probe is never made inside a request: a background thread fills the cache, and everything
 //    else reads it.
 // ---------------------------------------------------------------------------------------------
@@ -244,12 +246,18 @@ struct Assessment {
     in_band: Vec<usize>,
     /// The height each eligible server reported.
     heights: Vec<(usize, u64)>,
+    /// Empty unless two or more branches tie for the most answers; then every server on the configured
+    /// chain whose branch is one of them. A tie corroborates no branch, so the choice keeps the server
+    /// in use but nothing else may read the tie as a verdict: the broadcast keeps all of these as
+    /// fallbacks and the health route calls none of them ok or failed.
+    tied: Vec<usize>,
 }
 
 impl Assessment {
     /// THE rule for "a server a decision may move to", read by the choice, the broadcast order and the
     /// health route alike: in band when enough answered to have a band (and any are in it), else
-    /// every eligible server. A rule with three copies is what let the health route call a server not
+    /// every eligible server. The one exception is a branch tie ([`Assessment::tied`]), which the
+    /// broadcast and the health route read as no verdict on either side. A rule with three copies is what let the health route call a server not
     /// ok while the broadcast still used it.
     fn usable(&self) -> &[usize] {
         if self.has_band() && !self.in_band.is_empty() {
@@ -275,7 +283,8 @@ impl Assessment {
     }
 }
 
-fn assess(obs: &[Observed], network: &str) -> Assessment {
+/// `current` is the server in use, if any: it decides a branch tie (see below).
+fn assess(obs: &[Observed], network: &str, current: Option<usize>) -> Assessment {
     let on_chain: Vec<(usize, &Info)> = obs
         .iter()
         .enumerate()
@@ -284,17 +293,43 @@ fn assess(obs: &[Observed], network: &str) -> Assessment {
             _ => None,
         })
         .collect();
-    // The branch most answers report; a tie goes to the one the earliest server in the list reports.
+    // The branch most answers report. A tie goes to the branch of the server in use (`current`) when
+    // it answered on this chain, else to the one the earliest server in the list reports: one answer
+    // against another corroborates neither, so a tie never displaces a server that answers.
+    let count = |b: &str| {
+        on_chain
+            .iter()
+            .filter(|(_, o)| o.branch.eq_ignore_ascii_case(b))
+            .count()
+    };
     let mut modal: Option<(&str, usize)> = None;
     for (_, info) in &on_chain {
-        let n = on_chain
-            .iter()
-            .filter(|(_, o)| o.branch.eq_ignore_ascii_case(&info.branch))
-            .count();
+        let n = count(&info.branch);
         if modal.is_none_or(|(_, best)| n > best) {
             modal = Some((info.branch.as_str(), n));
         }
     }
+    if let (Some((_, best)), Some((_, mine))) =
+        (modal, on_chain.iter().find(|(i, _)| Some(*i) == current))
+    {
+        if count(&mine.branch) == best {
+            modal = Some((mine.branch.as_str(), best));
+        }
+    }
+    let tied: Vec<usize> = match modal {
+        Some((b, best))
+            if on_chain
+                .iter()
+                .any(|(_, o)| !o.branch.eq_ignore_ascii_case(b) && count(&o.branch) == best) =>
+        {
+            on_chain
+                .iter()
+                .filter(|(_, o)| count(&o.branch) == best)
+                .map(|(idx, _)| *idx)
+                .collect()
+        }
+        _ => Vec::new(),
+    };
     let eligible: Vec<usize> = match modal {
         Some((b, _)) => on_chain
             .iter()
@@ -329,6 +364,7 @@ fn assess(obs: &[Observed], network: &str) -> Assessment {
         median,
         in_band,
         heights: pairs,
+        tied,
     }
 }
 
@@ -396,7 +432,7 @@ pub fn choose_from(
     if current >= list.len() || obs.len() != list.len() {
         return keep(None);
     }
-    let a = assess(obs, network);
+    let a = assess(obs, network, Some(current));
     if obs[current] == Observed::Unknown {
         return keep(None);
     }
@@ -455,7 +491,14 @@ pub fn choose_from(
 /// high (several hosts of one operator count as several) still moves the median, and the birthday with
 /// it, so list servers run by different operators.
 pub fn birthday(obs: &[Observed], network: &str) -> Option<u64> {
-    let a = assess(obs, network);
+    birthday_for(obs, network, None)
+}
+
+/// [`birthday`], with the server in use deciding a branch tie as it does for the choice: the wallet
+/// will scan from that server, and a tie needs half the list on each side, so neither side is better
+/// corroborated than the other.
+fn birthday_for(obs: &[Observed], network: &str, current: Option<usize>) -> Option<u64> {
+    let a = assess(obs, network, current);
     if a.in_band.len() < MIN_AGREE {
         return None;
     }
@@ -474,7 +517,8 @@ pub const BIRTHDAY_FLOOR: u64 = 1000;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ServerStatus {
     pub host: String,
-    /// `None` until a probe has run (and always, with one server and no probe thread).
+    /// `None` until a probe has run (and always, with one server and no probe thread), and while the
+    /// server is on one side of a branch tie, which decides nothing about it.
     pub ok: Option<bool>,
     pub chain: Option<String>,
     pub height_lag: Option<i64>,
@@ -579,7 +623,7 @@ impl Servers {
             return;
         }
         let mut st = self.lock();
-        let a = assess(&obs, &self.network);
+        let a = assess(&obs, &self.network, Some(st.current));
         if a.in_band.len() >= MIN_AGREE && a.in_band.contains(&st.current) {
             if let Observed::Answered(info) = &obs[st.current] {
                 st.scanned = st.scanned.max(info.height);
@@ -602,7 +646,9 @@ impl Servers {
     /// using) first, then the others in list order, leaving out any the last probe found failed, on
     /// another chain or branch, not usable by the one rule ([`Assessment::usable`]) or, when at least
     /// [`MIN_AGREE`] servers are eligible, more than [`MAX_BROADCAST_LAG`] blocks from the median. A
-    /// server not probed yet is kept: a probe that has not run is not a verdict.
+    /// server not probed yet is kept: a probe that has not run is not a verdict. In a branch tie, which
+    /// corroborates neither branch, the servers of the tied branches it left out follow, in list order,
+    /// after all of those ([`Assessment::tied`]).
     ///
     /// Fewer than [`MIN_AGREE`] answers corroborate no median: the middle of two is wherever either
     /// of them says, so one server reporting a height far from the other could put that other out of
@@ -610,7 +656,7 @@ impl Servers {
     /// has a median to stand on.
     pub fn broadcast_order(&self, start: &str) -> Vec<String> {
         let st = self.lock();
-        let a = assess(&st.obs, &self.network);
+        let a = assess(&st.obs, &self.network, Some(st.current));
         let banded = a.has_band();
         let mut out = vec![start.to_string()];
         for (i, host) in self.list.iter().enumerate() {
@@ -630,6 +676,14 @@ impl Servers {
                 out.push(host.clone());
             }
         }
+        // Then, in a branch tie, the servers of the tied branches the rule above left out, after every
+        // server it kept: a refusal ends the fallback, so an unvetted server never goes first.
+        for &i in &a.tied {
+            let host = &self.list[i];
+            if !out.contains(host) {
+                out.push(host.clone());
+            }
+        }
         out
     }
 
@@ -637,7 +691,7 @@ impl Servers {
     /// only: it never probes, and the route it feeds is open to anyone.
     pub fn status(&self) -> Vec<ServerStatus> {
         let st = self.lock();
-        let a = assess(&st.obs, &self.network);
+        let a = assess(&st.obs, &self.network, Some(st.current));
         self.list
             .iter()
             .enumerate()
@@ -656,7 +710,11 @@ impl Servers {
                 },
                 Observed::Answered(info) => ServerStatus {
                     host: host.clone(),
-                    ok: Some(a.usable().contains(&i)),
+                    ok: if a.tied.contains(&i) {
+                        None
+                    } else {
+                        Some(a.usable().contains(&i))
+                    },
                     // Only the two names a chain can have: whatever else a server sends is "other",
                     // so the open route never repeats a string a server chose.
                     chain: Some(match info.chain.as_str() {
@@ -675,7 +733,8 @@ impl Servers {
 
     /// The wallet birthday a new wallet should be given, or `None` for the engine's default.
     pub fn birthday(&self) -> Option<u64> {
-        birthday(&self.lock().obs, &self.network)
+        let st = self.lock();
+        birthday_for(&st.obs, &self.network, Some(st.current))
     }
 }
 
@@ -755,8 +814,9 @@ fn broadcast_within(
             Ok(txid) => return Ok(txid),
             Err(e) => {
                 let Some(delivered_maybe) = retry(&e) else {
-                    // The engine ran and failed: the same on every server. Whatever an earlier
-                    // attempt left in doubt stays in doubt, and is said below.
+                    // The engine ran and failed: the same on every vetted server, and an unvetted
+                    // one (a tie's second tier) is tried only after all of them (`broadcast_order`).
+                    // Whatever an earlier attempt left in doubt stays in doubt, and is said below.
                     last = Some(e);
                     break;
                 };
@@ -1898,18 +1958,129 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_tie_goes_to_the_branch_of_the_earliest_server() {
+    fn a_branch_tie_never_displaces_a_current_server_that_answers() {
         let list = s(&["a", "b"]);
         let obs = [
             info("main", "aaaa0001", 1000),
             info("main", "bbbb0002", 1000),
         ];
-        // a's branch wins the tie: b is not eligible, so a current b has failed.
-        assert_eq!(choose(&list, 1, &obs, "main").index, 0);
+        // One answer against one corroborates neither branch: the current server stays, whichever
+        // place it has in the list.
+        assert_eq!(choose(&list, 1, &obs, "main").index, 1);
+        assert_eq!(choose(&list, 0, &obs, "main").index, 0);
+        // Across rounds: a first server that failed and comes back on another branch does not take
+        // the selection back from the healthy second one.
         let sv = Servers::parse("a:443,b:443", "main");
+        sv.record(vec![Observed::Failed, obs[1].clone()]);
+        assert_eq!(sv.current(), "b:443");
         sv.record(vec![obs[0].clone(), obs[1].clone()]);
-        assert_eq!(sv.status()[0].ok, Some(true));
-        assert_eq!(sv.status()[1].ok, Some(false));
+        assert_eq!(sv.current(), "b:443");
+        // Nothing else reads the tie as a verdict: the health route calls neither side ok or failed,
+        // and the broadcast keeps the other side as a fallback, so a server in use that invents a
+        // branch cannot leave a send with only itself.
+        assert_eq!(sv.status()[0].ok, None);
+        assert_eq!(sv.status()[1].ok, None);
+        assert_eq!(
+            sv.broadcast_order("b:443"),
+            vec!["b:443".to_string(), "a:443".to_string()]
+        );
+        // A strict majority is not a tie: the minority is failed and left out.
+        let sv3 = Servers::parse("a:443,b:443,c:443", "main");
+        sv3.record(vec![obs[0].clone(), obs[0].clone(), obs[1].clone()]);
+        assert_eq!(sv3.status()[2].ok, Some(false));
+        assert!(!sv3.broadcast_order("a:443").contains(&"c:443".to_string()));
+        // A tie with the current server failed still goes to the branch of the earliest server.
+        let three = s(&["a", "b", "c"]);
+        let obs3 = [
+            info("main", "aaaa0001", 1000),
+            info("main", "bbbb0002", 1000),
+            Observed::Failed,
+        ];
+        assert_eq!(choose(&three, 2, &obs3, "main").index, 0);
+        // A strict majority still decides, against the current server too.
+        let maj = [
+            info("main", "aaaa0001", 1000),
+            info("main", "aaaa0001", 1000),
+            info("main", "bbbb0002", 1000),
+        ];
+        assert_eq!(choose(&three, 2, &maj, "main").index, 0);
+        // A 2-2 tie with the current server third in the list, its branch written in other case.
+        let four = s(&["a", "b", "c", "d"]);
+        let obs4 = [
+            info("main", "aaaa0001", 1000),
+            info("main", "aaaa0001", 1000),
+            info("main", "BBBB0002", 1000),
+            info("main", "bbbb0002", 1000),
+        ];
+        assert_eq!(choose(&four, 2, &obs4, "main").index, 2);
+        assert_eq!(choose(&four, 0, &obs4, "main").index, 0);
+    }
+
+    #[test]
+    fn a_tie_tries_the_vetted_fallbacks_before_the_other_branch() {
+        let sv = Servers::parse("a:443,b:443,c:443,d:443", "main");
+        let (x, y) = (
+            info("main", "xxxx0001", 1000),
+            info("main", "yyyy0002", 1000),
+        );
+        sv.record(vec![
+            Observed::Failed,
+            y.clone(),
+            Observed::Failed,
+            y.clone(),
+        ]);
+        sv.record(vec![x.clone(), y.clone(), x.clone(), y.clone()]);
+        assert_eq!(sv.current(), "b:443");
+        // The server the rule without a tie keeps comes first; the other branch only after it, so a
+        // refusal there cannot end the fallback before a vetted server is tried.
+        assert_eq!(
+            sv.broadcast_order("b:443"),
+            ["b:443", "d:443", "a:443", "c:443"]
+        );
+    }
+
+    #[test]
+    fn branches_that_differ_only_in_case_are_one_branch_and_make_no_tie() {
+        let sv = Servers::parse("a:443,b:443,c:443", "main");
+        sv.record(vec![
+            info("main", "xxxx0001", 1000),
+            info("main", "XXXX0001", 1000),
+            info("main", "yyyy0002", 1000),
+        ]);
+        let st = sv.status();
+        assert_eq!(
+            [st[0].ok, st[1].ok, st[2].ok],
+            [Some(true), Some(true), Some(false)]
+        );
+    }
+
+    #[test]
+    fn a_birthday_reads_a_branch_tie_as_the_choice_does() {
+        // The birthday follows the choice's tie rule on purpose: a tie needs half the list on each
+        // side, so either branch is as trustworthy as the other, and the wallet scans the current one.
+        // Six servers split three against three: the birthday comes from the branch of the server in
+        // use, the one the wallet will scan from, never from the other branch's heights.
+        let sv = Servers::parse("a:443,b:443,c:443,d:443,e:443,f:443", "main");
+        let b = |h| info("main", "bbbb0002", h);
+        sv.record(vec![
+            Observed::Failed,
+            Observed::Failed,
+            Observed::Failed,
+            b(2000),
+            b(2000),
+            b(2000),
+        ]);
+        assert_eq!(sv.current(), "d:443");
+        sv.record(vec![
+            main_at(1000),
+            main_at(1000),
+            main_at(1000),
+            b(2000),
+            b(2000),
+            b(2000),
+        ]);
+        assert_eq!(sv.current(), "d:443");
+        assert_eq!(sv.birthday(), Some(2000 - BIRTHDAY_BACK));
     }
 
     #[test]
