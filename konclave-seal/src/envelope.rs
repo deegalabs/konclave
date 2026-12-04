@@ -1,0 +1,124 @@
+//! Opening the v1 hybrid envelope (#481) on the device, as ONE implementation.
+//!
+//! The writer is `orchestrator::envelope::seal_to_devices`:
+//! `{"kind": k, "body": hex(seal_body(key, plaintext)), "boxes": {device pub hex: hex(box)}}`,
+//! each box made by `seal_key_box`. Two messages use it: the v1 signing request
+//! (`net-sign-request-sealed`, read by `sign_request::read`) and the sealed viewing key
+//! (`konclave-ufvk-sealed`). Both are opened here, so the device has one reader of the shape.
+//!
+//! Lenient where the browser reader it replaces was lenient (fields beyond the three are ignored,
+//! box keys are looked up by this device's lower-case public key), strict where it opens.
+
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+struct Envelope {
+    kind: String,
+    body: String,
+    boxes: BTreeMap<String, String>,
+}
+
+/// Open the envelope of `kind` addressed to `device` and return its plaintext.
+///
+/// What it proves is that the box was sealed to this device's public key, which anyone can do: it
+/// says nothing about who sealed it. The caller judges the plaintext as it would an unsealed one.
+pub fn open_envelope(device: &crate::DeviceKey, kind: &str, wire: &str) -> Result<Vec<u8>, String> {
+    let e: Envelope = serde_json::from_str(wire).map_err(|e| format!("envelope: {e}"))?;
+    if e.kind != kind {
+        return Err(format!("envelope: kind {:?} is not {kind}", e.kind));
+    }
+    let mine = crate::hex::encode_lower(&device.public_bytes());
+    let bx = e
+        .boxes
+        .get(&mine)
+        .ok_or("envelope: no box for this device")?;
+    let bx = crate::hex::decode(bx).ok_or("envelope: box is not hex")?;
+    let body = crate::hex::decode(&e.body).ok_or("envelope: body is not hex")?;
+    let key = crate::open_key_box(device, &bx)?;
+    crate::open_body(&key, &body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DeviceKey;
+
+    fn hx(b: &[u8]) -> String {
+        crate::hex::encode_lower(b)
+    }
+
+    /// The writer's shape, built from the seal primitives the orchestrator calls (its own test,
+    /// `orchestrator/tests/sign_request_read_roundtrip.rs`, drives the real writer).
+    fn seal(kind: &str, plain: &[u8], to: &[&DeviceKey]) -> String {
+        let key = crate::random_key();
+        let boxes: BTreeMap<String, String> = to
+            .iter()
+            .map(|d| {
+                let pk = d.public_bytes();
+                (hx(&pk), hx(&crate::seal_key_box(&pk, &key).unwrap()))
+            })
+            .collect();
+        serde_json::json!({ "kind": kind, "body": hx(&crate::seal_body(&key, plain)), "boxes": boxes })
+            .to_string()
+    }
+
+    #[test]
+    fn every_named_device_opens_the_same_plaintext() {
+        let (a, b) = (
+            DeviceKey::from_secret_bytes(&[1; 32]),
+            DeviceKey::from_secret_bytes(&[2; 32]),
+        );
+        let w = seal("k", b"hello", &[&a, &b]);
+        assert_eq!(open_envelope(&a, "k", &w).unwrap(), b"hello");
+        assert_eq!(open_envelope(&b, "k", &w).unwrap(), b"hello");
+    }
+
+    #[test]
+    fn it_refuses_another_kind_another_device_and_a_lifted_box() {
+        let (a, b) = (
+            DeviceKey::from_secret_bytes(&[1; 32]),
+            DeviceKey::from_secret_bytes(&[2; 32]),
+        );
+        let w = seal("k", b"hello", &[&a]);
+        assert!(open_envelope(&a, "other", &w).is_err(), "kind");
+        assert!(open_envelope(&b, "k", &w).is_err(), "no box for b");
+        // a's box filed under b's key: the AAD is the recipient's own key, so b cannot open it.
+        let mut v: serde_json::Value = serde_json::from_str(&w).unwrap();
+        let abox = v["boxes"][hx(&a.public_bytes())].clone();
+        v["boxes"] = serde_json::json!({ hx(&b.public_bytes()): abox });
+        assert!(
+            open_envelope(&b, "k", &v.to_string()).is_err(),
+            "lifted box"
+        );
+    }
+
+    #[test]
+    fn it_refuses_a_tampered_body_and_non_hex() {
+        let a = DeviceKey::from_secret_bytes(&[1; 32]);
+        let w = seal("k", b"hello", &[&a]);
+        let mut v: serde_json::Value = serde_json::from_str(&w).unwrap();
+        let mut body = crate::hex::decode(v["body"].as_str().unwrap()).unwrap();
+        let last = body.len() - 1;
+        body[last] ^= 1;
+        v["body"] = hx(&body).into();
+        assert!(
+            open_envelope(&a, "k", &v.to_string()).is_err(),
+            "tampered body"
+        );
+        v["body"] = "zz".into();
+        assert!(
+            open_envelope(&a, "k", &v.to_string()).is_err(),
+            "body not hex"
+        );
+        assert!(open_envelope(&a, "k", "not json").is_err());
+    }
+
+    #[test]
+    fn extra_fields_are_ignored_as_the_browser_reader_ignored_them() {
+        let a = DeviceKey::from_secret_bytes(&[1; 32]);
+        let mut v: serde_json::Value = serde_json::from_str(&seal("k", b"x", &[&a])).unwrap();
+        v["extra"] = 1.into();
+        assert_eq!(open_envelope(&a, "k", &v.to_string()).unwrap(), b"x");
+    }
+}

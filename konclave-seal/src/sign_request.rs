@@ -203,6 +203,91 @@ pub fn open_v2(device: &crate::DeviceKey, wire: &str) -> Result<SignRequestV2, S
     decode(&crate::open_body(&key, &unb64(&w.body, "body")?)?)
 }
 
+/// The v1 request's kind (`orchestrator::net_send::REQUEST_KIND`), unsealed or inside the envelope.
+pub const V1_KIND: &str = "net-sign-request";
+/// The v1 request sealed in the hex envelope (`orchestrator::net_send::SEALED_REQUEST_KIND`).
+pub const V1_SEALED_KIND: &str = "net-sign-request-sealed";
+
+/// A signing request as the device reads it, whatever wire it came on.
+///
+/// Nothing here is the coordinator's word: anyone who can write to the room can post a v1 request,
+/// and anyone who can read one can seal a v2 to the same devices. The signer recomputes the sighash
+/// from `pczt` and checks the PCZT against its own armed proposal; whether a content hash is
+/// required comes from that proposal, never from whether `content` is present.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Read {
+    pub sighash: [u8; 32],
+    /// Only a v2 can carry one; a v1 always reads `None`.
+    pub content: Option<[u8; 32]>,
+    pub pczt: Vec<u8>,
+    /// Opened from a sealed wire: every device that signs holds the PCZT, so the coordinator's
+    /// round-one message carries none. A plaintext request is never sealed, whatever it claims.
+    pub sealed: bool,
+}
+
+/// The v1 JSON (`orchestrator::net_send::SignRequest`). `spends` is checked for shape, as the
+/// browser parser did, and dropped: the device reads the spends from the PCZT.
+#[derive(Deserialize)]
+struct V1 {
+    kind: String,
+    sighash: String,
+    #[allow(dead_code)]
+    spends: Vec<V1Spend>,
+    pczt_hex: String,
+}
+
+#[derive(Deserialize)]
+struct V1Spend {
+    #[allow(dead_code)]
+    index: u32,
+    #[allow(dead_code)]
+    alpha: String,
+}
+
+fn read_v1(json: &[u8], sealed: bool) -> Result<Read, String> {
+    let r: V1 = serde_json::from_slice(json).map_err(|e| format!("sign request v1: {e}"))?;
+    if r.kind != V1_KIND {
+        return Err(format!(
+            "sign request v1: kind {:?} is not {V1_KIND}",
+            r.kind
+        ));
+    }
+    Ok(Read {
+        sighash: crate::hex::decode_exact::<32>(&r.sighash)
+            .ok_or("sign request v1: sighash is not 32 bytes of hex")?,
+        content: None,
+        pczt: crate::hex::decode(&r.pczt_hex).ok_or("sign request v1: pczt is not hex")?,
+        sealed,
+    })
+}
+
+#[derive(Deserialize)]
+struct KindOnly {
+    kind: String,
+}
+
+/// The one reader of a signing request on the device: v2 (sealed, always), v1 sealed in the hex
+/// envelope, and v1 plaintext. Every failure is an `Err`, and the caller passes the message over.
+pub fn read(device: &crate::DeviceKey, wire: &str) -> Result<Read, String> {
+    let k: KindOnly = serde_json::from_str(wire).map_err(|e| format!("sign request: {e}"))?;
+    match k.kind.as_str() {
+        KIND => open_v2(device, wire).map(|r| Read {
+            sighash: r.sighash,
+            content: r.content,
+            pczt: r.pczt,
+            sealed: true,
+        }),
+        V1_SEALED_KIND => {
+            let plain = crate::envelope::open_envelope(device, V1_SEALED_KIND, wire)?;
+            read_v1(&plain, true)
+        }
+        V1_KIND => read_v1(wire.as_bytes(), false),
+        other => Err(format!(
+            "sign request: kind {other:?} is not a signing request"
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -535,5 +620,118 @@ mod tests {
                 );
             }
         }
+    }
+
+    // --- `read`, the one reader on the device (821d2) ---
+
+    /// A v1 request as `orchestrator::net_send::SignRequest` serialises it (field order and names).
+    fn v1_json(kind: &str, sighash: &str, pczt_hex: &str) -> String {
+        format!(
+            r#"{{"kind":"{kind}","sighash":"{sighash}","spends":[{{"index":0,"alpha":"{a}"}}],"pczt_hex":"{pczt_hex}"}}"#,
+            a = "33".repeat(32)
+        )
+    }
+
+    /// The v1 hex envelope as `orchestrator::envelope::seal_to_devices` writes it.
+    fn v1_sealed(plain: &str, to: &[&DeviceKey]) -> String {
+        let key = crate::random_key();
+        let boxes: BTreeMap<String, String> = to
+            .iter()
+            .map(|d| {
+                let pk = d.public_bytes();
+                (
+                    crate::hex::encode_lower(&pk),
+                    crate::hex::encode_lower(&crate::seal_key_box(&pk, &key).unwrap()),
+                )
+            })
+            .collect();
+        serde_json::json!({
+            "kind": V1_SEALED_KIND,
+            "body": crate::hex::encode_lower(&crate::seal_body(&key, plain.as_bytes())),
+            "boxes": boxes,
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn read_opens_a_v2_with_its_content_and_marks_it_sealed() {
+        let (ks, ps) = devices(2);
+        let wire = seal_v2(&req_content(), &ps).unwrap();
+        let r = read(&ks[1], &wire).unwrap();
+        assert_eq!(
+            r,
+            Read {
+                sighash: [0x11; 32],
+                content: Some([0x22; 32]),
+                pczt: vec![1, 2, 3, 4],
+                sealed: true
+            }
+        );
+        assert!(
+            read(&DeviceKey::from_secret_bytes(&[0x77; 32]), &wire).is_err(),
+            "not sealed to it"
+        );
+    }
+
+    #[test]
+    fn read_takes_a_plaintext_v1_as_never_sealed_and_never_content_bound() {
+        let d = DeviceKey::from_secret_bytes(&[5; 32]);
+        let mut v: serde_json::Value =
+            serde_json::from_str(&v1_json(V1_KIND, &"11".repeat(32), "aabbcc")).unwrap();
+        // The browser parser honoured a plaintext `sealed: true`; a request on the open wire is not.
+        v["sealed"] = true.into();
+        let r = read(&d, &v.to_string()).unwrap();
+        assert_eq!(
+            r,
+            Read {
+                sighash: [0x11; 32],
+                content: None,
+                pczt: vec![0xaa, 0xbb, 0xcc],
+                sealed: false
+            }
+        );
+    }
+
+    #[test]
+    fn read_opens_a_sealed_v1_for_each_named_device() {
+        let (a, b) = (
+            DeviceKey::from_secret_bytes(&[5; 32]),
+            DeviceKey::from_secret_bytes(&[6; 32]),
+        );
+        let wire = v1_sealed(&v1_json(V1_KIND, &"11".repeat(32), "aabbcc"), &[&a, &b]);
+        for d in [&a, &b] {
+            let r = read(d, &wire).unwrap();
+            assert!(r.sealed && r.content.is_none());
+            assert_eq!((r.sighash, r.pczt), ([0x11; 32], vec![0xaa, 0xbb, 0xcc]));
+        }
+        assert!(read(&DeviceKey::from_secret_bytes(&[7; 32]), &wire).is_err());
+    }
+
+    #[test]
+    fn read_refuses_what_the_browser_parser_refused_and_a_short_sighash() {
+        let d = DeviceKey::from_secret_bytes(&[5; 32]);
+        let good = "11".repeat(32);
+        // Inside the envelope the request must still be a v1 request.
+        let inner_wrong = v1_sealed(&v1_json("net-sign-response", &good, "aa"), &[&d]);
+        assert!(read(&d, &inner_wrong).is_err(), "inner kind");
+        assert!(
+            read(&d, &v1_json(V1_KIND, &"11".repeat(31), "aa")).is_err(),
+            "short sighash"
+        );
+        assert!(
+            read(&d, &v1_json(V1_KIND, &good, "zz")).is_err(),
+            "pczt not hex"
+        );
+        let no_spends = format!(r#"{{"kind":"{V1_KIND}","sighash":"{good}","pczt_hex":"aa"}}"#);
+        assert!(read(&d, &no_spends).is_err(), "spends missing");
+        let bad_spend = format!(
+            r#"{{"kind":"{V1_KIND}","sighash":"{good}","spends":[{{"index":"0","alpha":"x"}}],"pczt_hex":"aa"}}"#
+        );
+        assert!(read(&d, &bad_spend).is_err(), "spend index not a number");
+        assert!(
+            read(&d, r#"{"kind":"net-sign-response","sigs":[]}"#).is_err(),
+            "other kind"
+        );
+        assert!(read(&d, "not json").is_err());
     }
 }

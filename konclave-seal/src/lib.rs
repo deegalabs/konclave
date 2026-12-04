@@ -7,6 +7,7 @@
 
 pub mod approval;
 pub mod domains;
+pub mod envelope;
 pub mod epochs;
 pub mod hex;
 pub mod proposal;
