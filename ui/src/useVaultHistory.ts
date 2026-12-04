@@ -27,7 +27,7 @@ export function useVaultHistory(o: VaultHistoryOptions): WalletTx[] | null {
   cb.current = o
   // A restart (enabled off then on) makes a new reader; it joins a read still in flight, never a
   // second, and lets it go when it settles.
-  const inFlight = useRef<ReturnType<typeof readTransactions> | null>(null)
+  const inFlight = useRef<Promise<WalletTx[] | null | WalletBusy> | null>(null)
   const enabled = o.enabled(txs)
   useEffect(() => {
     if (!enabled) return
