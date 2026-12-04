@@ -55,6 +55,14 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('the key and the migration follow S in the session', () => {
+  it('(7) an open vault (no S) unlocked by its passphrase reports no list in the clear: its lists are clear by design', async () => {
+    const m = await import('./vault-local')
+    await saveVault(ID, data(), PASS)
+    localStorage.setItem(k(), PLAIN)
+    setUnlockedShare(ID, await loadVault(ID, PASS))
+    expect(await m.stillInClear(ID)).toEqual([])
+    expect(localStorage.getItem(k())).toBe(PLAIN)
+  })
   it('(8) the passphrase path: setUnlockedShare seals what is in the clear, to the same bytes', async () => {
     await saveVault(ID, data(S), PASS)
     localStorage.setItem(k(), PLAIN)
@@ -141,6 +149,115 @@ describe('writes', () => {
     m.vaultLocalUnlocked(ID, S)
     await until(() => localStorage.getItem(k()) !== PLAIN)
     expect(await handOpen(ID, NAME, localStorage.getItem(k())!)).toBe(PLAIN)
+  })
+
+  it('(7) a sealing pass that could not write says which lists it left in the clear, and stops saying it once they are sealed', async () => {
+    const m = await import('./vault-local')
+    localStorage.setItem(k(), PLAIN)
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota') })
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.stillInClear(ID)).toEqual(['benef'])
+    set.mockRestore()
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.stillInClear(ID)).toEqual([])
+    expect(await handOpen(ID, NAME, localStorage.getItem(k())!)).toBe(PLAIN)
+  })
+
+  it('(7) nothing is reported for a vault whose key is not in this session, nor once it locks', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalLocked(ID) // the module outlives a test: start with no key for this vault
+    localStorage.setItem(k(), PLAIN)
+    expect(await m.stillInClear(ID)).toEqual([])
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota') })
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.stillInClear(ID)).toEqual(['benef'])
+    set.mockRestore()
+    m.vaultLocalLocked(ID)
+    expect(await m.stillInClear(ID)).toEqual([])
+  })
+
+  it('(7) a full storage on one list reports that list only, and sealAgain seals it once there is room', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalLocked(ID)
+    const RECENT = `konclave.recentPayees.${ID}`
+    localStorage.setItem(k(), PLAIN)
+    localStorage.setItem(RECENT, '["u1x"]')
+    const real = Storage.prototype.setItem
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, v: string) {
+      if (key === RECENT) throw new DOMException('full', 'QuotaExceededError')
+      return real.call(this, key, v)
+    })
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.stillInClear(ID)).toEqual(['recent'])
+    expect(await handOpen(ID, NAME, localStorage.getItem(k())!)).toBe(PLAIN)
+    set.mockRestore()
+    expect(await m.sealAgain(ID)).toEqual([])
+    expect(await handOpen(ID, 'recent', localStorage.getItem(RECENT)!)).toBe('["u1x"]')
+  })
+
+  it('(7) sealAgain for a vault that locks while the pass runs says it did not try, not what is left', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalLocked(ID)
+    localStorage.setItem(k(), PLAIN)
+    m.vaultLocalUnlocked(ID, S)
+    const pass = m.sealAgain(ID)
+    m.vaultLocalLocked(ID)
+    expect(await pass).toBeNull()
+  })
+
+  it('(7) a pass that starts after the vault locked touches nothing, the draft included', async () => {
+    // sealAgain queues its pass behind the one already running; if the vault locks in between, that
+    // pass must not move a clear draft from storage into memory the lock has just emptied.
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    const DRAFT = `konclave.folha.rascunho.${ID}`
+    localStorage.setItem(DRAFT, JSON.stringify({ rows: [] }))
+    const pass = m.sealAgain(ID)
+    m.vaultLocalLocked(ID)
+    expect(await pass).toBeNull()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(localStorage.getItem(DRAFT)).toBe(JSON.stringify({ rows: [] }))
+  })
+
+  it('(7) sealAgain does nothing for a vault whose key is not in this session, and says it did not try', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalLocked(ID)
+    const RECENT = `konclave.recentPayees.${ID}`
+    localStorage.setItem(k(), PLAIN)
+    localStorage.setItem(RECENT, 'not json')
+    expect(await m.sealAgain(ID)).toBeNull()
+    expect(localStorage.getItem(k())).toBe(PLAIN)
+    expect(localStorage.getItem(RECENT)).toBe('not json')
+    expect(localStorage.getItem(`konclave.unreadable.recent.${ID}`)).toBeNull()
+  })
+
+  it('(7) the pass is said to have ended only once every list\'s pass has, the one that failed first included', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalLocked(ID)
+    const RECENT = `konclave.recentPayees.${ID}`
+    localStorage.setItem(k(), PLAIN)
+    localStorage.setItem(RECENT, '["u1x"]')
+    const real = Storage.prototype.setItem
+    // The recent list's turn is held until the beneficiaries' write has failed and the next task has come.
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, v: string) {
+      if (key === k()) { setTimeout(release, 0); throw new DOMException('full', 'QuotaExceededError') }
+      return real.call(this, key, v)
+    })
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+      request: (name: string, run: () => Promise<unknown>) => (name === `konclave-local:${RECENT}` ? held.then(run) : run()),
+    } })
+    try {
+      m.vaultLocalUnlocked(ID, S)
+      // An answer given when the first list failed would still count the recent list, its pass not yet run.
+      expect(await m.stillInClear(ID)).toEqual(['benef'])
+      expect(await handOpen(ID, 'recent', localStorage.getItem(RECENT)!)).toBe('["u1x"]')
+    } finally {
+      delete (navigator as { locks?: unknown }).locks
+      set.mockRestore()
+    }
   })
 
   it('(7) an envelope that does not open is moved aside, read as unreadable, and never overwritten', async () => {

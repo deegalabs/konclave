@@ -305,3 +305,7 @@ button.rd-sectag:focus-visible { outline: 2px solid var(--accent); outline-offse
 .rd-vlabel-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; min-height: 32px; }
 .rd-vlabel-row .rd-vlabel { margin: 0; }
 .rd-free { display: contents; }
+/* The Settings notice of lists this device could not encrypt: room above it, apart from the header. */
+.still-in-clear { margin-top: 16px; }
+/* Its "Try again" while busy keeps the focus (aria-disabled, not disabled) and looks it. */
+.still-in-clear .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
