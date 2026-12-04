@@ -133,7 +133,8 @@ What is fixed and what is open, by kind of attack:
   characters of its id; and the copy of a transaction the coordinator shares for signing no longer
   carries what finishes it, so whoever could read an unsealed signing request can no longer put the
   signed transaction together and broadcast it (both since 0.23.0). Open: what a protected vault saved
-  on a device before 0.23.0 stays in plain text until the vault is next unlocked there, the sealed
+  on a device before 0.23.0 stays in plain text until the vault is next unlocked there and the browser
+  has room to seal it, the sealed
   lists open with the vault's secret, which every member holds, and the vault's record on the device
   keeps its id, name, members' names, quorum and receive address in the clear (the app's changelog
   lists the rest under Known limits); the coordinator holds each vault's

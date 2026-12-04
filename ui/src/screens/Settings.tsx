@@ -18,6 +18,7 @@ import { enrolPrf } from '../prf-wrap'
 import { DENIAL_COPY } from '../prf-denial-copy'
 import { readSecretFor } from '../session'
 import { buildVaultBackup, incompleteNotices } from '../build-backup'
+import { sealAgain, stillInClear } from '../vault-local'
 import { getVault, health, shortAddr, deleteVault, IS_NET, type Vault } from '../api'
 import { getSelectedVault, pinnedAnswer, refusalKey, shownVault } from '../shown-vault'
 import { listVaults, type Governance, type VaultPublic } from '../storage'
@@ -73,6 +74,47 @@ export default function Settings() {
   // and changes under us; what this screen shows and acts on is this one, and every action asks
   // `shownVault` whether it is still the selected one before it does anything.
   const [pinned] = useState(() => getSelectedVault())
+  // What this device could not seal for the vault this screen opened on. Decided from the device's own
+  // record and storage, never from the coordinator's answer: an unreachable coordinator must not hide it.
+  const [clearLeft, setClearLeft] = useState(false)
+  const [sealingAgain, setSealingAgain] = useState(false)
+  // What the polite region says (a dictionary key): the warning when it appears, and a retry that
+  // still could not encrypt or found the vault locked. A retry that did is said by the line that takes
+  // the focus instead.
+  const [clearSaid, setClearSaid] = useState<string | null>(null)
+  // What the last retry left to say inside the card: still in the clear, or the vault locked meanwhile.
+  const [retrySaid, setRetrySaid] = useState<'set.stillInClearStill' | 'set.stillInClearLocked' | null>(null)
+  const [sealedNow, setSealedNow] = useState(false)
+  const sealedRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (sealedNow) sealedRef.current?.focus() }, [sealedNow])
+  useEffect(() => {
+    if (!pinned) return
+    let on = true
+    void (async () => {
+      try {
+        // Only a protected vault has a session key here, so an open one answers no list.
+        const left = await stillInClear(pinned)
+        if (on && left.length > 0) { setClearLeft(true); setClearSaid('set.stillInClearTitle') }
+      } catch { /* a failed read leaves the notice as it was */ }
+    })()
+    return () => { on = false }
+  }, [pinned])
+  const retrySeal = async () => {
+    if (!pinned || sealingAgain) return
+    setSealingAgain(true)
+    setRetrySaid(null)
+    setClearSaid(null)
+    let left: unknown[] | null = null
+    let threw = false
+    try { left = await sealAgain(pinned) } catch { threw = true /* said below, the warning stays */ }
+    setSealingAgain(false)
+    if (left !== null && left.length === 0) { setClearLeft(false); setSealedNow(true); return }
+    // Not tried (the vault locked meanwhile, null), or tried and still in the clear: the focus stays on
+    // the button, the warning stays, and the region says which. A throw is counted as still in the clear.
+    const said = left === null && !threw ? 'set.stillInClearLocked' : 'set.stillInClearStill'
+    setRetrySaid(said)
+    setClearSaid(said)
+  }
   // The first answer was about another vault and was dropped: nothing is known of THIS one.
   const [foreign, setForeign] = useState(false)
   const [settled, setSettled] = useState(false)
@@ -356,6 +398,23 @@ export default function Settings() {
 
       {/* Relay selection (#213) is PARKED (single relay via VITE_RELAY_BASE for now); the picker lives
           on the feat/relay-in-invite branch until a real relay network exists. */}
+
+      {/* What this device could not encrypt, outside the wait for the coordinator: a coordinator that
+          never answers keeps the skeleton below, never this. The region is there from the first render
+          and carries only the words to announce; the card beside it is a note. */}
+      <p role="status" className="visually-hidden">{clearSaid ? t(clearSaid) : ''}</p>
+      {clearLeft && (
+        <div className="plain-key still-in-clear" role="note" aria-labelledby="still-in-clear-title">
+          <strong id="still-in-clear-title">{t('set.stillInClearTitle')}</strong>
+          <p className="dim">{t('set.stillInClearLead')}</p>
+          {retrySaid && <p>{t(retrySaid)}</p>}
+          {/* aria-disabled, not disabled: a disabled button drops the focus to the page. */}
+          <button type="button" className="btn sm-btn" aria-disabled={sealingAgain || undefined} onClick={() => void retrySeal()}>
+            {t(sealingAgain ? 'set.stillInClearBusy' : 'set.stillInClearRetry')}
+          </button>
+        </div>
+      )}
+      {sealedNow && <p className="dim still-in-clear" ref={sealedRef} tabIndex={-1}>{t('set.stillInClearDone')}</p>}
 
       {live === null && <SkeletonDetail rows={4} />}
 

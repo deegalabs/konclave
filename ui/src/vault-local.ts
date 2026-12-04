@@ -84,11 +84,44 @@ const keys = new Map<string, Promise<CryptoKey>>()
 export function vaultLocalUnlocked(id: string, s: Uint8Array): void {
   const key = deriveLocalKey(s)
   keys.set(id, key)
-  void migrate(id, key).catch(() => { /* the clear copy stays; the next unlock tries again */ })
+  // A pass that fails (a full browser storage, most often) leaves the clear copy and the next unlock tries
+  // again; what it left is read back from storage by `stillInClear`, so the failure is said, not swallowed.
+  sealing.set(id, migrate(id, key).catch(() => undefined))
+}
+const sealing = new Map<string, Promise<void>>()
+/** Runs this session's sealing pass for `id` again (after the member freed some room) and answers what
+ *  it still left in the clear. Answers null, and does nothing, while the vault's key is not in the
+ *  session: it did not try, which is not the same as "nothing left". */
+export async function sealAgain(id: string): Promise<VaultKeyName[] | null> {
+  const key = keys.get(id)
+  if (!key) return null
+  const prev = sealing.get(id)
+  sealing.set(id, (async () => { await prev; await migrate(id, key) })().catch(() => undefined))
+  const left = await stillInClear(id)
+  // Locked while the pass ran: what is left was not tried with this key, so it is not an answer.
+  return keys.has(id) ? left : null
+}
+/** A clear list the sealing pass would seal: not an envelope, and a JSON list. One test, read by the
+ *  pass and by `stillInClear`, so the notice and the pass cannot disagree. */
+function clearList(raw: string | null): raw is string {
+  if (raw === null || envelopeOf(raw)) return false
+  try { return Array.isArray(JSON.parse(raw)) } catch { return false }
+}
+/** The sealed lists of `id` this device still keeps in the clear, as lists the pass would seal, once this
+ *  session's sealing pass has ended, read from storage itself (not from a note the pass kept). Empty while the vault's key is not
+ *  in the session: nothing was tried, and the known limit covers what an earlier version saved. */
+export async function stillInClear(id: string): Promise<VaultKeyName[]> {
+  await sealing.get(id)
+  if (!keys.has(id)) return []
+  return (Object.keys(VAULT_KEYS) as VaultKeyName[]).filter((name) => {
+    if (VAULT_KEYS[name].policy !== 'sealed') return false
+    return clearList(getRaw(vaultKey(name, id)))
+  })
 }
 /** S left the session for `id`. */
 export function vaultLocalLocked(id: string): void {
   keys.delete(id)
+  sealing.delete(id)
   for (const k of [...memory.keys()]) if (k.endsWith(`.${id}`)) memory.delete(k)
 }
 /** What a protected vault keeps in memory only (the ephemeral names), as the JSON text. */
@@ -241,6 +274,9 @@ export async function openEnvelopeGiven(s: Uint8Array, id: string, name: VaultKe
 
 // ---- migration: the clear copy is replaced by an envelope of the same bytes ----
 async function migrate(id: string, keyP: Promise<CryptoKey>): Promise<void> {
+  // A pass queued behind another (sealAgain) may start after the vault locked: it then touches nothing,
+  // so it neither refills the memory the lock emptied nor writes under a key the session no longer holds.
+  if (keys.get(id) !== keyP) return
   const pending: Promise<unknown>[] = []
   // Every change is queued in this one synchronous pass, so a change made right after the unlock lines up behind it.
   for (const name of Object.keys(VAULT_KEYS) as VaultKeyName[]) {
@@ -260,12 +296,12 @@ async function migrate(id: string, keyP: Promise<CryptoKey>): Promise<void> {
       const key = await keyP
       const raw = getRaw(k)
       if (raw === null || envelopeOf(raw)) return
-      try { if (!Array.isArray(JSON.parse(raw))) throw new Error('not a list') } catch { return await quarantine(id, name, raw) }
+      if (!clearList(raw)) return await quarantine(id, name, raw)
       const out = await seal(key, id, name, raw) // the raw string, not a re-serialised value
       const e = envelopeOf(out)
       if (!e || (await open(key, id, name, e)) !== raw) return
       if (getRaw(k) === raw) localStorage.setItem(k, out) // one write replaces the clear copy; a full quota leaves it
     }))
   }
-  await Promise.all(pending)
+  await Promise.allSettled(pending) // every list's pass has ended, the ones that failed included
 }
