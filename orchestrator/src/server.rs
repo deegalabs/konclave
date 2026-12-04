@@ -1117,7 +1117,7 @@ fn beneficiary_add(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
         address: input.address.trim().to_string(),
         memo: input.memo.unwrap_or_default(),
     };
-    if let Err(e) = store.save_beneficiary(&b) {
+    if let Err(e) = store.insert_beneficiary(&b) {
         return Response::json(
             500,
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
@@ -1314,7 +1314,7 @@ fn create_proposal(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
         approvals: vec![input.proposer],
         refusals: vec![],
     };
-    if let Err(e) = store.save_proposal(&rec) {
+    if let Err(e) = store.insert_proposal(&rec) {
         return Response::json(
             500,
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
@@ -1550,7 +1550,7 @@ fn payroll_create(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
         approvals: vec![req.proposer],
         refusals: vec![],
     };
-    if let Err(e) = store.save_proposal(&rec) {
+    if let Err(e) = store.insert_proposal(&rec) {
         return Response::json(
             500,
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
@@ -1692,7 +1692,7 @@ fn vote_proposal(cfg: &Config, id: &str, body: &[u8], approve: bool) -> Response
     updated.state = p.state();
     updated.approvals = p.approved_by();
     updated.refusals = p.refused_by();
-    if let Err(e) = store.save_proposal(&updated) {
+    if let Err(e) = store.update_proposal(&updated) {
         return Response::json(
             500,
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
@@ -1874,7 +1874,7 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
     let mut updated = rec;
     updated.state = p.state();
     updated.txid = outcome.txid.clone();
-    if let Err(e) = store.save_proposal(&updated) {
+    if let Err(e) = store.update_proposal(&updated) {
         return Response::json(
             500,
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
@@ -2033,14 +2033,14 @@ pub(crate) fn seed_demo(store: &mut Store) -> Result<(), crate::store::StoreErro
         approvals: vec!["Alice".into()],
         refusals: vec![],
     };
-    store.save_proposal(&example)?;
+    store.insert_proposal(&example)?;
 
     // A couple of example saved beneficiaries (address book).
     for (id, name, addr, memo) in [
         ("benef-1", "Prestador Infra", SLICE_ADDRESS, "infra mensal"),
         ("benef-2", "Design Estúdio", SLICE_ADDRESS, ""),
     ] {
-        store.save_beneficiary(&crate::store::Beneficiary {
+        store.insert_beneficiary(&crate::store::Beneficiary {
             id: id.into(),
             vault_id: "vault-slice".into(),
             name: name.into(),
@@ -2784,7 +2784,7 @@ mod tests {
                 .unwrap();
         }
         store
-            .save_proposal(&ProposalRecord {
+            .insert_proposal(&ProposalRecord {
                 id: id.into(),
                 vault_id: "v".into(),
                 kind: ProposalKind::Payment,
@@ -2837,7 +2837,7 @@ mod tests {
                 .unwrap();
         }
         store
-            .save_proposal(&ProposalRecord {
+            .insert_proposal(&ProposalRecord {
                 id: "sent".into(),
                 vault_id: "v".into(),
                 kind: ProposalKind::Payment,
@@ -3206,7 +3206,7 @@ mod tests {
                     })
                     .unwrap();
                 store
-                    .save_beneficiary(&crate::store::Beneficiary {
+                    .insert_beneficiary(&crate::store::Beneficiary {
                         id: format!("{vid}-b"),
                         vault_id: vid.into(),
                         name: benef.into(),
@@ -4108,7 +4108,7 @@ mod tests {
             .unwrap();
         // A Ready proposal on that other vault.
         store
-            .save_proposal(&ProposalRecord {
+            .insert_proposal(&ProposalRecord {
                 id: "p-other".into(),
                 vault_id: "vault-other".into(),
                 kind: ProposalKind::Payment,
@@ -4233,7 +4233,7 @@ mod tests {
         let payroll = record_of("roll", ProposalKind::Payroll);
         let empty = record_of("empty", ProposalKind::Payroll);
         for r in [&payment, &payroll, &empty] {
-            store.save_proposal(r).unwrap();
+            store.insert_proposal(r).unwrap();
         }
         store
             .save_payroll_lines("roll", &[line("u1a"), line("u1b"), line("u1c")])
@@ -4267,7 +4267,7 @@ mod tests {
                 })
                 .unwrap();
             store
-                .save_proposal(&record_of("roll", ProposalKind::Payroll))
+                .insert_proposal(&record_of("roll", ProposalKind::Payroll))
                 .unwrap();
             let line = |a: &str| PayrollLine {
                 label: None,
