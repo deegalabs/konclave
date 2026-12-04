@@ -556,7 +556,7 @@ role   = "register: derive the Orchard address + UFVK from the group key (`gener
 # what a build of this source produced. CI rebuilds and compares on every push.
 [wasm]
 wasm_pack     = "0.13.1"
-source_digest = "f8e7b681ba2b071c2c7b57c8f401d2886c92409be1c2a09ff2029cd042c47ace"
+source_digest = "373e70fc2c04ffb2af53d75688294c7582beda09f41f356e1934dbb2c93d5dbf"
 
 [[wasm_file]]
 name   = "README.md"
