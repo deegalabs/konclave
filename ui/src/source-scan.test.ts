@@ -140,6 +140,7 @@ describe('stripComments', () => {
       'device-key.test.ts': 'the WASM binary',
       'net-sign.test.ts': 'the WASM binary',
       'net-flow.test.ts': 'the WASM binary',
+      'payment-fee-boundary.dom.test.tsx': 'the WASM binary',
       'dkg-relay.test.ts': 'the WASM binary',
       'public-text-610.test.ts': 'documentation and the in-app copy, read as text',
       'seat-record-handover.test.ts': 'docs/RECOVERY.md, read as text',
