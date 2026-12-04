@@ -26,6 +26,8 @@ write messages, package encoding and digest, read-key hash, device keys), read b
   `KONCLAVE_WRITE_STATEMENTS=<path>`; it uses only the API v0.26.0 had.
 - The other direction is the same file at the tag with `KONCLAVE_CHECK_STATEMENTS=<path>` pointing at
   a fixture written by today's code.
+- CI runs only the first direction; the second is a manual run at the tag.
+- Not pinned: the Ed25519 write key from the seed, and a v0.26.0 write signature.
 - SHA-256: `691f2df89e8dba97496dc0156e7bb6c93aece2884e19ab1750e94b9ead8c6271`.
 
 Never regenerate it from today's code: it is a record of what v0.26.0 produced.

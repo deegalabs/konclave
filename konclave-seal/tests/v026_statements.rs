@@ -4,7 +4,12 @@
 //! (4b492e1c), with `KONCLAVE_WRITE_STATEMENTS=<path>`. The test below reads it under the code of
 //! today: every message, encoding, digest, derived key and certificate string is recomputed and
 //! compared, and every signature v0.26.0 made is verified. The file uses only the API v0.26.0 had, so
-//! the same file run at the tag against a fixture written by today's code checks the other way.
+//! the same file run at the tag against a fixture written by today's code checks the other way. That
+//! direction is a manual run at the tag (`KONCLAVE_CHECK_STATEMENTS=<path>`); CI runs only this one.
+//!
+//! Not pinned here: the Ed25519 write key derived from `write_seed` and a write signature made by
+//! v0.26.0 (`write_pub` below is a constant). The seed is pinned; the key and a signature belong in
+//! the next fixture written at a tag.
 //!
 //! A deployment that runs a device and a coordinator of different versions depends on this: a seat
 //! certificate signed by one must verify under the other.
@@ -116,7 +121,7 @@ fn write(path: &str) {
     let room_sig = sign_room(&share(), ROOM_MSG).unwrap();
     let pj = ProofJson::from(&proof(seat_sig));
     let mut text = String::from(
-        "# Written by konclave-seal/tests/v026_statements.rs at the v0.26.0 tag (4b492e1c).\n",
+        "# Written by konclave-seal/tests/v026_statements.rs; the committed copy at the v0.26.0 tag (4b492e1c).\n",
     );
     for (k, v) in deterministic() {
         text += &format!("{k} {v}\n");
@@ -192,4 +197,11 @@ fn a_changed_byte_or_signature_is_refused() {
             "{name} flipped still passed"
         );
     }
+    // The signatures themselves are refused by the verifiers, not only by the JSON comparison.
+    let mut seat_sig: [u8; 64] = arr(field(FIXTURE, "seat_sig"));
+    seat_sig[0] ^= 1;
+    assert!(!verify_seat(&verifying_share(), &statement(), &seat_sig));
+    let mut room_sig: [u8; 64] = arr(field(FIXTURE, "room_sig"));
+    room_sig[0] ^= 1;
+    assert!(!verify_room(&verifying_share(), ROOM_MSG, &room_sig));
 }
