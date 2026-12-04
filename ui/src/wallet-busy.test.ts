@@ -83,8 +83,8 @@ describe('one balance read at a time', () => {
   })
   it('the hook reads on mount and on the poll, through that one reader', () => {
     const hook = codeOf('./useVaultBalance.ts')
-    expect(hook).toMatch(/useEffect\(\(\) => \{ tick\(\) \}, \[tick\]\)/)
-    expect(hook).toMatch(/usePoll\(tick, 12_000\)/)
+    expect(hook).toMatch(/useEffect\(\(\) => \{ if \(enabled\) tick\(\) \}, \[tick, enabled\]\)/)
+    expect(hook).toMatch(/usePoll\(tick, 12_000, enabled\)/)
   })
 })
 
@@ -141,7 +141,7 @@ describe('the screens keep what they had while the wallet is busy', () => {
       expect(src, f).toMatch(/if \(walletBusy && block === 'balance-unknown'\) return null/)
     }
     const hook = codeOf('./useVaultBalance.ts')
-    expect(hook).toMatch(/usePoll\(tick, 12_000\)/)
+    expect(hook).toMatch(/usePoll\(tick, 12_000, enabled\)/)
   })
 })
 
