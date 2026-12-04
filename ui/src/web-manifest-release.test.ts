@@ -49,36 +49,44 @@ describe('the web manifest in the release workflow (#605)', () => {
   })
 
   it('puts the manifest line in the notes through env, never interpolated into the script', () => {
-    const b = job('build')
-    expect(b).toMatch(/needs: web/)
-    expect(b).toMatch(/WEB_NOTES: \$\{\{ needs\.web\.outputs\.notes \}\}/)
-    expect(b).toMatch(/echo "\$WEB_NOTES"/)
-    expect(b).toMatch(/test -n "\$WEB_NOTES" \|\|/)
+    const n = job('notes')
+    expect(n).toMatch(/needs: web/)
+    expect(n).toMatch(/WEB_NOTES: \$\{\{ needs\.web\.outputs\.notes \}\}/)
+    expect(n).toMatch(/echo "\$WEB_NOTES"/)
+    expect(n).toMatch(/test -n "\$WEB_NOTES" \|\|/)
     // The notes are computed on their own line, where a failure stops the step.
     expect(job('web')).toMatch(/\n\s+notes=\$\(node scripts\/web-manifest-cli\.mjs notes web-manifest\.json\)\n\s+test -n "\$notes"/)
     expect(job('web')).not.toMatch(/echo "notes=\$\(/)
-    for (const run of b.split(/\n\s+run: \|/).slice(1)) expect(run.split(/\n\s+- /)[0]).not.toMatch(/\$\{\{/)
+    for (const j of [job('notes'), job('build'), job('publish')]) {
+      for (const run of j.split(/\n\s+run: \|/).slice(1)) expect(run.split(/\n\s+- /)[0]).not.toMatch(/\$\{\{/)
+    }
+    // A release ships no installers without the manifest of its web app (#605).
+    expect(job('publish')).toMatch(/needs: \[build, notes, web\]/)
   })
 
-  it('attaches the manifest before SHA256SUMS, checks its fingerprint, and never replaces one', () => {
-    const c = job('checksums')
-    expect(c).toMatch(/needs: \[build, web\]/)
-    const attach = c.indexOf('gh release upload "$TAG" web-manifest.json')
+  it('sums the manifest with the installers, checks its fingerprint, and never replaces one', () => {
+    const c = job('publish')
+    const check = c.indexOf('echo "$FINGERPRINT  web-manifest.json" | sha256sum -c -')
     const sums = c.indexOf('sha256sum -- *')
-    expect(attach).toBeGreaterThan(-1)
-    expect(sums).toBeGreaterThan(attach)
-    expect(c).toMatch(/echo "\$FINGERPRINT  web-manifest\.json" \| sha256sum -c -/)
-    expect(c.slice(0, sums)).not.toMatch(/--clobber/)
+    const attach = c.indexOf('gh release upload "$TAG" web-manifest.json')
+    expect(check).toBeGreaterThan(-1)
+    expect(sums).toBeGreaterThan(check)
+    expect(attach).toBeGreaterThan(sums)
+    // Uploaded only when the release has none; one already there must be the same file.
+    expect(c).toMatch(/cmp "\$RUNNER_TEMP\/prev\/web-manifest\.json" web-manifest\.json \|\|/)
+    expect(c).not.toMatch(/gh release upload "\$TAG"[^\n]*web-manifest\.json[^\n]*--clobber/)
+    expect(c).toMatch(/\[ "\$f" = web-manifest\.json \] \|\| gh release upload/)
   })
 
   it('checks production against the manifest after attaching it, on a tag push only', () => {
-    const c = job('checksums')
+    const c = job('publish')
     const attach = c.indexOf('gh release upload "$TAG" web-manifest.json')
-    const prod = c.indexOf('node scripts/verify-web.mjs --manifest="$RUNNER_TEMP/web-manifest.json" --expect-version="${TAG#v}"')
+    const prod = c.indexOf('node scripts/verify-web.mjs --manifest="$RUNNER_TEMP/assets/web-manifest.json" --expect-version="${TAG#v}"')
+    expect(attach).toBeGreaterThan(-1)
     expect(prod).toBeGreaterThan(attach)
     // Last: a red production check never leaves the release without its sums, and a usage error
     // (exit 3) is not retried.
-    expect(prod).toBeGreaterThan(c.indexOf('sha256sum -- *'))
+    expect(prod).toBeGreaterThan(c.indexOf('gh release upload "$TAG" "$RUNNER_TEMP/SHA256SUMS"'))
     expect(c).toMatch(/\[ "\$code" -eq 3 \] && exit 3/)
     expect(c).toMatch(/- name: Production serves this release\n\s+if: github\.event_name == 'push'/)
   })
