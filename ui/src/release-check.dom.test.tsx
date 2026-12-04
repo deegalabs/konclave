@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { I18nProvider } from './i18n'
+import { codeOf } from './source-scan'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
 
@@ -78,7 +79,7 @@ describe('the release this build says it is (#605)', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
   it('Settings shows it for every vault, outside the waits on the coordinator and on the record', () => {
-    const src = readFileSync('src/screens/Settings.tsx', 'utf8')
+    const src = codeOf('screens/Settings.tsx')
     expect(src.match(/<ReleaseCheck \/>/g)).toHaveLength(1)
     // After the close of the `live !== null` fragment (the wait on the coordinator) and before the
     // dialogs, so neither the coordinator nor the record holds it back.
@@ -91,7 +92,7 @@ describe('the release this build says it is (#605)', () => {
   it('the /vaults unlock and import dialogs carry the line too, at their foot, after the buttons', () => {
     // At the foot, as on LockOverlay: placed before the field, its links took the dialog's first focus,
     // so typing went nowhere and Enter opened GitHub instead of unlocking (a11y delta R1, GSP D2).
-    const src = readFileSync('src/screens/Vaults.tsx', 'utf8')
+    const src = codeOf('screens/Vaults.tsx')
     const notices = [...src.matchAll(/<HostNotice \/>/g)].map((m) => m.index!)
     expect(notices.length).toBeGreaterThanOrEqual(2)
     for (const i of notices) {

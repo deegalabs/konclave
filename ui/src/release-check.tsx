@@ -41,7 +41,7 @@ export function ReleaseCheck() {
   const guide = releaseGuide(__APP_VERSION__)
   const newTab = <span className="visually-hidden"> ({t('release.newTab')})</span>
   return (
-    <section className="release-check" aria-labelledby="s-app">
+    <section aria-labelledby="s-app">
       <h2 className="set-sec" id="s-app">{t('set.secApp')}</h2>
       <div className="set-list">
         <div className="set-row">
