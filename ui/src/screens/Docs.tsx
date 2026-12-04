@@ -8,6 +8,7 @@ import IssueRef, { type IssueRefLabels } from '../docs/IssueRef'
 import type { StageStatus } from '../docs/roadmap'
 import { REFS_AS_OF } from '../docs/roadmap-refs'
 import { REF_STATE_WORDS } from '../docs/ref-state'
+import { releasePage } from '../release-check'
 import '../docs.css'
 
 // Locale-aware inline labels (kept here to avoid touching the shared i18n files).
@@ -245,7 +246,7 @@ function ReleaseArticle({ version, pages }: { version: string; pages: ReleasePag
       <p className="docs-lead">
         {page.date && <>{t('releases.released')} <time dateTime={page.date}>{releaseDate(page.date, loc)}</time>. </>}
         {t('releases.fromChangelog')}{' '}
-        <a className="docs-link" href={`https://github.com/deegalabs/konclave/releases/tag/v${page.version}`} target="_blank" rel="noopener noreferrer">
+        <a className="docs-link" href={releasePage(page.version) ?? undefined} target="_blank" rel="noopener noreferrer">
           {t('releases.onGitHub')}<span className="visually-hidden"> ({LABELS[loc].ref.newTab})</span>
         </a>
       </p>

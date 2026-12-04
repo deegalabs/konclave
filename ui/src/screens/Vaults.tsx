@@ -13,6 +13,7 @@ import { helperConfigured, helperBase, getCustomHelper, setCoordMode, localCoord
 import { parseServiceUrl, serviceUrlForDisplay } from '../service-url'
 import { isDesktop } from '../platform'
 import { HostNotice, HOST_NOTICE_ID } from '../HostNotice'
+import { ReleaseLine } from '../release-check'
 import { readVaults, parseVaultExport, updateVaultMeta, type VaultExport, type VaultPublic } from '../storage'
 import { removeVaultFromDevice } from '../remove-vault'
 import { RemoveVaultDialog, removeLabel } from '../remove-vault-dialog'
@@ -789,6 +790,8 @@ export default function Vaults() {
               </div>
             </>
           )}
+          {/* At the foot, as on LockOverlay, so the field keeps the dialog's first focus (#605). */}
+          <ReleaseLine />
         </Dialog>
       )}
 
@@ -819,6 +822,8 @@ export default function Vaults() {
               {unlockBusy ? t('vaults.verifying') : t('vaults.enterArrow')}
             </button>
           </div>
+          {/* At the foot, as on LockOverlay, so the field keeps the dialog's first focus (#605). */}
+          <ReleaseLine />
         </Dialog>
       )}
 
