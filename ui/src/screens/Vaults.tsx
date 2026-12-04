@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useToast } from '../toast'
 import { copyText } from '../clipboard'
-import { SentenceWithSecret, SECRET_MARK } from '../components'
-import { vaultStatus, readAt, readIsStale, openBadgeKey } from '../vault-status'
+import { RevealButton, SentenceWithSecret, SECRET_MARK } from '../components'
+import { useReveal } from '../reveal'
+import { vaultStatus, hasFree, readAt, readIsStale, openBadgeKey } from '../vault-status'
 import { TipAnchor, TipButton, TipGroup } from '../card-tip'
 import { fmtDate, fmtDateTime, fmtZec, zatToZec } from '../format'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
@@ -52,6 +53,16 @@ const CARD_OWN = 'button, a, input, select, textarea, [role="tooltip"], [data-ti
 
 export default function Vaults() {
   const t = useT()
+  const { revealed } = useReveal()
+  // Revealing from a card's veil swaps that badge for a button, and the veil's own focus target goes
+  // with it, so focus would fall to the page (#1048). Remember the card and land on its new badge.
+  const freeFocus = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const id = freeFocus.current
+    freeFocus.current = null
+    if (!revealed || !id) return
+    document.querySelector<HTMLElement>(`[data-free-for="${CSS.escape(id)}"] button`)?.focus()
+  }, [revealed])
   const toast = useToast()
   const tr = useTr()
   const { locale } = useI18n()
@@ -443,7 +454,15 @@ export default function Vaults() {
             onRetry={() => { setRereading(true); setReload((r) => r + 1) }} />
         )}
 
-        {(rows.length > 0 || !loaded) && <div className="rd-vlabel">{t('vaults.onThisDevice')}</div>}
+        {(rows.length > 0 || !loaded) && (
+          <div className="rd-vlabel-row">
+            <div className="rd-vlabel">{t('vaults.onThisDevice')}</div>
+            {/* The list is outside the shell, so it carries its own Hide/Show (#1048): a revealed
+                amount's bar leaves the keyboard and the tree, and nothing else here hides it again.
+                Only where there is an amount to hide. */}
+            {rows.some(({ v }) => hasFree(vaultStatus(v.id))) && <RevealButton amounts />}
+          </div>
+        )}
 
         <TipGroup>
         <div className="rd-grid">
@@ -482,7 +501,7 @@ export default function Vaults() {
                     line up, each explaining itself; then the one time they carry. */}
                 {(() => {
                   const st = vaultStatus(v.id)
-                  const free = !!st && st.freeZat !== null && st.freeAt !== null
+                  const free = hasFree(st)
                   const count = !!st && st.openCount !== null && st.proposalsAt !== null
                   const tid = (k: string) => `tip-${v.id}-${k}`
                   if (!st || (!free && !count)) {
@@ -510,11 +529,20 @@ export default function Vaults() {
                             {t('vaults.badgeLast', { date: fmtDate(st.lastProposal, locale) })}
                           </TipButton>
                         )}
-                        {free && (
+                        {free && revealed && (
+                          // Revealed, the veil has left the keyboard and the tree (#904), so the badge is the
+                          // control that carries the tip, as the others are (#1048). It renders only while
+                          // revealed, so the amount is in the page exactly when the veil would show it.
+                          <span className="rd-free" data-free-for={v.id}><TipButton id={tid('free')} className="rd-badge" tip={t('vaults.tipFree')}>
+                            {/* Plain text: a veil inside it would put its bar, a button, inside this one. */}
+                            {t('vaults.badgeFree', { amount: fmtZec(zatToZec(st.freeZat!)) })}
+                          </TipButton></span>
+                        )}
+                        {free && !revealed && (
                           // The veil is the one control here, so it carries the tip: on a phone it is what a finger taps.
                           <TipAnchor id={tid('free')} tip={t('vaults.tipFree')}>
                             {({ 'aria-describedby': describedBy, ...barEvents }) => (
-                              <span className="rd-badge"><SentenceWithSecret sentence={t('vaults.badgeFree', { amount: SECRET_MARK })} sm describedBy={describedBy} barEvents={barEvents}><span>{fmtZec(zatToZec(st.freeZat!))}</span></SentenceWithSecret></span>
+                              <span className="rd-badge"><SentenceWithSecret sentence={t('vaults.badgeFree', { amount: SECRET_MARK })} sm describedBy={describedBy} barEvents={{ ...barEvents, onClick: () => { freeFocus.current = v.id; barEvents.onClick?.() } }}><span>{fmtZec(zatToZec(st.freeZat!))}</span></SentenceWithSecret></span>
                             )}
                           </TipAnchor>
                         )}

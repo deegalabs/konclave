@@ -39,3 +39,17 @@ describe('interpolate', () => {
     expect(interpolate('{unknown}', { other: 1 })).toBe('{unknown}')
   })
 })
+
+// #1048: the frame's hide control and a chart's table toggle sit on the same screen once the amounts
+// are shown (the charts render only then). Two buttons with one name that do different things leave
+// a screen reader's button list unable to tell them apart.
+describe('buttons that share a screen do not share a name', () => {
+  const frame = ['common.showAmounts', 'common.hideAmounts']
+  const chart = ['chart.showFigures', 'chart.hideFigures']
+  for (const [name, dict] of [['en', en], ['pt-BR', ptBR]] as const) {
+    it(`${name}: the frame's reveal control and a chart's table toggle`, () => {
+      const frameNames = frame.map((k) => dict[k])
+      for (const k of chart) expect(frameNames).not.toContain(dict[k])
+    })
+  }
+})

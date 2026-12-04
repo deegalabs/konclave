@@ -92,8 +92,9 @@ export const ptBR: Record<string, string> = {
 
   // shared
   'common.hide': 'Ocultar',
-  'chart.showFigures': 'Mostrar valores',
-  'chart.hideFigures': 'Ocultar valores',
+  'common.hideAmounts': 'Ocultar valores',
+  'chart.showFigures': 'Mostrar tabela',
+  'chart.hideFigures': 'Ocultar tabela',
   'pass.weak': 'fraca',
   'pass.fair': 'razoável',
   'pass.good': 'boa',
@@ -120,6 +121,7 @@ export const ptBR: Record<string, string> = {
   'pwa.updating': 'Atualizando…',
   'pwa.dismiss': 'Dispensar',
   'common.reveal': 'Revelar',
+  'common.showAmounts': 'Mostrar valores',
   'payroll.importSoonWhy': 'A leitura de CSV ainda roda só na versão local. Por enquanto, digite as linhas na tabela ou escolha do cadastro.',
   'settings.removeNoLocal': 'Este aparelho não guarda nenhuma parte deste cofre, então não há o que remover aqui. Ele é lido pelo ajudante.',
   'common.soon': 'em breve',

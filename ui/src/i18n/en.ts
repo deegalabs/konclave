@@ -92,6 +92,7 @@ export const en: Record<string, string> = {
 
   // shared
   'common.hide': 'Hide',
+  'common.hideAmounts': 'Hide amounts',
   'chart.showFigures': 'Show figures',
   'chart.hideFigures': 'Hide figures',
   'pass.weak': 'weak',
@@ -120,6 +121,7 @@ export const en: Record<string, string> = {
   'pwa.updating': 'Updating…',
   'pwa.dismiss': 'Dismiss',
   'common.reveal': 'Reveal',
+  'common.showAmounts': 'Show amounts',
   'payroll.importSoonWhy': 'Reading a CSV still runs only in the local build. For now, type the lines in the table or pick from the registry.',
   'settings.removeNoLocal': 'This device holds no share of this vault, so there is nothing here to remove. It is read through the helper.',
   'common.soon': 'soon',

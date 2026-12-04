@@ -1115,11 +1115,15 @@ select{appearance:none; -webkit-appearance:none; background-image:url("data:imag
 .nav-more-prefs{display:flex; justify-content:space-between; align-items:center; gap:10px;
   padding:12px 14px; border-top:1px solid var(--line-2); margin-top:4px}
 .nav-more-prefs .rail-prefs{flex-wrap:nowrap}
+.nav-more-reveal{padding:12px 14px 0; border-top:1px solid var(--line-2); margin-top:4px}
+.nav-more-reveal + .nav-more-prefs{border-top:0; margin-top:0}
 @media(max-width:900px){
   /* Out of the top bar entirely. Two segmented controls there squeezed the wordmark to "K", and
      both are RARE actions - the bar's job is identity, current vault and liveness. They live in
      the "More" sheet on a phone instead. */
   .rail > .rail-prefs{display:none}
+  /* The Hide/Show too (#1048): the top bar has no room for it; the More sheet carries it. */
+  .rail-reveal{display:none}
   /* The letterhead (docs, intro) has no "More" sheet to hide in, so the language control stays -
      and sheds its CODE instead. It is wider than the pill it replaced, and at 320px that width was
      the difference between fitting and scrolling the page sideways. Each button carries its own
@@ -1130,6 +1134,7 @@ select{appearance:none; -webkit-appearance:none; background-image:url("data:imag
 @media(min-width:901px){
   /* ...and the sheet's copy does not exist on a desktop, where the rail holds the real one. */
   .nav-more-prefs{display:none}
+  .nav-more-reveal{display:none}
 }
 
 /* The copy control (#474). Icon-only: the value beside it is the point, and a button spelling out
