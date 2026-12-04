@@ -93,8 +93,8 @@ export const ptBR: Record<string, string> = {
   // shared
   'common.hide': 'Ocultar',
   'common.hideAmounts': 'Ocultar valores',
-  'chart.showFigures': 'Mostrar valores',
-  'chart.hideFigures': 'Ocultar valores',
+  'chart.showFigures': 'Mostrar tabela',
+  'chart.hideFigures': 'Ocultar tabela',
   'pass.weak': 'fraca',
   'pass.fair': 'razoável',
   'pass.good': 'boa',
