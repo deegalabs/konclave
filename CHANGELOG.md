@@ -64,6 +64,11 @@ explicitly accepted.
   the same id, and the session token that guards the bridge's writes was a known value. Now a
   create answers 500 and writes nothing, the bridge does not start without a session token, and a
   ceremony stops when it cannot draw its directory's name.
+- **The local bridge never replaces a stored proposal or beneficiary when it creates one** (#1044).
+  Creating wrote through an insert-or-update, so a new record that reused a stored id overwrote it.
+  Creating now refuses an id already stored, and changing a proposal updates only one already
+  stored for the same vault, so neither path can do the other's job. The coordinator's store is not
+  changed here.
 
 ## [0.26.0] 2026-11-30
 
