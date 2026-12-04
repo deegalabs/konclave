@@ -44,8 +44,8 @@ env:
 
 jobs:
   # Each platform builds in a job of its own and reports the id of the one artifact it uploaded. The
-  # steps are written once, here, and the other two jobs name them (a YAML alias); the Linux deps step
-  # is the only one that looks at the platform.
+  # steps are written once, here, and the other two jobs name them (a YAML alias); only the Linux deps
+  # step and the artifact's name look at the platform.
   build-linux:
     # .deb, .rpm, .AppImage
     runs-on: ubuntu-22.04
@@ -543,7 +543,9 @@ jobs:
           cd "$RUNNER_TEMP/manifest"
           [ "$(ls -A)" = web-manifest.json ] || { echo "the web-manifest artifact holds more than the manifest"; exit 1; }
           echo "$FINGERPRINT  web-manifest.json" | sha256sum -c -
-          jq -e --arg c "$GITHUB_SHA" --arg v "${TAG#v}" '.commit == $c and .version == $v' web-manifest.json > /dev/null \
+          # -s: the file is read whole, so it must be one object, not that object followed by others.
+          jq -e -s --arg c "$GITHUB_SHA" --arg v "${TAG#v}" \
+            'length == 1 and (.[0] | type == "object" and .commit == $c and .version == $v)' web-manifest.json > /dev/null \
             || { echo "web-manifest.json is not the manifest of $GITHUB_SHA at ${TAG#v}"; exit 1; }
 
       - name: Attest web-manifest.json

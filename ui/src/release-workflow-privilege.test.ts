@@ -59,6 +59,18 @@ describe('the release workflow gives write and signing access only to jobs that 
     expect(code(wf)).not.toMatch(/\bmatrix\b|\bstrategy:/)
     // Aliases only: GitHub refuses a merge key.
     expect(code(wf)).not.toMatch(/<<:/)
+    // The one anchor and its two aliases: any other would carry a step where the text checks below
+    // do not look.
+    expect([...code(wf).matchAll(/(?:^|\n)[ -]*(?:[a-z-]+: )?([&*][A-Za-z][\w-]*)/g)].map((m) => m[1])).toEqual([
+      '&build-steps',
+      '*build-steps',
+      '*build-steps',
+    ])
+    // Nothing set on a build job but these: an env or a step there would escape the checks, which
+    // read the shared steps.
+    for (const name of Object.values(BUILD_JOBS)) {
+      expect([...code(written[name] ?? '').matchAll(/(?:^|\n)    ([a-z-]+):/g)].map((m) => m[1]), name).toEqual(['runs-on', 'permissions', 'outputs', 'steps'])
+    }
     expect(buildSteps).toMatch(/uses: tauri-apps\/tauri-action@/)
     expect(written['build-linux']).toMatch(/\n    steps: &build-steps\n/)
     expect(written['build-macos']).toMatch(/\n    steps: \*build-steps\n*$/)
@@ -114,7 +126,7 @@ describe('the release workflow gives write and signing access only to jobs that 
       for (const s of stepsOf(job).filter((x) => /uses: actions\/setup-node@/.test(x))) {
         nodes++
         expect(s, name).not.toMatch(/\n\s+cache(?:-dependency-path)?:/)
-        // On by default in setup-node v5+ when package.json names a package manager.
+        // setup-node's default turns a package cache on for some package managers; off here.
         expect(s, name).toMatch(/\n\s+package-manager-cache: false(?:\n|$)/)
       }
       expect(job, name).not.toMatch(/rust-cache|actions\/cache@/)
@@ -328,10 +340,12 @@ describe.skipIf(!hasBash || !hasJq)('attest signs only the manifest of the tag\'
     writeFileSync(join(dir, 'manifest', 'web-manifest.json'), text)
   }
   const sha256 = (text: string) => spawnSync('sha256sum', { input: text, encoding: 'utf8' }).stdout.split(' ')[0]!
-  const run = (m: unknown, env: Record<string, string> = {}) => {
-    const text = JSON.stringify(m)
-    return runStep(runOf(step('attest', name)), { FINGERPRINT: sha256(text), GITHUB_SHA: SHA, TAG: 'v9.9.9', ...env }, put(text))
-  }
+  const runText = (text: string, env: Record<string, string> = {}, extra = false) =>
+    runStep(runOf(step('attest', name)), { FINGERPRINT: sha256(text), GITHUB_SHA: SHA, TAG: 'v9.9.9', ...env }, (dir) => {
+      put(text)(dir)
+      if (extra) writeFileSync(join(dir, 'manifest', 'other.json'), '{}')
+    })
+  const run = (m: unknown, env: Record<string, string> = {}) => runText(JSON.stringify(m), env)
 
   it('reads the tag through env', () => {
     expect(step('attest', name)).toMatch(/\n\s+TAG: \$\{\{ inputs\.tag \|\| github\.ref_name \}\}\n/)
@@ -346,6 +360,17 @@ describe.skipIf(!hasBash || !hasJq)('attest signs only the manifest of the tag\'
     for (const m of [{ version: '9.9.9', commit: 'b'.repeat(40) }, { version: '9.9.8', commit: SHA }, { version: '9.9.9' }, { commit: SHA }, [], 'x']) {
       expect(run(m).status, JSON.stringify(m)).not.toBe(0)
     }
+  })
+
+  it('refuses more than one JSON value, even when the first is the right manifest', () => {
+    const good = JSON.stringify({ version: '9.9.9', commit: SHA, files: [] })
+    expect(runText(good).status).toBe(0)
+    for (const text of [`${good}${good}`, `${good}\n{"version":"0.0.1"}`, `${good} 1`]) expect(runText(text).status, text).not.toBe(0)
+  })
+
+  it('refuses an artifact that carries another file beside the manifest', () => {
+    const good = JSON.stringify({ version: '9.9.9', commit: SHA, files: [] })
+    expect(runText(good, {}, true).status).not.toBe(0)
   })
 
   it('refuses a manifest the web job did not fingerprint', () => {
