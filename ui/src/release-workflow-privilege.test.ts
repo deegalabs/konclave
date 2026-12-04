@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, chmodSync, mkdirSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+// @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
+import { LEG_KINDS } from '../../scripts/stage-installers.mjs'
 
-// Who may write to the release, in desktop-release.yml. The code that builds the installers is
-// largely not ours (the frontend packages, the crates behind tauri-cli and git-cliff, every build
-// script of the desktop tree), so the jobs that run it hold a read-only token and keep no credential
-// on disk, and the one job that can write to the release builds nothing. The release also installs
-// nothing from a cache another workflow wrote. Read as text by job, like the other workflow tests:
-// the workflow runs only on a tag, so a mistake here would otherwise first show on a release.
+// Who may write to the release, and who may sign, in desktop-release.yml. The code that builds the
+// installers is largely not ours (the frontend packages, the crates behind tauri-cli and git-cliff,
+// every build script of the desktop tree), so the jobs that run it hold a read-only token and nothing
+// else, and keep no credential on disk; the one job that can write to the release and the one that can
+// sign build nothing; and every file a job hands to another is fetched by the id that job reported, so
+// no job can replace another's. The release also installs nothing from a cache another workflow
+// wrote. Read as text by job, like the other workflow tests, and the shell of two steps is run against
+// a stand-in `gh`: the workflow runs only on a tag, so a mistake here would otherwise first show on a
+// release.
 const wf = readFileSync(new URL('../../.github/workflows/desktop-release.yml', import.meta.url), 'utf8')
 /** Comments dropped, so a commented line can neither satisfy nor break a check. */
 const code = (s: string) => s.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')
@@ -19,70 +27,271 @@ const jobs: Record<string, string> = Object.fromEntries(
 const permissionsOf = (job: string) => /\n    permissions:\n((?: {6}\S.*\n?)+)/.exec(`\n${job}`)?.[1] ?? ''
 /** The steps of a job, one string each. */
 const stepsOf = (job: string) => job.split(/\n(?= {6}- )/).slice(1)
+const step = (job: string, name: string) => {
+  const s = stepsOf(jobs[job]!).find((x) => x.includes(`name: ${name}\n`))
+  expect(s, `${job}: ${name}`).toBeDefined()
+  return s!
+}
+/** The shell of a step's `run: |` block, unindented. */
+const runOf = (s: string) => {
+  const m = /\n {8}run: \|\n((?: {10}.*\n?|\n)+)/.exec(`${s}\n`)
+  expect(m).not.toBeNull()
+  return m![1]!.split('\n').map((l) => l.slice(10)).join('\n')
+}
 const builds = (job: string) => /pnpm install|\bcargo |uses: tauri-apps\/tauri-action@/.test(job)
+const buildTools = /\bpnpm\b|\bnpm (?:i|install|ci)\b|\bnpx\b|\bcargo\b|\bpip\b/
 
-describe('the release workflow gives write access only to a job that builds nothing', () => {
+describe('the release workflow gives write and signing access only to jobs that build nothing', () => {
   it('reads the job list it checks', () => {
-    expect(Object.keys(jobs).sort()).toEqual(['build', 'notes', 'publish', 'web'])
+    expect(Object.keys(jobs).sort()).toEqual(['attest', 'build', 'notes', 'publish', 'web'])
   })
 
   it('the workflow-level token is read-only', () => {
     expect(code(wf)).toMatch(/^permissions:\n  contents: read\n(?! )/m)
   })
 
-  it('every job that builds declares a read-only token and keeps no credential on the runner', () => {
+  it('every job that builds holds a read-only token and nothing else', () => {
     const building = Object.entries(jobs).filter(([, j]) => builds(j))
     expect(building.map(([n]) => n).sort()).toEqual(['build', 'notes', 'web'])
-    for (const [name, job] of building) {
-      const perms = permissionsOf(job)
-      expect(perms, name).toMatch(/contents: read/)
-      expect(perms, name).not.toMatch(/contents: write/)
-      const checkouts = stepsOf(job).filter((s) => /uses: actions\/checkout@/.test(s))
-      expect(checkouts.length, name).toBeGreaterThan(0)
-      for (const c of checkouts) expect(c, name).toMatch(/persist-credentials: false/)
+    for (const [name, job] of building) expect(permissionsOf(job), name).toBe('      contents: read\n')
+  })
+
+  it('no checkout in any job leaves a credential on the runner', () => {
+    for (const [name, job] of Object.entries(jobs)) {
+      for (const c of stepsOf(job).filter((s) => /uses: actions\/checkout@/.test(s))) {
+        expect(c, name).toMatch(/\n\s+persist-credentials: false(?:\n|$)/)
+      }
     }
   })
 
-  it('only the publish job can write to the release, and it runs no build tool and no third-party action', () => {
+  it('only publish can write to the release and only attest can sign, and neither builds anything', () => {
     const writers = Object.entries(jobs).filter(([, j]) => /contents: write/.test(permissionsOf(j)))
     expect(writers.map(([n]) => n)).toEqual(['publish'])
-    const p = jobs.publish!
-    expect(p).not.toMatch(/\bpnpm\b|\bnpm (?:i|install|ci)\b|\bnpx\b|\bcargo\b|\bpip\b/)
-    for (const u of p.matchAll(/uses: ([^@\s]+)@/g)) expect(u[1]).toMatch(/^actions\//)
+    expect(permissionsOf(jobs.publish!)).toBe('      contents: write\n')
+    const signers = Object.entries(jobs).filter(([, j]) => /id-token|attestations/.test(permissionsOf(j)))
+    expect(signers.map(([n]) => n)).toEqual(['attest'])
+    expect(permissionsOf(jobs.attest!)).toBe('      contents: read\n      id-token: write\n      attestations: write\n')
+    for (const name of ['publish', 'attest']) {
+      const j = jobs[name]!
+      expect(j, name).not.toMatch(buildTools)
+      for (const u of j.matchAll(/uses: ([^@\s]+)@/g)) expect(u[1], name).toMatch(/^actions\//)
+    }
+    // The signing job does not even check out the repository: it runs no script of ours or anyone's.
+    expect(jobs.attest).not.toMatch(/actions\/checkout@|\bnode\b/)
   })
 
   it('tauri-action only builds: it is given no release and no token', () => {
     const tauri = stepsOf(jobs.build!).find((s) => /uses: tauri-apps\/tauri-action@/.test(s))
     expect(tauri).toBeDefined()
     expect(tauri).not.toMatch(/tagName|releaseId|releaseDraft|releaseBody|GITHUB_TOKEN|secrets\./)
-    expect(jobs.build).not.toMatch(/secrets\.|GITHUB_TOKEN|GH_TOKEN/)
+    for (const name of ['build', 'notes', 'web']) expect(jobs[name], name).not.toMatch(/secrets\.|GITHUB_TOKEN|GH_TOKEN/)
   })
 
-  it('installs nothing from a cache: no package cache under setup-node, no Rust cache', () => {
+  it('installs nothing from a cache: setup-node told not to, no Rust cache', () => {
+    let nodes = 0
     for (const [name, job] of Object.entries(jobs)) {
       for (const s of stepsOf(job).filter((x) => /uses: actions\/setup-node@/.test(x))) {
+        nodes++
         expect(s, name).not.toMatch(/\n\s+cache(?:-dependency-path)?:/)
+        // On by default in setup-node v5+ when package.json names a package manager.
+        expect(s, name).toMatch(/\n\s+package-manager-cache: false(?:\n|$)/)
       }
       expect(job, name).not.toMatch(/rust-cache|actions\/cache@/)
     }
+    expect(nodes).toBe(4)
   })
 
-  it('sums the files it received, before uploading them, and checks the release against those sums', () => {
+  it('runs one release of a tag at a time, and never cancels one half-way', () => {
+    expect(code(wf)).toMatch(
+      /^concurrency:\n  group: desktop-release-\$\{\{ inputs\.tag \|\| github\.ref_name \}\}\n  cancel-in-progress: false\n/m,
+    )
+  })
+})
+
+describe('every file a job hands on is fetched by the id that job reported', () => {
+  const uploads = Object.entries(jobs).flatMap(([n, j]) =>
+    stepsOf(j)
+      .filter((s) => /uses: actions\/upload-artifact@/.test(s))
+      .map((s) => [n, s] as const),
+  )
+  const downloads = Object.entries(jobs).flatMap(([n, j]) =>
+    stepsOf(j)
+      .filter((s) => /uses: actions\/download-artifact@/.test(s))
+      .map((s) => [n, s] as const),
+  )
+
+  it('each upload has an id, and its job reports the artifact id', () => {
+    expect(uploads.map(([n]) => n).sort()).toEqual(['build', 'notes', 'web'])
+    for (const [, s] of uploads) expect(s).toMatch(/\n\s+id: upload\n/)
+    expect(jobs.notes).toMatch(/\n    outputs:\n      id: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}\n/)
+    expect(jobs.web).toMatch(/\n      id: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}\n/)
+  })
+
+  it('each build leg reports its id under its own OS name, one output per platform', () => {
+    const report = step('build', 'Report the artifact id')
+    expect(report).toMatch(/\n\s+ID: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}\n/)
+    expect(report).toMatch(/\n {8}run: echo "id_\$\{RUNNER_OS\}=\$\{ID\}" >> "\$GITHUB_OUTPUT"(?:\n|$)/)
+    const oses = Object.keys(LEG_KINDS).sort()
+    for (const os of oses) expect(jobs.build).toMatch(new RegExp(`\\n      id_${os}: \\$\\{\\{ steps\\.artifact\\.outputs\\.id_${os} \\}\\}\\n`))
+    expect(jobs.build!.match(/\n      id_[A-Za-z]+: /g)).toHaveLength(oses.length)
+    expect(jobs.build!.match(/\n {10}- platform: /g)).toHaveLength(oses.length)
+  })
+
+  it('every download names one artifact id, never a name or a pattern, and never merges', () => {
+    expect(downloads.length).toBeGreaterThan(0)
+    for (const [n, s] of downloads) {
+      expect(s, n).toMatch(/\n\s+artifact-ids: \$\{\{ needs\.[a-z]+\.outputs\.id(?:_[A-Za-z]+)? \}\}\n/)
+      expect(s, n).not.toMatch(/\n\s+(?:name|pattern|merge-multiple|digest-mismatch):/)
+    }
+  })
+
+  it('publish fetches the five artifacts, each into its own folder, after checking the ids', () => {
     const p = jobs.publish!
+    const ids = [...p.matchAll(/artifact-ids: \$\{\{ (needs\.[a-z.]+outputs\.id(?:_[A-Za-z]+)?) \}\}\n\s+path: (.+)/g)]
+    expect(ids.map((m) => m[1]).sort()).toEqual(
+      ['needs.build.outputs.id_Linux', 'needs.build.outputs.id_Windows', 'needs.build.outputs.id_macOS', 'needs.notes.outputs.id', 'needs.web.outputs.id'].sort(),
+    )
+    expect(new Set(ids.map((m) => m[2])).size).toBe(5)
+    for (const os of Object.keys(LEG_KINDS)) {
+      expect(p).toMatch(new RegExp(`artifact-ids: \\$\\{\\{ needs\\.build\\.outputs\\.id_${os} \\}\\}\\n\\s+path: \\$\\{\\{ runner\\.temp \\}\\}/legs/${os}\\n`))
+    }
+    const check = p.indexOf('name: The artifact ids the jobs reported')
+    expect(check).toBeGreaterThan(-1)
+    expect(check).toBeLessThan(p.indexOf('uses: actions/download-artifact@'))
+  })
+
+  it('attest signs the manifest the web job reported, after checking it against that job\'s fingerprint', () => {
+    const a = jobs.attest!
+    expect(a).toMatch(/(?:^|\n)    needs: web\n/)
+    expect(a).toMatch(/artifact-ids: \$\{\{ needs\.web\.outputs\.id \}\}\n\s+path: \$\{\{ runner\.temp \}\}\/manifest\n/)
+    const fp = a.indexOf('echo "$FINGERPRINT  web-manifest.json" | sha256sum -c -')
+    expect(fp).toBeGreaterThan(-1)
+    expect(a.indexOf('uses: actions/attest-build-provenance@')).toBeGreaterThan(fp)
+    expect(a).toMatch(/subject-path: \$\{\{ runner\.temp \}\}\/manifest\/web-manifest\.json/)
+    expect(jobs.publish).toMatch(/(?:^|\n)    needs: \[build, notes, web, attest\]\n/)
+  })
+})
+
+const hasBash = spawnSync('bash', ['-c', 'exit 0']).status === 0
+
+/**
+ * Runs a step's shell under bash -e, as GitHub does, with a stand-in `gh` that answers from `releases`
+ * (the TSV `gh api` would print) and logs every call it gets.
+ */
+function runWithGh(script: string, releases: string, extra: Record<string, string> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'release-wf-'))
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  mkdirSync(join(dir, 'notes'))
+  writeFileSync(join(dir, 'releases-answer.tsv'), releases)
+  writeFileSync(
+    join(bin, 'gh'),
+    `#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "$RUNNER_TEMP/gh.log"
+case "$1 $2" in
+  "api --paginate") [ -n "$GH_API_FAIL" ] && { echo "HTTP 502" >&2; exit 1; }; cat "$RUNNER_TEMP/releases-answer.tsv" ;;
+  "release upload")
+    seen_dd=0
+    for a in "$@"; do
+      if [ "$seen_dd" = 1 ] && [ "\${a#-}" != "$a" ]; then echo "a flag after --: $a" >&2; exit 1; fi
+      [ "$a" = -- ] && seen_dd=1
+    done ;;
+  *) ;;
+esac
+exit 0
+`,
+  )
+  chmodSync(join(bin, 'gh'), 0o755)
+  const r = spawnSync('bash', ['-e', '-c', script], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: dir, TAG: 'v9.9.9', GH_REPO: 'o/r', ...extra },
+  })
+  let log = ''
+  try {
+    log = readFileSync(join(dir, 'gh.log'), 'utf8')
+  } catch {
+    // no call
+  }
+  return { status: r.status, out: `${r.stdout}${r.stderr}`, log, dir }
+}
+
+describe.skipIf(!hasBash)('the publish job, run against a stand-in gh', () => {
+  const draft = runOf(step('publish', 'Draft release'))
+
+  it('creates a draft when the tag has no release', () => {
+    const r = runWithGh(draft, 'v9.9.8\tfalse\n')
+    expect(r.status, r.out).toBe(0)
+    expect(r.log).toMatch(/^release create v9\.9\.9 --verify-tag --draft --prerelease /m)
+  })
+
+  it('reuses the draft an earlier run of the tag made', () => {
+    const r = runWithGh(draft, 'v9.9.9\ttrue\n')
+    expect(r.status, r.out).toBe(0)
+    expect(r.log).not.toMatch(/release create/)
+  })
+
+  it('refuses a release that is already published', () => {
+    const r = runWithGh(draft, 'v9.9.9\tfalse\n')
+    expect(r.status).toBe(1)
+    expect(r.out).toMatch(/already published/)
+    expect(r.log).not.toMatch(/release create/)
+  })
+
+  it('refuses a tag with two releases', () => {
+    const r = runWithGh(draft, 'v9.9.9\ttrue\nv9.9.9\ttrue\n')
+    expect(r.status).toBe(1)
+    expect(r.log).not.toMatch(/release create/)
+  })
+
+  it('fails, and creates nothing, when GitHub cannot list the releases', () => {
+    const r = runWithGh(draft, '', { GH_API_FAIL: '1' })
+    expect(r.status).not.toBe(0)
+    expect(r.log).not.toMatch(/release create/)
+  })
+
+  it('attaches every installer and the sums with the flags before the `--`', () => {
+    const attach = runOf(step('publish', 'Attach files'))
+    const r0 = runWithGh('true', '')
+    const assets = join(r0.dir, 'assets')
+    mkdirSync(assets)
+    for (const f of ['Konclave_9.9.9_amd64.deb', 'web-manifest.json']) writeFileSync(join(assets, f), f)
+    writeFileSync(join(r0.dir, 'SHA256SUMS'), 'x')
+    const r = spawnSync('bash', ['-e', '-c', attach], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${join(r0.dir, 'bin')}:${process.env.PATH}`, RUNNER_TEMP: r0.dir, TAG: 'v9.9.9' },
+    })
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0)
+    const log = readFileSync(join(r0.dir, 'gh.log'), 'utf8')
+    expect(log).toMatch(/^release upload --clobber v9\.9\.9 -- Konclave_9\.9\.9_amd64\.deb$/m)
+    expect(log).toMatch(/^release upload --clobber v9\.9\.9 -- \S+\/SHA256SUMS$/m)
+    // The manifest goes up once, without --clobber.
+    expect(log).toMatch(/^release upload v9\.9\.9 web-manifest\.json$/m)
+    expect(log).not.toMatch(/--clobber.*web-manifest\.json/)
+  })
+})
+
+describe('the sums are over the files this run built, and the release is checked against them', () => {
+  it('sums before the first upload, from the gathered and checked set, and downloads nothing before', () => {
+    const p = jobs.publish!
+    const gather = p.indexOf('node scripts/stage-installers-cli.mjs gather "$RUNNER_TEMP/legs" "$RUNNER_TEMP/assets"')
+    const check = p.indexOf('node scripts/stage-installers-cli.mjs check "$RUNNER_TEMP/assets"')
     const sums = p.indexOf('sha256sum -- *')
     const firstUpload = p.indexOf('gh release upload')
-    // The last check, not the web manifest's fingerprint check that comes before the sums.
-    const verify = p.lastIndexOf('sha256sum -c')
-    expect(sums).toBeGreaterThan(-1)
+    expect(gather).toBeGreaterThan(-1)
+    expect(check).toBeGreaterThan(gather)
+    expect(sums).toBeGreaterThan(check)
     expect(firstUpload).toBeGreaterThan(sums)
-    // The sums are never computed over what is on the release: nothing is downloaded from it before.
-    expect(p.slice(0, sums)).not.toMatch(/gh release download "\$TAG"(?! -p web-manifest\.json)/)
-    expect(verify).toBeGreaterThan(firstUpload)
-    expect(p).toMatch(/node scripts\/stage-installers-cli\.mjs check /)
+    expect(p.slice(0, sums)).not.toMatch(/gh release download "\$TAG"/)
     expect(jobs.build).toMatch(/node scripts\/stage-installers-cli\.mjs stage /)
   })
 
-  it('changes no release that is already published', () => {
-    expect(jobs.publish).toMatch(/isDraft/)
+  it('then downloads the release and fails unless it holds exactly those files, each matching its sum', () => {
+    const v = runOf(step('publish', 'Check the release against SHA256SUMS'))
+    expect(v).toMatch(/^set -euo pipefail$/m)
+    expect(v).toMatch(/^gh release download "\$TAG"$/m)
+    expect(v).toMatch(/^cmp SHA256SUMS "\$RUNNER_TEMP\/SHA256SUMS"$/m)
+    expect(v).toMatch(/^diff <\(ls -1 \| sort\) <\(\{ ls -1 "\$RUNNER_TEMP\/assets"; echo SHA256SUMS; \} \| sort\)$/m)
+    expect(v).toMatch(/^sha256sum -c --strict SHA256SUMS$/m)
+    expect(jobs.publish!.indexOf('sha256sum -c --strict')).toBeGreaterThan(jobs.publish!.lastIndexOf('gh release upload'))
   })
 })

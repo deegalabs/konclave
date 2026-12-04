@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 
-// #605: the release writes the web manifest, puts its line in the notes, and attaches it before the
-// checksums. Read as text by job, like the other workflow tests: the workflow runs only on a tag, so a
+// #605: the release writes the web manifest, signs it in a job of its own, puts its line in the notes,
+// and sums and attaches it with the installers. Read as text by job, like the other workflow tests: the workflow runs only on a tag, so a
 // mistake here would otherwise first show on a release.
 const wf = readFileSync(new URL('../../.github/workflows/desktop-release.yml', import.meta.url), 'utf8')
 /** The text of one top-level job, comments dropped so a commented line cannot satisfy a check. */
@@ -41,11 +41,13 @@ describe('the web manifest in the release workflow (#605)', () => {
     expect(w).toMatch(/node scripts\/check-desktop-bundle-cli\.mjs --web ui\/dist/)
   })
 
-  it('attests the manifest with only the permissions that needs', () => {
-    const w = job('web')
-    expect(w).toMatch(/permissions:\n      contents: read\n      id-token: write\n      attestations: write\n/)
-    expect(w).toMatch(/uses: actions\/attest-build-provenance@[0-9a-f]{40} # v\d/)
-    expect(w).toMatch(/subject-path: web-manifest\.json/)
+  it('attests the manifest in a job of its own: the web job that runs pnpm cannot sign', () => {
+    expect(job('web')).toMatch(/permissions:\n      contents: read\n(?! {6}\S)/)
+    expect(job('web')).not.toMatch(/attest-build-provenance|id-token|attestations/)
+    const a = job('attest')
+    expect(a).toMatch(/permissions:\n      contents: read\n      id-token: write\n      attestations: write\n/)
+    expect(a).toMatch(/uses: actions\/attest-build-provenance@[0-9a-f]{40} # v\d/)
+    expect(a).toMatch(/subject-path: \$\{\{ runner\.temp \}\}\/manifest\/web-manifest\.json/)
   })
 
   it('puts the manifest line in the notes through env, never interpolated into the script', () => {
@@ -57,11 +59,11 @@ describe('the web manifest in the release workflow (#605)', () => {
     // The notes are computed on their own line, where a failure stops the step.
     expect(job('web')).toMatch(/\n\s+notes=\$\(node scripts\/web-manifest-cli\.mjs notes web-manifest\.json\)\n\s+test -n "\$notes"/)
     expect(job('web')).not.toMatch(/echo "notes=\$\(/)
-    for (const j of [job('notes'), job('build'), job('publish')]) {
+    for (const j of [job('notes'), job('build'), job('publish'), job('attest'), job('web')]) {
       for (const run of j.split(/\n\s+run: \|/).slice(1)) expect(run.split(/\n\s+- /)[0]).not.toMatch(/\$\{\{/)
     }
     // A release ships no installers without the manifest of its web app (#605).
-    expect(job('publish')).toMatch(/needs: \[build, notes, web\]/)
+    expect(job('publish')).toMatch(/needs: \[build, notes, web, attest\]/)
   })
 
   it('sums the manifest with the installers, checks its fingerprint, and never replaces one', () => {
@@ -74,8 +76,8 @@ describe('the web manifest in the release workflow (#605)', () => {
     expect(attach).toBeGreaterThan(sums)
     // Uploaded only when the release has none; one already there must be the same file.
     expect(c).toMatch(/cmp "\$RUNNER_TEMP\/prev\/web-manifest\.json" web-manifest\.json \|\|/)
-    expect(c).not.toMatch(/gh release upload "\$TAG"[^\n]*web-manifest\.json[^\n]*--clobber/)
-    expect(c).toMatch(/\[ "\$f" = web-manifest\.json \] \|\| gh release upload/)
+    expect(c).not.toMatch(/gh release upload[^\n]*--clobber[^\n]*web-manifest\.json/)
+    expect(c).toMatch(/\[ "\$f" = web-manifest\.json \] \|\| gh release upload --clobber "\$TAG" -- "\$f"/)
   })
 
   it('checks production against the manifest after attaching it, on a tag push only', () => {
@@ -86,7 +88,9 @@ describe('the web manifest in the release workflow (#605)', () => {
     expect(prod).toBeGreaterThan(attach)
     // Last: a red production check never leaves the release without its sums, and a usage error
     // (exit 3) is not retried.
-    expect(prod).toBeGreaterThan(c.indexOf('gh release upload "$TAG" "$RUNNER_TEMP/SHA256SUMS"'))
+    const sums = c.indexOf('gh release upload --clobber "$TAG" -- "$RUNNER_TEMP/SHA256SUMS"')
+    expect(sums).toBeGreaterThan(-1)
+    expect(prod).toBeGreaterThan(sums)
     expect(c).toMatch(/\[ "\$code" -eq 3 \] && exit 3/)
     expect(c).toMatch(/- name: Production serves this release\n\s+if: github\.event_name == 'push'/)
   })

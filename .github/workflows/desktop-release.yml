@@ -3,11 +3,14 @@
 #
 # Who may write to the release. Most of the code a build runs is not ours: the frontend packages,
 # the crates behind tauri-cli and git-cliff, and every build script of the desktop tree. So the jobs
-# that build (`build`, `notes`, `web`) hold a read-only token and keep no credential on the runner,
-# and the one job that writes to the release (`publish`) builds nothing: it receives the files as
-# workflow artifacts, sums them, and attaches them. Nothing is restored from a cache either: a cache
-# another workflow saved would be code this release installs without having resolved it.
-# ui/src/release-workflow-privilege.test.ts holds the workflow to this.
+# that build (`build`, `notes`, `web`) hold a read-only token, no other permission, and keep no
+# credential on the runner. Two jobs build nothing and run only GitHub's own actions: `attest`, the
+# one that may sign (id-token, attestations), and `publish`, the one that writes to the release.
+# Between jobs the files travel as workflow artifacts, and each is fetched by the id its own job
+# reported, never by name: a job can only hand over its own files, never replace another job's.
+# Nothing is restored from a cache either: a cache another workflow saved would be code this release
+# installs without having resolved it. ui/src/release-workflow-privilege.test.ts holds the workflow
+# to this.
 name: Desktop release
 
 on:
@@ -21,6 +24,12 @@ on:
 
 permissions:
   contents: read
+
+# One run per tag at a time, and a second one waits rather than cancelling the first: two runs filling
+# the same draft at once could each find no release and create one.
+concurrency:
+  group: desktop-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 # The coordinator and relay the app talks to (#664). Vite inlines `VITE_*` at build time, and the
 # release used to build with neither set, so the helper base was '' ("Konclave-hosted" never showed)
@@ -45,6 +54,12 @@ jobs:
     runs-on: ${{ matrix.platform }}
     permissions:
       contents: read
+    # Each leg reports the id of the artifact it uploaded under its own OS's name. A leg sets only its
+    # own; an output a leg leaves empty does not override another leg's.
+    outputs:
+      id_Linux: ${{ steps.artifact.outputs.id_Linux }}
+      id_macOS: ${{ steps.artifact.outputs.id_macOS }}
+      id_Windows: ${{ steps.artifact.outputs.id_Windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,6 +75,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+          # setup-node restores a package cache on its own when package.json names a package manager.
+          package-manager-cache: false
 
       - name: Rust
         uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable @ 2026-08-05
@@ -124,12 +141,24 @@ jobs:
           ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
         run: node scripts/stage-installers-cli.mjs stage "$RUNNER_TEMP/installers"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # `overwrite` lets a re-run of a leg replace its own artifact. It cannot replace another job's in
+      # a way publish would take: an overwritten artifact gets a new id, and publish fetches only the
+      # ids the jobs reported.
+      - name: Upload installers
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installers-${{ matrix.platform }}
           path: ${{ runner.temp }}/installers/
           if-no-files-found: error
           overwrite: true
+
+      - name: Report the artifact id
+        id: artifact
+        shell: bash
+        env:
+          ID: ${{ steps.upload.outputs.artifact-id }}
+        run: echo "id_${RUNNER_OS}=${ID}" >> "$GITHUB_OUTPUT"
 
   # The release notes, once, for the publish job: the CHANGELOG section for this tag, the commits by
   # type (git-cliff, cliff.toml), and the web manifest's line. Its own job because git-cliff is
@@ -140,6 +169,8 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: read
+    outputs:
+      id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -155,6 +186,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+          # setup-node restores a package cache on its own when package.json names a package manager.
+          package-manager-cache: false
 
       - name: Rust
         uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable @ 2026-08-05
@@ -190,7 +223,9 @@ jobs:
           } > "$RUNNER_TEMP/release-notes.md"
           cat "$RUNNER_TEMP/release-notes.md"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload the notes
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
           path: ${{ runner.temp }}/release-notes.md
@@ -199,7 +234,8 @@ jobs:
 
   # The one job that writes to the release, and it builds nothing: no package manager, no compiler,
   # no action but GitHub's own. It receives the installers, the notes and the web manifest as
-  # workflow artifacts, sums those files, and attaches them to a draft release.
+  # workflow artifacts, each by the id the job that made it reported, sums those files, and attaches
+  # them to a draft release.
   #
   # SHA256SUMS (#606) is computed over the files this run built, before any of them is uploaded, never
   # over what the release happens to hold; the release is then downloaded and checked against it. If
@@ -208,11 +244,28 @@ jobs:
   # it - the sums sit on the same release, under the same account - which is what signing and build
   # attestation are for (#606, still open).
   publish:
-    needs: [build, notes, web]
+    needs: [build, notes, web, attest]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     steps:
+      # Every id present and a number, and no two the same, before anything is fetched: download-artifact
+      # only warns about an id it cannot find.
+      - name: The artifact ids the jobs reported
+        shell: bash
+        env:
+          LINUX: ${{ needs.build.outputs.id_Linux }}
+          MACOS: ${{ needs.build.outputs.id_macOS }}
+          WINDOWS: ${{ needs.build.outputs.id_Windows }}
+          NOTES: ${{ needs.notes.outputs.id }}
+          MANIFEST: ${{ needs.web.outputs.id }}
+        run: |
+          set -euo pipefail
+          for id in "$LINUX" "$MACOS" "$WINDOWS" "$NOTES" "$MANIFEST"; do
+            [[ "$id" =~ ^[0-9]+$ ]] || { echo "a job reported no artifact id, or not a number: '$id'"; exit 1; }
+          done
+          [ "$(printf '%s\n' "$LINUX" "$MACOS" "$WINDOWS" "$NOTES" "$MANIFEST" | sort -u | wc -l)" -eq 5 ] || { echo "two jobs reported the same artifact id"; exit 1; }
+
       # The scripts, at the tag: the installer check and the production check below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -223,36 +276,54 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+          # setup-node restores a package cache on its own when package.json names a package manager.
+          package-manager-cache: false
 
-      - name: Fetch installers
+      # One artifact per step, each into a folder of its own: nothing fetched can land on top of
+      # another job's files.
+      - name: Fetch the Linux installers
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: installers-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/assets
+          artifact-ids: ${{ needs.build.outputs.id_Linux }}
+          path: ${{ runner.temp }}/legs/Linux
+
+      - name: Fetch the macOS installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.id_macOS }}
+          path: ${{ runner.temp }}/legs/macOS
+
+      - name: Fetch the Windows installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.id_Windows }}
+          path: ${{ runner.temp }}/legs/Windows
 
       - name: Fetch web-manifest.json
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: web-manifest
+          artifact-ids: ${{ needs.web.outputs.id }}
           path: ${{ runner.temp }}/manifest
 
       - name: Fetch release notes
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-notes
+          artifact-ids: ${{ needs.notes.outputs.id }}
           path: ${{ runner.temp }}/notes
 
-      # One installer of each kind and nothing else (scripts/stage-installers.mjs), the manifest the
-      # web job fingerprinted, and the sums over exactly these files.
+      # Each platform's folder holds only the kinds that platform builds, and together one installer
+      # of each kind and nothing else (scripts/stage-installers.mjs); then the manifest the web job
+      # fingerprinted, and the sums over exactly these files.
       - name: SHA256SUMS
         shell: bash
         env:
           FINGERPRINT: ${{ needs.web.outputs.fingerprint }}
         run: |
           set -euo pipefail
+          node scripts/stage-installers-cli.mjs gather "$RUNNER_TEMP/legs" "$RUNNER_TEMP/assets"
           node scripts/stage-installers-cli.mjs check "$RUNNER_TEMP/assets"
           cd "$RUNNER_TEMP/manifest"
+          [ "$(ls -A)" = web-manifest.json ] || { echo "the web-manifest artifact holds more than the manifest"; exit 1; }
           echo "$FINGERPRINT  web-manifest.json" | sha256sum -c -
           mv web-manifest.json "$RUNNER_TEMP/assets/"
           cd "$RUNNER_TEMP/assets"
@@ -260,7 +331,9 @@ jobs:
           cat "$RUNNER_TEMP/SHA256SUMS"
 
       # A draft, created here or found from an earlier run of this tag. A release that is already
-      # published is never changed: a re-run must not swap the files members have downloaded.
+      # published is never changed: a re-run must not swap the files members have downloaded. The
+      # releases are listed rather than looked up by tag, so an error from GitHub fails the step instead
+      # of reading as "no release" and creating a second draft.
       - name: Draft release
         shell: bash
         # The tag is untrusted input; it reaches the shell only as data, through env.
@@ -270,13 +343,19 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          if draft=$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null); then
-            [ "$draft" = true ] || { echo "release $TAG is already published: this workflow only fills a draft"; exit 1; }
-            echo "reusing the draft release $TAG"
-          else
-            gh release create "$TAG" --verify-tag --draft --prerelease \
-              --title "Konclave $TAG" --notes-file "$RUNNER_TEMP/notes/release-notes.md"
-          fi
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | [.tag_name, (.draft | tostring)] | @tsv' > "$RUNNER_TEMP/releases.tsv"
+          found=$(awk -F '\t' -v tag="$TAG" '$1 == tag { print $2 }' "$RUNNER_TEMP/releases.tsv")
+          case "$found" in
+            '')
+              gh release create "$TAG" --verify-tag --draft --prerelease \
+                --title "Konclave $TAG" --notes-file "$RUNNER_TEMP/notes/release-notes.md" ;;
+            true)
+              echo "reusing the draft release $TAG" ;;
+            false)
+              echo "release $TAG is already published: this workflow only fills a draft"; exit 1 ;;
+            *)
+              echo "more than one release for $TAG:"; echo "$found"; exit 1 ;;
+          esac
 
       # The web manifest is never replaced: a release that already carries a different one fails here
       # instead of silently changing what members compare against. The installers replace an earlier
@@ -297,9 +376,10 @@ jobs:
             gh release upload "$TAG" web-manifest.json
           fi
           for f in *; do
-            [ "$f" = web-manifest.json ] || gh release upload "$TAG" -- "$f" --clobber
+            # Flags before the `--`: after it, every word is a file name.
+            [ "$f" = web-manifest.json ] || gh release upload --clobber "$TAG" -- "$f"
           done
-          gh release upload "$TAG" "$RUNNER_TEMP/SHA256SUMS" --clobber
+          gh release upload --clobber "$TAG" -- "$RUNNER_TEMP/SHA256SUMS"
 
       # What the release now holds is exactly what was summed: the same names, nothing extra, and every
       # file matching its sum.
@@ -346,15 +426,15 @@ jobs:
   # variables, which gives the same bytes (measured on v0.21.0, 73 of 73 files, once the app stopped
   # inlining the env object). It builds twice and fails if the two differ, so a build that
   # stopped being deterministic shows here, not as a verify-web failure on members' machines.
+  # It runs the frontend packages, so it can neither write nor sign: the attest job signs.
   web:
     runs-on: ubuntu-22.04
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     outputs:
       notes: ${{ steps.manifest.outputs.notes }}
       fingerprint: ${{ steps.manifest.outputs.fingerprint }}
+      id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       # The tag, not the branch a manual run starts from: the manifest names the commit it built.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -384,6 +464,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+          # setup-node restores a package cache on its own when package.json names a package manager.
+          package-manager-cache: false
 
       - name: Frontend deps
         run: pnpm install --frozen-lockfile
@@ -418,17 +500,47 @@ jobs:
           echo "notes=$notes" >> "$GITHUB_OUTPUT"
           echo "web-manifest.json $fp"
 
-      # Who built it: a signed statement that this workflow, at this commit, produced these bytes.
-      # Check it with `gh attestation verify web-manifest.json -R deegalabs/konclave`.
-      - name: Attest web-manifest.json
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: web-manifest.json
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload the manifest
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-manifest
           path: web-manifest.json
           if-no-files-found: error
-          # A re-run of this job replaces its own artifact instead of failing on the name.
+          # A re-run of this job replaces its own artifact instead of failing on the name; the new one
+          # has a new id, which is the one this job reports.
           overwrite: true
+
+  # Who built the manifest: a signed statement that this workflow, at this commit, produced these
+  # bytes. Check it with `gh attestation verify web-manifest.json -R deegalabs/konclave`.
+  # The one job that may sign, and it builds nothing and runs only GitHub's own actions: the web job
+  # that built the manifest ran the frontend packages, which never see this job's signing token. It
+  # signs the file the web job reported, fetched by id and checked against that job's fingerprint.
+  attest:
+    needs: web
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Fetch web-manifest.json
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.web.outputs.id }}
+          path: ${{ runner.temp }}/manifest
+
+      - name: The manifest the web job fingerprinted
+        shell: bash
+        env:
+          FINGERPRINT: ${{ needs.web.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/manifest"
+          [ "$(ls -A)" = web-manifest.json ] || { echo "the web-manifest artifact holds more than the manifest"; exit 1; }
+          echo "$FINGERPRINT  web-manifest.json" | sha256sum -c -
+
+      - name: Attest web-manifest.json
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/manifest/web-manifest.json

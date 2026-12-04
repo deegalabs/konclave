@@ -124,6 +124,8 @@ describe('stripComments', () => {
       'changelog-gate.test.ts': 'CHANGELOG files',
       'web-manifest.test.ts': 'a .mjs script and ui/vercel.json',
       'web-manifest-release.test.ts': 'the release workflow',
+      'release-workflow-privilege.test.ts': 'the release workflow',
+      'stage-installers.test.ts': 'src-tauri/tauri.conf.json',
       'changelog-shape.test.ts': 'CHANGELOG files',
       'changelog-sections.test.ts': 'CHANGELOG files',
       'changelog-fragments.test.ts': 'CHANGELOG files',

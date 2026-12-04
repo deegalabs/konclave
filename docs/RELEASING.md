@@ -46,6 +46,7 @@ same tag. A run started from a branch is refused, because the web manifest's att
 commit the run started from.
 
 The workflow only fills a **draft**. A re-run of a tag whose draft exists replaces the installers on
-it and keeps its notes and web manifest; a re-run of a tag whose release is already published fails
-before attaching anything, so the files members downloaded are never swapped. To rebuild a
-published release, turn it back into a draft first.
+it and keeps its notes, and fails if the web app it rebuilds gives a different manifest from the
+one already attached. A re-run of a tag whose release is already published fails before attaching
+anything, so the files members downloaded are never swapped, and only one run of a tag goes at a
+time. A published release is not rebuilt: cut a new version instead.
