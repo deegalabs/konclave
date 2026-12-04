@@ -16,11 +16,13 @@ import { estimatorOf, useFeeEstimate } from '../fee-estimate'
 import { participation } from '../participation'
 import { monthShort } from '../period'
 import { usdEnabled, setUsdEnabled, cachedRate, rateIsStale, fetchRate, zecToUsd, type Rate } from '../price'
-import { CONFIRMATIONS_UNTRUSTED, readTransactions, getSelectedVault, mySeat, type WalletTx } from '../api'
+import { CONFIRMATIONS_UNTRUSTED, getSelectedVault, mySeat } from '../api'
 import { proposalName } from '../proposal-name'
 import { WALLET_BUSY } from '../helper'
 import { approvalsShown, countedNames } from '../stance'
-import { movementOf, settlementOf, type Movement } from '../settlement'
+import { isConfirmed, movementOf, settlementOf, type Movement } from '../settlement'
+import { SETTLED } from '../ledger-state'
+import { useVaultHistory } from '../useVaultHistory'
 import { useI18n, useTr } from '../i18n'
 import { useReveal } from '../reveal'
 import {
@@ -121,7 +123,6 @@ export default function Dashboard() {
   const [newestHeight, setNewestHeight] = useState<number | null>(null)
   // The vault's transactions, kept so a movement's settlement can be DERIVED from the chain rather
   // than read off the proposal - which cannot know it (see settlement.ts).
-  const [txs, setTxs] = useState<WalletTx[] | null>(null)
   const [usdOn, setUsdOn] = useState<boolean>(usdEnabled())
   const [rateBusy, setRateBusy] = useState(false)
 
@@ -280,9 +281,30 @@ export default function Dashboard() {
   const leadExpiry = lead ? expiryLabel(lead.p.expiry_unix, t) : ''
 
 
+  // KPIs - all derived from real data (no fabrication). Reserved = funds committed by open
+  // proposals (a product rule, not a protocol lock); Paid = settled outflow across the ledger.
+  const parseZ = (s?: string) => { const n = parseFloat(s || ''); return isFinite(n) ? n : 0 }
+  // Confirming = not-yet-spendable funds (still gathering the ~10 confirmations). Use the helper's
+  // pending figure when present; otherwise derive it as total - spendable so the card never shows a
+  // stray "+-".
+  const pendZatNow = hasBal ? Math.max(0, parseZ(balance!.total_zec) - parseZ(balance!.spendable_zec)) : 0
+  // Read while there is a pending balance (the confirmation counter) or a shown payment has no block
+  // yet. It used to be read once, so a busy, failed or early read left it on "awaiting a block".
+  const shown = (ledger ?? []).slice(0, 6) // the movements below, and what the reader waits on
+  const txs = useVaultHistory({
+    enabled: (list) => pendZatNow > 0 || shown.some((p) => SETTLED(p.state) && !isConfirmed(settlementOf(p, list))),
+    intervalMs: 15_000, // the cadence of Add funds; a block is about 25 seconds since NU7
+    onResult: (list) => {
+      if (!isHistoryAnswer(list)) return
+      const h = list[0]?.mined_height
+      if (typeof h === 'number' && h > 0) setNewestHeight(h)
+    },
+  })
+  useEffect(() => { if (pendZatNow <= 0) setNewestHeight(null) }, [pendZatNow])
+
   // Movements - the real ledger, or nothing at all.
-  const movs: Movimento[] | null = ledger && ledger.length
-    ? ledger.slice(0, 6).map((p) => {
+  const movs: Movimento[] | null = shown.length
+    ? shown.map((p) => {
         // Derived from the CHAIN, never from the proposal: the coordinator never writes
         // `confirmed`, so reading the state meant calling a mempool transaction confirmed. A proposal
         // that never went out (refused, expired, still open) says its state, with no minus sign.
@@ -300,32 +322,6 @@ export default function Dashboard() {
   // A vault with an empty ledger (e.g. a fresh /net vault, no proposals yet) shows the empty state
   // below, never a fabricated movement.
   const movimentos: Movimento[] = movs ?? []
-
-  // KPIs - all derived from real data (no fabrication). Reserved = funds committed by open
-  // proposals (a product rule, not a protocol lock); Paid = settled outflow across the ledger.
-  const parseZ = (s?: string) => { const n = parseFloat(s || ''); return isFinite(n) ? n : 0 }
-  // Confirming = not-yet-spendable funds (still gathering the ~10 confirmations). Use the helper's
-  // pending figure when present; otherwise derive it as total - spendable so the card never shows a
-  // stray "+-".
-  const pendZatNow = hasBal ? Math.max(0, parseZ(balance!.total_zec) - parseZ(balance!.spendable_zec)) : 0
-  // Fetched when there is a pending balance (for the confirmation counter) OR when any proposal
-  // has been broadcast (to say whether it reached a block). The second reason is new: the list was
-  // previously pulled only while funds were arriving, so an outgoing payment had nothing to check
-  // itself against and the screen fell back to the proposal's own state.
-  const anyBroadcast = (ledger ?? []).some((p) => p.state === 'sent' || p.state === 'confirmed')
-  useEffect(() => {
-    if (pendZatNow <= 0 && !anyBroadcast) { setNewestHeight(null); setTxs(null); return }
-    let on = true
-    void readTransactions().then((list) => {
-      if (!on) return
-      // Only an answer replaces the list: a busy or failed read keeps what the screen has.
-      if (!isHistoryAnswer(list)) return
-      setTxs(list)
-      const h = list?.[0]?.mined_height
-      if (typeof h === 'number' && h > 0) setNewestHeight(h)
-    })
-    return () => { on = false }
-  }, [pendZatNow, anyBroadcast])
 
   const pendNum = hasBal
     ? (balance!.pending_zec != null
