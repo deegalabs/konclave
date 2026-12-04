@@ -252,11 +252,18 @@ impl Assessment {
     /// every eligible server. A rule with three copies is what let the health route call a server not
     /// ok while the broadcast still used it.
     fn usable(&self) -> &[usize] {
-        if self.eligible.len() >= MIN_AGREE && !self.in_band.is_empty() {
+        if self.has_band() && !self.in_band.is_empty() {
             &self.in_band
         } else {
             &self.eligible
         }
+    }
+
+    /// Whether enough servers are eligible for their median to stand for the network: fewer than
+    /// [`MIN_AGREE`] corroborate nothing, since the middle of two is wherever either says. Read by
+    /// [`Assessment::usable`] and the broadcast order, so the two cannot disagree on it.
+    fn has_band(&self) -> bool {
+        self.eligible.len() >= MIN_AGREE
     }
 
     /// Whether server `i` is eligible and within `lag` blocks of the median.
@@ -593,12 +600,18 @@ impl Servers {
 
     /// The servers a broadcast may be tried on, in order: `start` (the one the operation has been
     /// using) first, then the others in list order, leaving out any the last probe found failed, on
-    /// another chain or branch, not usable by the one rule ([`Assessment::usable`]) or more than
-    /// [`MAX_BROADCAST_LAG`] blocks from the median. A server not probed yet is kept: a probe that has
-    /// not run is not a verdict.
+    /// another chain or branch, not usable by the one rule ([`Assessment::usable`]) or, when at least
+    /// [`MIN_AGREE`] servers are eligible, more than [`MAX_BROADCAST_LAG`] blocks from the median. A
+    /// server not probed yet is kept: a probe that has not run is not a verdict.
+    ///
+    /// Fewer than [`MIN_AGREE`] answers corroborate no median: the middle of two is wherever either
+    /// of them says, so one server reporting a height far from the other could put that other out of
+    /// a three-block band and leave a broadcast with no fallback. The band is applied only when it
+    /// has a median to stand on.
     pub fn broadcast_order(&self, start: &str) -> Vec<String> {
         let st = self.lock();
         let a = assess(&st.obs, &self.network);
+        let banded = a.has_band();
         let mut out = vec![start.to_string()];
         for (i, host) in self.list.iter().enumerate() {
             if host == start {
@@ -607,9 +620,11 @@ impl Servers {
             let keep = match &st.obs[i] {
                 Observed::Unknown => true,
                 Observed::Failed => false,
-                // `usable()` is implied by the 3-block band today; it stays so the order can never be
-                // wider than the one rule if either band changes.
-                Observed::Answered(_) => a.usable().contains(&i) && a.within(i, MAX_BROADCAST_LAG),
+                // `usable()` is implied by the 3-block band when it applies; it stays so the order can
+                // never be wider than the one rule, and it is the whole rule when there is no band.
+                Observed::Answered(_) => {
+                    a.usable().contains(&i) && (!banded || a.within(i, MAX_BROADCAST_LAG))
+                }
             };
             if keep {
                 out.push(host.clone());
@@ -1805,6 +1820,44 @@ mod tests {
         let obs = [Observed::Failed, Observed::Failed];
         let c = choose(&s(&["a", "b"]), 0, &obs, "main");
         assert!(c.note.unwrap().contains("no server is eligible"));
+    }
+
+    #[test]
+    fn two_answers_do_not_make_a_band_that_leaves_out_the_only_fallback() {
+        // Two eligible servers eight blocks apart: the middle is four from each, so a three-block band
+        // around it would leave out the other one, and a current server that stalls would have no
+        // fallback. Two answers corroborate no median; the band needs MIN_AGREE of them.
+        let sv = Servers::parse("a:443,b:443", "main");
+        sv.record(vec![main_at(1008), main_at(1000)]);
+        assert_eq!(sv.broadcast_order("a:443"), ["a:443", "b:443"]);
+        assert_eq!(sv.broadcast_order("b:443"), ["b:443", "a:443"]);
+        // The same two among four servers, the other two failed: still two answers, still no band.
+        let sv = Servers::parse("a:443,b:443,c:443,d:443", "main");
+        sv.record(vec![
+            main_at(1008),
+            Observed::Failed,
+            main_at(1000),
+            Observed::Failed,
+        ]);
+        assert_eq!(sv.broadcast_order("a:443"), ["a:443", "c:443"]);
+        // A server on another branch is still never a fallback, band or no band.
+        let sv = Servers::parse("a:443,b:443,c:443", "main");
+        sv.record(vec![
+            main_at(1008),
+            main_at(1000),
+            info("main", "c2d6d0b4", 1000),
+        ]);
+        assert_eq!(sv.broadcast_order("a:443"), ["a:443", "b:443"]);
+        // With three answers the band is back: a fallback nine blocks from the median is left out.
+        let sv = Servers::parse("a:443,b:443,c:443", "main");
+        sv.record(vec![main_at(1000), main_at(1001), main_at(1010)]);
+        assert_eq!(sv.broadcast_order("a:443"), ["a:443", "b:443"]);
+        // The band is decided by how many are eligible, not by how many are within twenty blocks:
+        // three answered, only two are within twenty of the median, and the one ten blocks from it
+        // is still left out.
+        let sv = Servers::parse("a:443,b:443,c:443", "main");
+        sv.record(vec![main_at(1000), main_at(1010), main_at(1050)]);
+        assert_eq!(sv.broadcast_order("b:443"), ["b:443"]);
     }
 
     #[test]
