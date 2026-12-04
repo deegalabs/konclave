@@ -56,6 +56,15 @@ explicitly accepted.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The local bridge no longer makes an id, a session token or a ceremony directory without
+  randomness** (#1044). Each was made by ignoring an error from the operating system's random
+  generator, so a failed generator gave an all-zero value: every new proposal and beneficiary got
+  the same id, and the session token that guards the bridge's writes was a known value. Now a
+  create answers 500 and writes nothing, the bridge does not start without a session token, and a
+  ceremony stops when it cannot draw its directory's name.
+
 ## [0.26.0] 2026-11-30
 
 > **Services deployed when this was cut (2026-11-30):** coordinator `1d51a21b`, relay `e5a3e83ea511b6d5`.
