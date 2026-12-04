@@ -304,3 +304,4 @@ button.rd-sectag:focus-visible { outline: 2px solid var(--accent); outline-offse
 .plain-key .field > span { display: block; font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-bottom: 5px; text-transform: uppercase; letter-spacing: .04em; }
 .rd-vlabel-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; }
 .rd-vlabel-row .rd-vlabel { margin: 0; }
+.rd-free { display: contents; }

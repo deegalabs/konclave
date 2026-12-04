@@ -58,14 +58,14 @@ describe('the shell hides again what a screen revealed (#1048)', () => {
   it('a screen with no control of its own: reveal by its bar, hide again from the shell', async () => {
     await shell()
     const control = within(document.querySelector('.rail-foot')!).getByRole('button', { name: en['common.reveal'] })
-    expect(control.getAttribute('aria-pressed')).toBe('false')
+    // The name carries the state, once: a "Hide" that also said "pressed" told it twice (as the bar's rule).
+    expect(control.hasAttribute('aria-pressed')).toBe(false)
     expect(control.textContent).toBe(en['common.reveal'])
     fireEvent.click(document.querySelector('.railcontent .bar')!)
     expect(shown()).toBe(true)
     // The bar is gone from the keyboard and the tree; the shell's control is still there.
     expect(reachable(document.querySelector('.railcontent .bar')!)).toBe(false)
     expect(reachable(control)).toBe(true)
-    expect(control.getAttribute('aria-pressed')).toBe('true')
     expect(control.textContent).toBe(en['common.hide'])
     fireEvent.click(control)
     expect(shown()).toBe(false)
@@ -99,7 +99,6 @@ describe('the vault list hides again too, and keeps its tip (#1048)', () => {
     const card = await list(true)
     expect(free(card).textContent).toContain('0.0008')
     const control = screen.getByRole('button', { name: en['common.hide'] })
-    expect(control.getAttribute('aria-pressed')).toBe('true')
     expect(reachable(control)).toBe(true)
     fireEvent.click(control)
     expect(free(card).textContent).not.toContain('0.0008')
@@ -109,6 +108,19 @@ describe('the vault list hides again too, and keeps its tip (#1048)', () => {
     const described = [...free(card).querySelectorAll('[aria-describedby]'), free(card)]
       .filter((el) => tipText(el).includes(en['vaults.tipFree']!))
     expect(described.some(reachable)).toBe(true)
+  })
+  it('revealing from a card keeps the focus on that card, on its free amount', async () => {
+    const card = await list(false)
+    const bar = free(card).querySelector('.bar') as HTMLElement
+    bar.focus()
+    fireEvent.click(bar)
+    expect(free(card).textContent).toContain('0.0008')
+    expect(document.activeElement).not.toBe(document.body)
+    expect(free(card).contains(document.activeElement)).toBe(true)
+  })
+  it('hidden, the free amount is nowhere in the list', async () => {
+    await list(false)
+    expect(document.body.innerHTML).not.toContain('0.0008')
   })
   it('a vault list with no amount on it has no reveal control', async () => {
     h.list.mockResolvedValue([{ id: A, name: 'Alpha', governance: 'quorum', myName: 'A', creatorName: 'A', groupKey: A, address: 'u1aaaa', roster: ['A', 'B'], createdAt: 1, threshold: 2, total: 2 }])
