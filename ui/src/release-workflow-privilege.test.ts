@@ -10,18 +10,26 @@ import { LEG_KINDS } from '../../scripts/stage-installers.mjs'
 // installers is largely not ours (the frontend packages, the crates behind tauri-cli and git-cliff,
 // every build script of the desktop tree), so the jobs that run it hold a read-only token and nothing
 // else, and keep no credential on disk; the one job that can write to the release and the one that can
-// sign build nothing; and every file a job hands to another is fetched by the id that job reported, so
-// no job can replace another's. The release also installs nothing from a cache another workflow
-// wrote. Read as text by job, like the other workflow tests, and the shell of two steps is run against
-// a stand-in `gh`: the workflow runs only on a tag, so a mistake here would otherwise first show on a
-// release.
+// sign build nothing; each platform builds in a job of its own; and every file a job hands to another
+// is fetched by the id that job reported. The release also installs nothing from a cache another
+// workflow wrote. Read as text by job, like the other workflow tests, and the shell of four steps is
+// run, two of them against a stand-in `gh`: the workflow runs only on a tag, so a mistake here would
+// otherwise first show on a release.
 const wf = readFileSync(new URL('../../.github/workflows/desktop-release.yml', import.meta.url), 'utf8')
 /** Comments dropped, so a commented line can neither satisfy nor break a check. */
 const code = (s: string) => s.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')
 const jobsText = code(wf.slice(wf.indexOf('\njobs:\n') + 1))
-/** Every top-level job, by name, as text. */
-const jobs: Record<string, string> = Object.fromEntries(
+/** Every top-level job, by name, as text, as written. */
+const written: Record<string, string> = Object.fromEntries(
   [...jobsText.matchAll(/\n  ([a-z][a-z-]*):\n([\s\S]*?)(?=\n  [a-z][a-z-]*:\n|$)/g)].map((m) => [m[1]!, m[2]!]),
+)
+/** The job of each platform's installers, by the runner's OS name, as stage-installers.mjs names them. */
+const BUILD_JOBS: Record<string, string> = { Linux: 'build-linux', macOS: 'build-macos', Windows: 'build-windows' }
+/** The build steps, written once under an anchor in the Linux job and named by the other two. */
+const buildSteps = /\n    steps: &build-steps\n([\s\S]*)$/.exec(written['build-linux'] ?? '')?.[1] ?? ''
+/** Every job with its steps in place of an alias, which is how GitHub reads them. */
+const jobs: Record<string, string> = Object.fromEntries(
+  Object.entries(written).map(([n, j]) => [n, j.replace(/\n    steps: \*build-steps(?=\n|$)/, `\n    steps:\n${buildSteps}`)]),
 )
 /** The job's own `permissions:` block, or '' when it has none and inherits the workflow's. */
 const permissionsOf = (job: string) => /\n    permissions:\n((?: {6}\S.*\n?)+)/.exec(`\n${job}`)?.[1] ?? ''
@@ -43,7 +51,20 @@ const buildTools = /\bpnpm\b|\bnpm (?:i|install|ci)\b|\bnpx\b|\bcargo\b|\bpip\b/
 
 describe('the release workflow gives write and signing access only to jobs that build nothing', () => {
   it('reads the job list it checks', () => {
-    expect(Object.keys(jobs).sort()).toEqual(['attest', 'build', 'notes', 'publish', 'web'])
+    expect(Object.keys(jobs).sort()).toEqual(['attest', 'build-linux', 'build-macos', 'build-windows', 'notes', 'publish', 'web'])
+  })
+
+  it('builds each platform in a job of its own, from one list of steps', () => {
+    expect(Object.keys(BUILD_JOBS).sort()).toEqual(Object.keys(LEG_KINDS).sort())
+    expect(code(wf)).not.toMatch(/\bmatrix\b|\bstrategy:/)
+    // Aliases only: GitHub refuses a merge key.
+    expect(code(wf)).not.toMatch(/<<:/)
+    expect(buildSteps).toMatch(/uses: tauri-apps\/tauri-action@/)
+    expect(written['build-linux']).toMatch(/\n    steps: &build-steps\n/)
+    expect(written['build-macos']).toMatch(/\n    steps: \*build-steps\n*$/)
+    expect(written['build-windows']).toMatch(/\n    steps: \*build-steps\n*$/)
+    const runners: Record<string, string> = { Linux: 'ubuntu-22.04', macOS: 'macos-latest', Windows: 'windows-latest' }
+    for (const [os, name] of Object.entries(BUILD_JOBS)) expect(written[name], name).toMatch(new RegExp(`(?:^|\\n)    runs-on: ${runners[os]}\\n`))
   })
 
   it('the workflow-level token is read-only', () => {
@@ -52,7 +73,7 @@ describe('the release workflow gives write and signing access only to jobs that 
 
   it('every job that builds holds a read-only token and nothing else', () => {
     const building = Object.entries(jobs).filter(([, j]) => builds(j))
-    expect(building.map(([n]) => n).sort()).toEqual(['build', 'notes', 'web'])
+    expect(building.map(([n]) => n).sort()).toEqual(['build-linux', 'build-macos', 'build-windows', 'notes', 'web'])
     for (const [name, job] of building) expect(permissionsOf(job), name).toBe('      contents: read\n')
   })
 
@@ -81,10 +102,10 @@ describe('the release workflow gives write and signing access only to jobs that 
   })
 
   it('tauri-action only builds: it is given no release and no token', () => {
-    const tauri = stepsOf(jobs.build!).find((s) => /uses: tauri-apps\/tauri-action@/.test(s))
+    const tauri = stepsOf(jobs['build-linux']!).find((s) => /uses: tauri-apps\/tauri-action@/.test(s))
     expect(tauri).toBeDefined()
     expect(tauri).not.toMatch(/tagName|releaseId|releaseDraft|releaseBody|GITHUB_TOKEN|secrets\./)
-    for (const name of ['build', 'notes', 'web']) expect(jobs[name], name).not.toMatch(/secrets\.|GITHUB_TOKEN|GH_TOKEN/)
+    for (const name of [...Object.values(BUILD_JOBS), 'notes', 'web']) expect(jobs[name], name).not.toMatch(/secrets\.|GITHUB_TOKEN|GH_TOKEN/)
   })
 
   it('installs nothing from a cache: setup-node told not to, no Rust cache', () => {
@@ -98,7 +119,7 @@ describe('the release workflow gives write and signing access only to jobs that 
       }
       expect(job, name).not.toMatch(/rust-cache|actions\/cache@/)
     }
-    expect(nodes).toBe(4)
+    expect(nodes).toBe(6)
   })
 
   it('runs one release of a tag at a time, and never cancels one half-way', () => {
@@ -121,39 +142,35 @@ describe('every file a job hands on is fetched by the id that job reported', () 
   )
 
   it('each upload has an id, and its job reports the artifact id', () => {
-    expect(uploads.map(([n]) => n).sort()).toEqual(['build', 'notes', 'web'])
+    expect(uploads.map(([n]) => n).sort()).toEqual(['build-linux', 'build-macos', 'build-windows', 'notes', 'web'])
     for (const [, s] of uploads) expect(s).toMatch(/\n\s+id: upload\n/)
     expect(jobs.notes).toMatch(/\n    outputs:\n      id: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}\n/)
     expect(jobs.web).toMatch(/\n      id: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}\n/)
   })
 
-  it('each build leg reports its id under its own OS name, one output per platform', () => {
-    const report = step('build', 'Report the artifact id')
-    expect(report).toMatch(/\n\s+ID: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}\n/)
-    expect(report).toMatch(/\n {8}run: echo "id_\$\{RUNNER_OS\}=\$\{ID\}" >> "\$GITHUB_OUTPUT"(?:\n|$)/)
-    const oses = Object.keys(LEG_KINDS).sort()
-    for (const os of oses) expect(jobs.build).toMatch(new RegExp(`\\n      id_${os}: \\$\\{\\{ steps\\.artifact\\.outputs\\.id_${os} \\}\\}\\n`))
-    expect(jobs.build!.match(/\n      id_[A-Za-z]+: /g)).toHaveLength(oses.length)
-    expect(jobs.build!.match(/\n {10}- platform: /g)).toHaveLength(oses.length)
+  it('each build job reports one id, its own upload\'s, and names the artifact after its OS', () => {
+    for (const name of Object.values(BUILD_JOBS)) {
+      expect(jobs[name], name).toMatch(/\n    outputs:\n      id: \$\{\{ steps\.upload\.outputs\.artifact-id \}\}\n(?! {6}\S)/)
+      expect(jobs[name], name).not.toMatch(/GITHUB_OUTPUT/)
+    }
+    expect(step('build-linux', 'Upload installers')).toMatch(/\n\s+name: installers-\$\{\{ runner\.os \}\}\n/)
   })
 
   it('every download names one artifact id, never a name or a pattern, and never merges', () => {
     expect(downloads.length).toBeGreaterThan(0)
     for (const [n, s] of downloads) {
-      expect(s, n).toMatch(/\n\s+artifact-ids: \$\{\{ needs\.[a-z]+\.outputs\.id(?:_[A-Za-z]+)? \}\}\n/)
+      expect(s, n).toMatch(/\n\s+artifact-ids: \$\{\{ needs\.[a-z-]+\.outputs\.id \}\}\n/)
       expect(s, n).not.toMatch(/\n\s+(?:name|pattern|merge-multiple|digest-mismatch):/)
     }
   })
 
   it('publish fetches the five artifacts, each into its own folder, after checking the ids', () => {
     const p = jobs.publish!
-    const ids = [...p.matchAll(/artifact-ids: \$\{\{ (needs\.[a-z.]+outputs\.id(?:_[A-Za-z]+)?) \}\}\n\s+path: (.+)/g)]
-    expect(ids.map((m) => m[1]).sort()).toEqual(
-      ['needs.build.outputs.id_Linux', 'needs.build.outputs.id_Windows', 'needs.build.outputs.id_macOS', 'needs.notes.outputs.id', 'needs.web.outputs.id'].sort(),
-    )
+    const ids = [...p.matchAll(/artifact-ids: \$\{\{ needs\.([a-z-]+)\.outputs\.id \}\}\n\s+path: (.+)/g)]
+    expect(ids.map((m) => m[1]).sort()).toEqual([...Object.values(BUILD_JOBS), 'notes', 'web'].sort())
     expect(new Set(ids.map((m) => m[2])).size).toBe(5)
-    for (const os of Object.keys(LEG_KINDS)) {
-      expect(p).toMatch(new RegExp(`artifact-ids: \\$\\{\\{ needs\\.build\\.outputs\\.id_${os} \\}\\}\\n\\s+path: \\$\\{\\{ runner\\.temp \\}\\}/legs/${os}\\n`))
+    for (const [os, name] of Object.entries(BUILD_JOBS)) {
+      expect(p).toMatch(new RegExp(`artifact-ids: \\$\\{\\{ needs\\.${name}\\.outputs\\.id \\}\\}\\n\\s+path: \\$\\{\\{ runner\\.temp \\}\\}/legs/${os}\\n`))
     }
     const check = p.indexOf('name: The artifact ids the jobs reported')
     expect(check).toBeGreaterThan(-1)
@@ -168,7 +185,7 @@ describe('every file a job hands on is fetched by the id that job reported', () 
     expect(fp).toBeGreaterThan(-1)
     expect(a.indexOf('uses: actions/attest-build-provenance@')).toBeGreaterThan(fp)
     expect(a).toMatch(/subject-path: \$\{\{ runner\.temp \}\}\/manifest\/web-manifest\.json/)
-    expect(jobs.publish).toMatch(/(?:^|\n)    needs: \[build, notes, web, attest\]\n/)
+    expect(jobs.publish).toMatch(/(?:^|\n)    needs: \[build-linux, build-macos, build-windows, notes, web, attest\]\n/)
   })
 })
 
@@ -270,6 +287,72 @@ describe.skipIf(!hasBash)('the publish job, run against a stand-in gh', () => {
   })
 })
 
+/** Runs a step's shell under bash -e, as GitHub does, in a fresh RUNNER_TEMP. */
+function runStep(script: string, env: Record<string, string>, setup: (dir: string) => void = () => {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'release-step-'))
+  setup(dir)
+  const r = spawnSync('bash', ['-e', '-c', script], { encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: dir, ...env } })
+  return { status: r.status, out: `${r.stdout}${r.stderr}` }
+}
+
+describe.skipIf(!hasBash)('the publish job checks the ids before fetching anything', () => {
+  const name = 'The artifact ids the jobs reported'
+  const ok = { LINUX: '101', MACOS: '102', WINDOWS: '103', NOTES: '104', MANIFEST: '105' }
+
+  it('takes each id from the job that made it', () => {
+    const s = step('publish', name)
+    const from: Record<string, string> = { LINUX: 'build-linux', MACOS: 'build-macos', WINDOWS: 'build-windows', NOTES: 'notes', MANIFEST: 'web' }
+    for (const [k, j] of Object.entries(from)) expect(s).toMatch(new RegExp(`\\n\\s+${k}: \\$\\{\\{ needs\\.${j}\\.outputs\\.id \\}\\}\\n`))
+  })
+
+  it('passes five distinct numbers', () => {
+    const r = runStep(runOf(step('publish', name)), ok)
+    expect(r.status, r.out).toBe(0)
+  })
+
+  it('refuses an id that is missing, not a number, or given twice', () => {
+    for (const bad of [{ MACOS: '' }, { NOTES: 'abc' }, { LINUX: '12a' }, { WINDOWS: '-1' }, { LINUX: '1\n2' }, { MANIFEST: '101' }]) {
+      const r = runStep(runOf(step('publish', name)), { ...ok, ...bad })
+      expect(r.status, JSON.stringify(bad)).toBe(1)
+    }
+  })
+})
+
+const hasJq = spawnSync('jq', ['--version']).status === 0
+
+describe.skipIf(!hasBash || !hasJq)('attest signs only the manifest of the tag\'s commit and version', () => {
+  const name = 'The manifest the web job fingerprinted'
+  const SHA = 'a'.repeat(40)
+  const put = (text: string) => (dir: string) => {
+    mkdirSync(join(dir, 'manifest'))
+    writeFileSync(join(dir, 'manifest', 'web-manifest.json'), text)
+  }
+  const sha256 = (text: string) => spawnSync('sha256sum', { input: text, encoding: 'utf8' }).stdout.split(' ')[0]!
+  const run = (m: unknown, env: Record<string, string> = {}) => {
+    const text = JSON.stringify(m)
+    return runStep(runOf(step('attest', name)), { FINGERPRINT: sha256(text), GITHUB_SHA: SHA, TAG: 'v9.9.9', ...env }, put(text))
+  }
+
+  it('reads the tag through env', () => {
+    expect(step('attest', name)).toMatch(/\n\s+TAG: \$\{\{ inputs\.tag \|\| github\.ref_name \}\}\n/)
+  })
+
+  it('passes the manifest of the run\'s commit and the tag\'s version', () => {
+    const r = run({ version: '9.9.9', commit: SHA, files: [] })
+    expect(r.status, r.out).toBe(0)
+  })
+
+  it('refuses a manifest of another commit or another version, or not a manifest at all', () => {
+    for (const m of [{ version: '9.9.9', commit: 'b'.repeat(40) }, { version: '9.9.8', commit: SHA }, { version: '9.9.9' }, { commit: SHA }, [], 'x']) {
+      expect(run(m).status, JSON.stringify(m)).not.toBe(0)
+    }
+  })
+
+  it('refuses a manifest the web job did not fingerprint', () => {
+    expect(run({ version: '9.9.9', commit: SHA }, { FINGERPRINT: '0'.repeat(64) }).status).not.toBe(0)
+  })
+})
+
 describe('the sums are over the files this run built, and the release is checked against them', () => {
   it('sums before the first upload, from the gathered and checked set, and downloads nothing before', () => {
     const p = jobs.publish!
@@ -282,7 +365,7 @@ describe('the sums are over the files this run built, and the release is checked
     expect(sums).toBeGreaterThan(check)
     expect(firstUpload).toBeGreaterThan(sums)
     expect(p.slice(0, sums)).not.toMatch(/gh release download "\$TAG"/)
-    expect(jobs.build).toMatch(/node scripts\/stage-installers-cli\.mjs stage /)
+    expect(jobs['build-linux']).toMatch(/node scripts\/stage-installers-cli\.mjs stage /)
   })
 
   it('then downloads the release and fails unless it holds exactly those files, each matching its sum', () => {

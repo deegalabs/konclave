@@ -15,12 +15,12 @@ const job = (name: string) => {
 describe('the web manifest in the release workflow (#605)', () => {
   it('builds both apps with one set of addresses, declared once for the workflow', () => {
     expect(wf).toMatch(/^env:\n  VITE_HELPER_BASE: \S+\n  VITE_RELAY_BASE: \S+$/m)
-    expect(job('build')).not.toMatch(/VITE_HELPER_BASE:/)
+    expect(job('build-linux')).not.toMatch(/VITE_HELPER_BASE:/)
     expect(job('web')).not.toMatch(/VITE_[A-Z_]+:/)
   })
 
   it('builds the installers from the tag too, on a manual run', () => {
-    expect(job('build')).toMatch(/ref: \$\{\{ inputs\.tag \|\| github\.ref \}\}/)
+    expect(job('build-linux')).toMatch(/ref: \$\{\{ inputs\.tag \|\| github\.ref \}\}/)
   })
 
   it('checks out the tag and refuses a tag that is not the app version', () => {
@@ -59,11 +59,11 @@ describe('the web manifest in the release workflow (#605)', () => {
     // The notes are computed on their own line, where a failure stops the step.
     expect(job('web')).toMatch(/\n\s+notes=\$\(node scripts\/web-manifest-cli\.mjs notes web-manifest\.json\)\n\s+test -n "\$notes"/)
     expect(job('web')).not.toMatch(/echo "notes=\$\(/)
-    for (const j of [job('notes'), job('build'), job('publish'), job('attest'), job('web')]) {
+    for (const j of [job('notes'), job('build-linux'), job('publish'), job('attest'), job('web')]) {
       for (const run of j.split(/\n\s+run: \|/).slice(1)) expect(run.split(/\n\s+- /)[0]).not.toMatch(/\$\{\{/)
     }
     // A release ships no installers without the manifest of its web app (#605).
-    expect(job('publish')).toMatch(/needs: \[build, notes, web, attest\]/)
+    expect(job('publish')).toMatch(/needs: \[build-linux, build-macos, build-windows, notes, web, attest\]/)
   })
 
   it('sums the manifest with the installers, checks its fingerprint, and never replaces one', () => {

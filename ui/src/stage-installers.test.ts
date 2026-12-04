@@ -157,7 +157,8 @@ describe('the commands the release runs', () => {
 
   it('refuses a link where a file should be', () => {
     const d = legsDir(LEGS)
-    symlinkSync('/etc/hostname', join(d, 'legs', 'Linux', 'Konclave_extra_amd64.deb'))
+    writeFileSync(join(d, 'outside'), 'not from a build')
+    symlinkSync(join(d, 'outside'), join(d, 'legs', 'Linux', 'Konclave_extra_amd64.deb'))
     expect(run('gather', join(d, 'legs'), join(d, 'assets')).status).toBe(1)
   })
 

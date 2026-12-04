@@ -81,12 +81,20 @@ fn nsis_installs_per_user() {
 const PINNED_CLI: &str = "2.12.4";
 
 /// The release workflow's build steps, parsed: a comment or a commented-out line cannot satisfy it.
+/// Each platform builds in a job of its own, from one list of steps (an alias of the first job's),
+/// so the three lists are the same and the one checked here is the one every platform runs.
 fn release_steps() -> Vec<yaml_rust2::Yaml> {
     let docs = yaml_rust2::YamlLoader::load_from_str(RELEASE_WORKFLOW).expect("valid YAML");
-    docs[0]["jobs"]["build"]["steps"]
-        .as_vec()
-        .expect("jobs.build.steps is a list")
-        .clone()
+    let steps = |job: &str| {
+        docs[0]["jobs"][job]["steps"]
+            .as_vec()
+            .unwrap_or_else(|| panic!("jobs.{job}.steps is a list"))
+            .clone()
+    };
+    let linux = steps("build-linux");
+    assert_eq!(steps("build-macos"), linux, "macOS builds with the same steps as Linux");
+    assert_eq!(steps("build-windows"), linux, "Windows builds with the same steps as Linux");
+    linux
 }
 
 // The release installs the pinned CLI with a step of its own, and tauri-action runs that CLI
