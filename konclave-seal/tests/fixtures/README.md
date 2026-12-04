@@ -15,3 +15,17 @@ ZIP 2005 key derivation vectors with `use_qsk = true` (FROST-controlled accounts
 
 If the PR changes the fixture before it merges, re-copy it, update the commit and the hash here, and
 re-run the test.
+
+## v026_statements.txt
+
+What the v0.26.0 code signs and derives (seat certificate and its JSON strings, room signature,
+write messages, package encoding and digest, read-key hash, device keys), read by
+`tests/v026_statements.rs`.
+
+- Written by that test file run at the v0.26.0 tag (`4b492e1c`) with
+  `KONCLAVE_WRITE_STATEMENTS=<path>`; it uses only the API v0.26.0 had.
+- The other direction is the same file at the tag with `KONCLAVE_CHECK_STATEMENTS=<path>` pointing at
+  a fixture written by today's code.
+- SHA-256: `691f2df89e8dba97496dc0156e7bb6c93aece2884e19ab1750e94b9ead8c6271`.
+
+Never regenerate it from today's code: it is a record of what v0.26.0 produced.
