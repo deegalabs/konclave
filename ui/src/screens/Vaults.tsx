@@ -61,7 +61,7 @@ export default function Vaults() {
     const id = freeFocus.current
     freeFocus.current = null
     if (!revealed || !id) return
-    document.querySelector<HTMLElement>(`[data-free-for="${id}"] button`)?.focus()
+    document.querySelector<HTMLElement>(`[data-free-for="${CSS.escape(id)}"] button`)?.focus()
   }, [revealed])
   const toast = useToast()
   const tr = useTr()
@@ -460,7 +460,7 @@ export default function Vaults() {
             {/* The list is outside the shell, so it carries its own Hide/Show (#1048): a revealed
                 amount's bar leaves the keyboard and the tree, and nothing else here hides it again.
                 Only where there is an amount to hide. */}
-            {rows.some(({ v }) => hasFree(vaultStatus(v.id))) && <RevealButton />}
+            {rows.some(({ v }) => hasFree(vaultStatus(v.id))) && <RevealButton amounts />}
           </div>
         )}
 

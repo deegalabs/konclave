@@ -309,18 +309,20 @@ export function SentenceWithSecret({ sentence, children, ...secret }: {
   return <>{bold ? pre.slice(0, -2) : pre}{bold ? <b>{figure}</b> : figure}{bold ? post.slice(2) : post}</>
 }
 
-/** The reveal / hide toggle. */
-export function RevealButton() {
+/** The reveal / hide toggle. `amounts` names what it acts on, for a copy away from any figure (the
+ *  frame's, the vault list's), where a bare "Reveal" says neither what nor that it is about amounts. */
+export function RevealButton({ amounts = false }: { amounts?: boolean } = {}) {
   const { revealed, toggle } = useReveal()
   const t = useT()
   return (
-    // The name carries the state, once, as the bar's does: a "Hide" that also said "pressed" told it twice.
+    // The name alone carries the state: a "Hide" that also said "pressed" told it twice. (The bar does
+    // the other half of the same rule: one fixed name, and `aria-pressed` says the state.)
     <button type="button" className="reveal-btn" onClick={toggle}>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
         <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
         <circle cx="12" cy="12" r="2.4" />
       </svg>
-      {revealed ? t('common.hide') : t('common.reveal')}
+      {amounts ? (revealed ? t('common.hideAmounts') : t('common.showAmounts')) : (revealed ? t('common.hide') : t('common.reveal'))}
     </button>
   )
 }

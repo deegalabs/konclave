@@ -309,7 +309,7 @@ export default function Layout() {
                   overflow the app already has. On desktop they stay in the rail, under the brand. */}
               {/* The one Hide/Show for every screen, on a phone (#1048): a revealed amount's bar leaves the
                   keyboard and the tree, so without it a screen with no control of its own could not hide again. */}
-              <div className="nav-more-reveal"><RevealButton /></div>
+              <div className="nav-more-reveal"><RevealButton amounts /></div>
               <div className="nav-more-prefs"><AppPrefs /></div>
               <div className="more-ver"><VersionBadge /></div>
             </div>
@@ -373,7 +373,7 @@ export default function Layout() {
             {/* The one Hide/Show for every screen in the shell (#1048). Once revealed, an amount's bar
                 leaves the Tab order and the accessibility tree (#904), so a screen with no control of
                 its own would leave no way to hide the amounts again. The More sheet carries it on a phone. */}
-            <span className="rail-reveal"><RevealButton /></span>
+            <span className="rail-reveal"><RevealButton amounts /></span>
             {/* Two distinct states, one persistent live region (the pill carries no role of its own,
                 or a reader announces it twice, #320):
                 • live  → green pill, bridge/helper answered

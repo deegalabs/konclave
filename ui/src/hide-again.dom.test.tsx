@@ -57,16 +57,16 @@ afterEach(() => { cleanup() })
 describe('the shell hides again what a screen revealed (#1048)', () => {
   it('a screen with no control of its own: reveal by its bar, hide again from the shell', async () => {
     await shell()
-    const control = within(document.querySelector('.rail-foot')!).getByRole('button', { name: en['common.reveal'] })
-    // The name carries the state, once: a "Hide" that also said "pressed" told it twice (as the bar's rule).
+    // Away from any figure, the frame's control names what it acts on, and its name alone carries the
+    // state: a "Hide" that also said "pressed" told it twice.
+    const control = within(document.querySelector('.rail-foot')!).getByRole('button', { name: en['common.showAmounts'] })
     expect(control.hasAttribute('aria-pressed')).toBe(false)
-    expect(control.textContent).toBe(en['common.reveal'])
     fireEvent.click(document.querySelector('.railcontent .bar')!)
     expect(shown()).toBe(true)
     // The bar is gone from the keyboard and the tree; the shell's control is still there.
     expect(reachable(document.querySelector('.railcontent .bar')!)).toBe(false)
     expect(reachable(control)).toBe(true)
-    expect(control.textContent).toBe(en['common.hide'])
+    expect(control.textContent).toBe(en['common.hideAmounts'])
     fireEvent.click(control)
     expect(shown()).toBe(false)
   })
@@ -75,7 +75,7 @@ describe('the shell hides again what a screen revealed (#1048)', () => {
     fireEvent.click(document.querySelector('.railcontent .bar')!)
     fireEvent.click(screen.getByRole('button', { name: en['nav.more'] }))
     const sheet = document.querySelector('.nav-more-sheet') as HTMLElement
-    const control = within(sheet).getByRole('button', { name: en['common.hide'] })
+    const control = within(sheet).getByRole('button', { name: en['common.hideAmounts'] })
     expect(reachable(control)).toBe(true)
     fireEvent.click(control)
     expect(shown()).toBe(false)
@@ -98,7 +98,7 @@ describe('the vault list hides again too, and keeps its tip (#1048)', () => {
   it('has a control that hides the revealed amounts again', async () => {
     const card = await list(true)
     expect(free(card).textContent).toContain('0.0008')
-    const control = screen.getByRole('button', { name: en['common.hide'] })
+    const control = screen.getByRole('button', { name: en['common.hideAmounts'] })
     expect(reachable(control)).toBe(true)
     fireEvent.click(control)
     expect(free(card).textContent).not.toContain('0.0008')
@@ -118,6 +118,15 @@ describe('the vault list hides again too, and keeps its tip (#1048)', () => {
     expect(document.activeElement).not.toBe(document.body)
     expect(free(card).contains(document.activeElement)).toBe(true)
   })
+  it('a card that revealed once does not take the focus from the list control later', async () => {
+    const card = await list(false)
+    fireEvent.click(free(card).querySelector('.bar')!)
+    const control = screen.getByRole('button', { name: en['common.hideAmounts'] })
+    control.focus(); fireEvent.click(control)
+    const again = screen.getByRole('button', { name: en['common.showAmounts'] })
+    again.focus(); fireEvent.click(again)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: en['common.hideAmounts'] }))
+  })
   it('hidden, the free amount is nowhere in the list', async () => {
     await list(false)
     expect(document.body.innerHTML).not.toContain('0.0008')
@@ -126,6 +135,6 @@ describe('the vault list hides again too, and keeps its tip (#1048)', () => {
     h.list.mockResolvedValue([{ id: A, name: 'Alpha', governance: 'quorum', myName: 'A', creatorName: 'A', groupKey: A, address: 'u1aaaa', roster: ['A', 'B'], createdAt: 1, threshold: 2, total: 2 }])
     render(<MemoryRouter><I18nProvider><ToastProvider><RevealProvider><Vaults /></RevealProvider></ToastProvider></I18nProvider></MemoryRouter>)
     await screen.findByRole('heading', { name: 'Alpha', level: 3 })
-    expect(screen.queryByRole('button', { name: en['common.reveal'] })).toBeNull()
+    expect(screen.queryByRole('button', { name: en['common.showAmounts'] })).toBeNull()
   })
 })
