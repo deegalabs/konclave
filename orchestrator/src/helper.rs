@@ -1106,6 +1106,22 @@ pub struct DeviceRecord {
     /// vault with none) can set or clear it. It is a hint about availability, never a guarantee.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee_from: Option<u32>,
+    /// The newest signing request version the build this seat last registered from says it reads
+    /// (#821). `None` = it said nothing, which reads as the oldest version. Like `fee_from`: never part
+    /// of the device's identity, NOT authenticated (a hint about what the seat can open, never a
+    /// guarantee), and written only through [`record_seat_report`]. Nothing reads it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads_sign_request: Option<u16>,
+}
+
+/// What a registering seat reports about its build, beside its keys: what it can read, not who it is.
+/// Written together on the seat's record by [`record_seat_report`], the one writer of both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SeatReport {
+    /// See [`DeviceRecord::fee_from`].
+    pub fee_from: Option<u32>,
+    /// See [`DeviceRecord::reads_sign_request`].
+    pub reads_sign_request: Option<u16>,
 }
 
 /// The device registry exists but cannot be read: not "no devices", which would leave the vault open
@@ -1152,6 +1168,7 @@ pub fn load_device_records(
                     seat: None,
                     write: None,
                     fee_from: None,
+                    reads_sign_request: None,
                 })
                 .collect()
         })
@@ -2066,6 +2083,7 @@ fn apply_device_claim(
                 seat: write.map(|(s, _)| s),
                 write: write.map(|(_, w)| w.trim().to_string()),
                 fee_from: None,
+                reads_sign_request: None,
             });
             changed = true;
         }
@@ -2074,30 +2092,31 @@ fn apply_device_claim(
 }
 
 /// The record that speaks for `seat`: the first one naming it. ONE selector, used by the writer
-/// ([`record_fee_report`]) and the reader ([`seat_fee_reports`]), so a registry that names a seat
+/// ([`record_seat_report`]) and the reader ([`seat_fee_reports`]), so a registry that names a seat
 /// twice (one written before the seat was bound once) cannot send the report to one record and read
 /// it from the other.
 pub(crate) fn seat_record(recs: &[DeviceRecord], seat: u16) -> Option<usize> {
     recs.iter().position(|r| r.seat == Some(seat))
 }
 
-/// Record what the registering seat reports about the fees its build accepts (`fee_from`), on the
-/// record of THAT seat (#847). Only a request that names its seat writes: a registration without one
+/// Record what the registering seat reports about its build (`fee_from`, #847; `reads_sign_request`,
+/// #821), on the record of THAT seat. Only a request that names its seat writes: a registration without one
 /// (comms key only) writes and clears nothing, because it cannot say which seat it speaks for and a
 /// comms key is public among the members. A registration WITHOUT the field clears the report: the
 /// last device that registered speaks for the seat, and an older build that never reports must not
 /// leave a newer device's answer standing (two devices of one seat share one record, so there is no
-/// other way to tell them apart). Returns whether the record changed.
+/// other way to tell them apart). The same holds for each field of the report on its own: a field the
+/// request leaves out is cleared. Returns whether the record changed.
 ///
 /// Called by [`crate::seat_registry::offer_device`] AFTER the claim passed that door's seat checks,
 /// under the vault's write lock (`POST /api/vault/devicekey` is `LockClass::Write`). It touches
-/// nothing but `fee_from`, so it cannot move a seat or a key, and it is a second write only when the
-/// report actually changed.
-pub(crate) fn record_fee_report(
+/// nothing but the report's fields, so it cannot move a seat or a key, and it is a second write only
+/// when the report actually changed.
+pub(crate) fn record_seat_report(
     vaults_dir: &Path,
     vault: &str,
     seat: Option<u16>,
-    fee_from: Option<u32>,
+    report: SeatReport,
 ) -> Result<bool, DeviceError> {
     let Some(seat) = seat else {
         return Ok(false);
@@ -2106,10 +2125,12 @@ pub(crate) fn record_fee_report(
     let Some(at) = seat_record(&recs, seat) else {
         return Ok(false);
     };
-    if recs[at].fee_from == fee_from {
+    let rec = &mut recs[at];
+    if rec.fee_from == report.fee_from && rec.reads_sign_request == report.reads_sign_request {
         return Ok(false);
     }
-    recs[at].fee_from = fee_from;
+    rec.fee_from = report.fee_from;
+    rec.reads_sign_request = report.reads_sign_request;
     let dir = vaults_dir.join(vault);
     let json = serde_json::to_string(&recs)
         .map_err(|e| DeviceError::Io(ToolError::parse("device-keys", e.to_string())))?;
@@ -4114,6 +4135,13 @@ mod tests {
             .collect()
     }
 
+    fn fee(fee_from: Option<u32>) -> SeatReport {
+        SeatReport {
+            fee_from,
+            reads_sign_request: None,
+        }
+    }
+
     fn report_dir(tag: &str) -> (PathBuf, String) {
         let dir =
             std::env::temp_dir().join(format!("konclave-feerep-{}-{tag}", std::process::id()));
@@ -4138,16 +4166,76 @@ mod tests {
             )
             .unwrap();
         }
-        assert!(record_fee_report(&dir, &v, Some(3), Some(3_590_000)).unwrap());
+        assert!(record_seat_report(&dir, &v, Some(3), fee(Some(3_590_000))).unwrap());
         assert_eq!(
             seat_fee_reports(&dir, &v, 3),
             Some(vec![None, None, Some(3_590_000)])
         );
-        assert!(record_fee_report(&dir, &v, Some(1), Some(7)).unwrap());
+        assert!(record_seat_report(&dir, &v, Some(1), fee(Some(7))).unwrap());
         assert_eq!(
             seat_fee_reports(&dir, &v, 3),
             Some(vec![Some(7), None, Some(3_590_000)])
         );
+    }
+
+    /// #821: what a seat reads is written beside its fee report by the one writer, each field
+    /// cleared on its own, and a report never moves a seat or turns a bound one into a conflict.
+    #[test]
+    fn a_seat_report_carries_what_it_reads_and_never_binds_anything() {
+        let (dir, v) = report_dir("reads");
+        register_device(&dir, &v, 3, &comms_key(1), Some(1), Some(&write_key(1))).unwrap();
+        let rec = || load_device_records(&dir, &v).unwrap().remove(0);
+        let both = SeatReport {
+            fee_from: Some(5),
+            reads_sign_request: Some(2),
+        };
+        assert!(record_seat_report(&dir, &v, Some(1), both).unwrap());
+        assert_eq!(
+            (rec().fee_from, rec().reads_sign_request),
+            (Some(5), Some(2))
+        );
+        assert!(
+            !record_seat_report(&dir, &v, Some(1), both).unwrap(),
+            "unchanged"
+        );
+        assert!(record_seat_report(&dir, &v, Some(1), fee(Some(5))).unwrap());
+        assert_eq!((rec().fee_from, rec().reads_sign_request), (Some(5), None));
+        assert!(
+            !record_seat_report(&dir, &v, Some(2), both).unwrap(),
+            "no record"
+        );
+        assert_eq!((rec().seat, rec().write), (Some(1), Some(write_key(1))));
+        assert!(
+            !register_device(&dir, &v, 3, &comms_key(1), Some(1), Some(&write_key(1))).unwrap(),
+            "the same registration is still the same"
+        );
+    }
+
+    /// #821: a registry written by a coordinator without the field (staging f7cc7a43 wrote it
+    /// compact, with `fee_from` and nothing after it) reads back with no version reported, and a
+    /// report then adds the field without touching anything else on the record.
+    #[test]
+    fn a_registry_from_before_the_field_reads_as_reporting_no_version() {
+        let (dir, v) = report_dir("older");
+        let (c, w) = (comms_key(1), write_key(1));
+        let older = format!(r#"[{{"comms":"{c}","seat":1,"write":"{w}","fee_from":7}}]"#);
+        std::fs::write(device_keys_path(&dir, &v), &older).unwrap();
+        let rec = load_device_records(&dir, &v).unwrap().remove(0);
+        assert_eq!((rec.fee_from, rec.reads_sign_request), (Some(7), None));
+        assert!(!record_seat_report(&dir, &v, Some(1), fee(Some(7))).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(device_keys_path(&dir, &v)).unwrap(),
+            older,
+            "nothing to write"
+        );
+        let report = SeatReport {
+            fee_from: Some(7),
+            reads_sign_request: Some(2),
+        };
+        assert!(record_seat_report(&dir, &v, Some(1), report).unwrap());
+        let rec = load_device_records(&dir, &v).unwrap().remove(0);
+        assert_eq!((rec.comms, rec.seat, rec.write), (c, Some(1), Some(w)));
+        assert_eq!(rec.reads_sign_request, Some(2));
     }
 
     /// A request that names no seat writes and clears nothing.
@@ -4155,10 +4243,10 @@ mod tests {
     fn a_report_with_no_seat_changes_nothing() {
         let (dir, v) = report_dir("noseat");
         register_device(&dir, &v, 3, &comms_key(1), Some(1), Some(&write_key(1))).unwrap();
-        record_fee_report(&dir, &v, Some(1), Some(5)).unwrap();
+        record_seat_report(&dir, &v, Some(1), fee(Some(5))).unwrap();
         let before = std::fs::read(device_keys_path(&dir, &v)).unwrap();
-        assert!(!record_fee_report(&dir, &v, None, Some(9)).unwrap());
-        assert!(!record_fee_report(&dir, &v, None, None).unwrap());
+        assert!(!record_seat_report(&dir, &v, None, fee(Some(9))).unwrap());
+        assert!(!record_seat_report(&dir, &v, None, fee(None)).unwrap());
         assert_eq!(std::fs::read(device_keys_path(&dir, &v)).unwrap(), before);
     }
 
@@ -4172,6 +4260,7 @@ mod tests {
             seat: Some(1),
             write: Some(write_key(1)),
             fee_from: None,
+            reads_sign_request: None,
         };
         let both = [rec(&comms_key(1)), rec(&comms_key(1))];
         std::fs::write(
@@ -4179,12 +4268,12 @@ mod tests {
             serde_json::to_string(&both).unwrap(),
         )
         .unwrap();
-        assert!(record_fee_report(&dir, &v, Some(1), Some(3_590_000)).unwrap());
+        assert!(record_seat_report(&dir, &v, Some(1), fee(Some(3_590_000))).unwrap());
         assert_eq!(
             seat_fee_reports(&dir, &v, 3),
             Some(vec![Some(3_590_000), None, None])
         );
-        assert!(record_fee_report(&dir, &v, Some(1), None).unwrap());
+        assert!(record_seat_report(&dir, &v, Some(1), fee(None)).unwrap());
         assert_eq!(seat_fee_reports(&dir, &v, 3), Some(vec![None, None, None]));
     }
 
@@ -4194,7 +4283,7 @@ mod tests {
     fn a_vault_with_no_seat_count_has_no_reports_to_read() {
         let (dir, v) = report_dir("total0");
         register_device(&dir, &v, 0, &comms_key(1), Some(1), Some(&write_key(1))).unwrap();
-        record_fee_report(&dir, &v, Some(1), Some(5)).unwrap();
+        record_seat_report(&dir, &v, Some(1), fee(Some(5))).unwrap();
         assert_eq!(seat_fee_reports(&dir, &v, 0), None);
     }
 
@@ -4212,6 +4301,7 @@ mod tests {
                 seat: Some(seat),
                 write: Some(write_key(seat)),
                 fee_from: None,
+                reads_sign_request: None,
             })
             .collect();
         std::fs::write(
