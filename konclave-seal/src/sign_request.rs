@@ -1,0 +1,520 @@
+//! SignRequest v2 (#821): one encoding of the request a quorum signs, read by the coordinator and
+//! by the device.
+//!
+//! Plaintext, all integers big-endian:
+//! `domain(25) | sighash(32) | flag(1) | [content hash(32), only when flag = 1] | pczt_len(u32) | pczt`.
+//! There is no kind byte (the wire `kind` string discriminates) and no spends (a device reads them
+//! from the PCZT). The content flag is explicit: 0 means no content, 1 means a content hash follows.
+//!
+//! Sealed form, always: `{"kind":"net-sign-request-v2","body":b64(seal_body(plaintext)),
+//! "boxes":{device pub hex: b64(seal(pub, body key, aad = pub))}}`. Unsealed v2 does not exist.
+
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const KIND: &str = "net-sign-request-v2";
+/// The largest message the relay carries: `konclave-http` RELAY_MAX_DATA (not a dependency, cited).
+pub const RELAY_MAX_DATA: usize = 131_072;
+/// Most devices a request is sealed to (the app creates at most 16 seats; 32 is the coordinator's cap).
+pub const MAX_BOXES: usize = 32;
+/// The largest PCZT whose sealed request, with a content hash and ONE device, fits RELAY_MAX_DATA.
+/// Each further device's box takes 210 more bytes from the same message. Pinned from both
+/// sides by `max_pczt_is_the_largest_that_fits_one_relay_message`.
+pub const MAX_PCZT: usize = 97_975;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignRequestV2 {
+    pub sighash: [u8; 32],
+    pub content: Option<[u8; 32]>,
+    pub pczt: Vec<u8>,
+}
+
+/// Bytes before the optional content hash: domain, sighash, flag.
+const HEAD: usize = crate::domains::SIGN_REQUEST_V2.len() + 32 + 1;
+
+/// The one rule for a PCZT's length, read by `encode`, `seal_v2` and `decode`.
+fn check_pczt_len(len: usize) -> Result<u32, String> {
+    if len == 0 {
+        return Err("sign request: empty PCZT".into());
+    }
+    if len > MAX_PCZT {
+        return Err(format!("sign request: PCZT too large ({len} > {MAX_PCZT})"));
+    }
+    Ok(len as u32)
+}
+
+pub fn encode(r: &SignRequestV2) -> Result<Vec<u8>, String> {
+    let len = check_pczt_len(r.pczt.len())?;
+    let mut o = Vec::with_capacity(HEAD + 36 + r.pczt.len());
+    o.extend_from_slice(crate::domains::SIGN_REQUEST_V2);
+    o.extend_from_slice(&r.sighash);
+    match &r.content {
+        Some(c) => {
+            o.push(1);
+            o.extend_from_slice(c);
+        }
+        None => o.push(0),
+    }
+    o.extend_from_slice(&len.to_be_bytes());
+    o.extend_from_slice(&r.pczt);
+    Ok(o)
+}
+
+pub fn decode(b: &[u8]) -> Result<SignRequestV2, String> {
+    let dom = crate::domains::SIGN_REQUEST_V2;
+    if b.len() < HEAD || &b[..dom.len()] != dom {
+        return Err("sign request: wrong domain or truncated".into());
+    }
+    let mut sighash = [0u8; 32];
+    sighash.copy_from_slice(&b[dom.len()..dom.len() + 32]);
+    let mut at = HEAD;
+    let content = match b[HEAD - 1] {
+        0 => None,
+        1 => {
+            let c: [u8; 32] = b
+                .get(at..at + 32)
+                .ok_or("sign request: truncated content hash")?
+                .try_into()
+                .unwrap();
+            at += 32;
+            Some(c)
+        }
+        f => return Err(format!("sign request: content flag {f} is not 0 or 1")),
+    };
+    let len = u32::from_be_bytes(
+        b.get(at..at + 4)
+            .ok_or("sign request: truncated PCZT length")?
+            .try_into()
+            .unwrap(),
+    ) as usize;
+    at += 4;
+    check_pczt_len(len)?;
+    if b.len() - at != len {
+        return Err(format!(
+            "sign request: PCZT length {len} disagrees with the {} bytes present",
+            b.len() - at
+        ));
+    }
+    Ok(SignRequestV2 {
+        sighash,
+        content,
+        pczt: b[at..].to_vec(),
+    })
+}
+
+#[derive(Serialize)]
+struct WireOut<'a> {
+    kind: &'a str,
+    body: String,
+    boxes: BTreeMap<String, String>,
+}
+
+/// Boxes read in order, so a repeated key is seen instead of silently overwritten.
+struct Boxes(Vec<(String, String)>);
+
+impl<'de> Deserialize<'de> for Boxes {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Boxes;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a map of device key to box")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Boxes, A::Error> {
+                let mut v: Vec<(String, String)> = Vec::new();
+                let mut seen = BTreeSet::new();
+                while let Some((k, x)) = m.next_entry::<String, String>()? {
+                    let well_formed =
+                        k.len() == 64 && k.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
+                    if !well_formed {
+                        return Err(serde::de::Error::custom("ill-formed box key"));
+                    }
+                    if v.len() == MAX_BOXES {
+                        return Err(serde::de::Error::custom("too many boxes"));
+                    }
+                    if !seen.insert(k.clone()) {
+                        return Err(serde::de::Error::custom(format!("duplicate box key {k}")));
+                    }
+                    v.push((k, x));
+                }
+                Ok(Boxes(v))
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireIn {
+    kind: String,
+    body: String,
+    boxes: Boxes,
+}
+
+fn b64(b: &[u8]) -> String {
+    B64.encode(b)
+}
+
+fn unb64(s: &str, what: &str) -> Result<Vec<u8>, String> {
+    B64.decode(s)
+        .map_err(|_| format!("sign request: {what} is not base64"))
+}
+
+/// Seal to every device: the body once under a random key, the key boxed per device with the
+/// device's own public key as AAD (the same rule as the coordinator's `seal_to_devices`).
+pub fn seal_v2(r: &SignRequestV2, device_pubs: &[[u8; 32]]) -> Result<String, String> {
+    if device_pubs.is_empty() || device_pubs.len() > MAX_BOXES {
+        return Err(format!(
+            "sign request: {} devices to seal to (1 to {MAX_BOXES})",
+            device_pubs.len()
+        ));
+    }
+    let plain = encode(r)?;
+    let key = crate::random_key();
+    let body = b64(&crate::seal_body(&key, &plain));
+    let mut boxes = BTreeMap::new();
+    for pk in device_pubs {
+        let sealed = crate::seal(pk, &key, pk)?;
+        boxes.insert(crate::hex::encode_lower(pk), b64(&sealed));
+    }
+    serde_json::to_string(&WireOut {
+        kind: KIND,
+        body,
+        boxes,
+    })
+    .map_err(|e| e.to_string())
+}
+
+pub fn open_v2(device: &crate::DeviceKey, wire: &str) -> Result<SignRequestV2, String> {
+    let w: WireIn = serde_json::from_str(wire).map_err(|e| format!("sign request: {e}"))?;
+    if w.kind != KIND {
+        return Err(format!("sign request: kind {:?} is not {KIND}", w.kind));
+    }
+    let mine = device.public_bytes();
+    let mine_hex = crate::hex::encode_lower(&mine);
+    let bx = w
+        .boxes
+        .0
+        .iter()
+        .find(|(k, _)| *k == mine_hex)
+        .ok_or("sign request: no box for this device")?;
+    let key: [u8; 32] = crate::open(device, &unb64(&bx.1, "box")?, &mine)?
+        .try_into()
+        .map_err(|_| "sign request: body key is not 32 bytes".to_string())?;
+    decode(&crate::open_body(&key, &unb64(&w.body, "body")?)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DeviceKey;
+
+    const DOM: &[u8] = b"konclave-sign-request-v2\0";
+
+    // Hand-written fixtures: assembled from literal pieces, never by `encode`.
+    fn fx_plain() -> Vec<u8> {
+        [DOM, &[0x11; 32], &[0], &[0, 0, 0, 3], &[0xaa, 0xbb, 0xcc]].concat()
+    }
+    fn fx_content() -> Vec<u8> {
+        [
+            DOM,
+            &[0x11; 32],
+            &[1],
+            &[0x22; 32],
+            &[0, 0, 0, 4],
+            &[1, 2, 3, 4],
+        ]
+        .concat()
+    }
+    fn req_plain() -> SignRequestV2 {
+        SignRequestV2 {
+            sighash: [0x11; 32],
+            content: None,
+            pczt: vec![0xaa, 0xbb, 0xcc],
+        }
+    }
+    fn req_content() -> SignRequestV2 {
+        SignRequestV2 {
+            sighash: [0x11; 32],
+            content: Some([0x22; 32]),
+            pczt: vec![1, 2, 3, 4],
+        }
+    }
+
+    #[test]
+    fn fixtures_pin_the_bytes() {
+        assert_eq!(fx_plain().len(), 25 + 32 + 1 + 4 + 3);
+        assert_eq!(encode(&req_plain()).unwrap(), fx_plain());
+        assert_eq!(encode(&req_content()).unwrap(), fx_content());
+        assert_eq!(decode(&fx_plain()).unwrap(), req_plain());
+        assert_eq!(decode(&fx_content()).unwrap(), req_content());
+    }
+
+    #[test]
+    fn decode_refuses_what_is_not_exactly_a_request() {
+        let mut bad_dom = fx_plain();
+        bad_dom[0] ^= 1;
+        assert!(decode(&bad_dom).unwrap_err().contains("domain"));
+        let mut bad_flag = fx_plain();
+        bad_flag[57] = 2;
+        assert!(decode(&bad_flag).unwrap_err().contains("flag"));
+        for cut in [0, 10, 25, 56, 57, 60, 61, 63] {
+            assert!(decode(&fx_plain()[..cut]).is_err(), "cut at {cut}");
+        }
+        assert!(
+            decode(&fx_content()[..80]).is_err(),
+            "truncated content hash"
+        );
+        let mut long = fx_plain();
+        long.push(0);
+        assert!(decode(&long).unwrap_err().contains("length"));
+        let mut short = fx_plain();
+        short[61] = 4; // claims 4 PCZT bytes, 3 are present
+        assert!(decode(&short).unwrap_err().contains("length"));
+        let empty = [DOM, &[0x11; 32], &[0], &[0, 0, 0, 0]].concat();
+        assert!(decode(&empty).unwrap_err().contains("empty"));
+        let huge = [
+            DOM,
+            &[0x11; 32],
+            &[0],
+            &((MAX_PCZT as u32 + 1).to_be_bytes()),
+        ]
+        .concat();
+        assert!(decode(&huge).unwrap_err().contains("too large"));
+        let at_max = SignRequestV2 {
+            sighash: [1; 32],
+            content: None,
+            pczt: vec![7; MAX_PCZT],
+        };
+        assert_eq!(decode(&encode(&at_max).unwrap()).unwrap(), at_max);
+    }
+
+    #[test]
+    fn encode_and_seal_refuse_what_decode_refuses() {
+        let (_, ps) = devices(1);
+        for (n, word) in [(0, "empty"), (MAX_PCZT + 1, "too large")] {
+            let r = SignRequestV2 {
+                sighash: [1; 32],
+                content: None,
+                pczt: vec![7; n],
+            };
+            assert!(encode(&r).unwrap_err().contains(word));
+            assert!(seal_v2(&r, &ps).unwrap_err().contains(word));
+        }
+        let too_many = devices(MAX_BOXES + 1).1;
+        assert!(seal_v2(&req_plain(), &too_many).is_err());
+        assert!(seal_v2(&req_plain(), &too_many[..MAX_BOXES]).is_ok());
+    }
+
+    fn devices(n: usize) -> (Vec<DeviceKey>, Vec<[u8; 32]>) {
+        let ks: Vec<DeviceKey> = (0..n).map(|_| DeviceKey::generate()).collect();
+        let ps = ks.iter().map(|k| k.public_bytes()).collect();
+        (ks, ps)
+    }
+
+    #[test]
+    fn sealed_round_trip_each_device_opens_its_own_box() {
+        let (ks, ps) = devices(3);
+        for r in [req_plain(), req_content()] {
+            let wire = seal_v2(&r, &ps).unwrap();
+            assert!(wire.contains("net-sign-request-v2"));
+            for k in &ks {
+                assert_eq!(open_v2(k, &wire).unwrap(), r);
+            }
+        }
+    }
+
+    #[test]
+    fn sealing_to_nobody_or_a_bad_key_is_refused() {
+        assert!(seal_v2(&req_plain(), &[]).is_err());
+        assert!(seal_v2(&req_plain(), &[[0u8; 32]]).is_err());
+    }
+
+    #[test]
+    fn a_device_without_a_box_a_tampered_body_and_a_tampered_box_are_refused() {
+        let (ks, ps) = devices(2);
+        let outsider = DeviceKey::generate();
+        let wire = seal_v2(&req_content(), &ps).unwrap();
+        assert!(open_v2(&outsider, &wire).unwrap_err().contains("box"));
+
+        let mut v: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        let flip = |s: &str| {
+            let mut b = base64_dec(s);
+            let last = b.len() - 1;
+            b[last] ^= 1;
+            base64_enc(&b)
+        };
+        let mut t = v.clone();
+        t["body"] = flip(v["body"].as_str().unwrap()).into();
+        assert!(open_v2(&ks[0], &t.to_string()).is_err());
+        let mine = crate::hex::encode_lower(&ps[0]);
+        let mut t = v.clone();
+        t["boxes"][&mine] = flip(v["boxes"][&mine].as_str().unwrap()).into();
+        assert!(open_v2(&ks[0], &t.to_string()).is_err());
+        // A box lifted into another device's slot does not open (its AAD is the slot's key).
+        let other = crate::hex::encode_lower(&ps[1]);
+        let mut t = v.clone();
+        t["boxes"][&other] = v["boxes"][&mine].clone();
+        assert!(open_v2(&ks[1], &t.to_string()).is_err());
+        v["kind"] = "net-sign-request".into();
+        assert!(open_v2(&ks[0], &v.to_string())
+            .unwrap_err()
+            .contains("kind"));
+    }
+
+    fn base64_enc(b: &[u8]) -> String {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(b)
+    }
+    fn base64_dec(s: &str) -> Vec<u8> {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.decode(s).unwrap()
+    }
+
+    #[test]
+    fn the_wire_refuses_unknown_missing_duplicate_and_ill_formed_parts() {
+        let (ks, ps) = devices(1);
+        let wire = seal_v2(&req_plain(), &ps).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        let k = crate::hex::encode_lower(&ps[0]);
+        let (body, bx) = (
+            v["body"].as_str().unwrap(),
+            v["boxes"][&k].as_str().unwrap(),
+        );
+        let ok = |boxes: String| format!(r#"{{"kind":"{KIND}","body":"{body}","boxes":{boxes}}}"#);
+        assert_eq!(
+            open_v2(&ks[0], &ok(format!(r#"{{"{k}":"{bx}"}}"#))).unwrap(),
+            req_plain()
+        );
+        assert!(open_v2(
+            &ks[0],
+            &format!(r#"{{"kind":"{KIND}","body":"{body}","boxes":{{"{k}":"{bx}"}},"x":1}}"#)
+        )
+        .is_err());
+        assert!(open_v2(&ks[0], &format!(r#"{{"kind":"{KIND}","body":"{body}"}}"#)).is_err());
+        assert!(
+            open_v2(&ks[0], &ok(format!(r#"{{"{k}":"{bx}","{k}":"{bx}"}}"#)))
+                .unwrap_err()
+                .contains("duplicate")
+        );
+        // A bad key NEXT TO the opener's valid box still refuses the whole wire.
+        let upper = k.to_uppercase();
+        for bad in [upper.as_str(), "abcd", &"g".repeat(64)] {
+            let w = ok(format!(r#"{{"{k}":"{bx}","{bad}":"{bx}"}}"#));
+            assert!(
+                open_v2(&ks[0], &w).unwrap_err().contains("ill-formed"),
+                "{bad}"
+            );
+        }
+        assert!(open_v2(&ks[0], &ok(format!(r#"{{"{k}":"not base64!"}}"#))).is_err());
+        assert!(open_v2(&ks[0], "not json").is_err());
+        // MAX_BOXES + 1 boxes (each a distinct well-formed key) are refused.
+        let many: Vec<String> = (0..MAX_BOXES)
+            .map(|i| format!(r#""{i:064x}":"{bx}""#))
+            .collect();
+        let w = ok(format!("{{{},\"{k}\":\"{bx}\"}}", many.join(",")));
+        assert!(open_v2(&ks[0], &w).unwrap_err().contains("too many"));
+    }
+
+    #[test]
+    fn a_box_sealed_with_empty_aad_in_a_slot_is_refused_and_padding_is_pinned() {
+        let (ks, ps) = devices(2);
+        let wire = seal_v2(&req_plain(), &ps).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        let (h0, h1) = (
+            crate::hex::encode_lower(&ps[0]),
+            crate::hex::encode_lower(&ps[1]),
+        );
+        let key: [u8; 32] = crate::open(
+            &ks[0],
+            &base64_dec(v["boxes"][&h0].as_str().unwrap()),
+            &ps[0],
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
+        // The right key, sealed to B, but without B's key as AAD.
+        let wrong_aad = crate::seal(&ps[1], &key, b"").unwrap();
+        v["boxes"][&h1] = base64_enc(&wrong_aad).into();
+        assert!(open_v2(&ks[1], &v.to_string()).is_err());
+        // Standard alphabet, padded: a box is 104 bytes, so 140 characters ending in one `=`.
+        let b = wire_box(&wire, &h0);
+        assert_eq!((b.len(), b.ends_with('=')), (140, true));
+        let mut w: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        w["boxes"][&h0] = b.trim_end_matches('=').into();
+        assert!(
+            open_v2(&ks[0], &w.to_string()).is_err(),
+            "unpadded is refused"
+        );
+    }
+
+    fn wire_box(wire: &str, hex: &str) -> String {
+        let v: serde_json::Value = serde_json::from_str(wire).unwrap();
+        v["boxes"][hex].as_str().unwrap().to_string()
+    }
+
+    /// Seal `pczt_len` filler bytes (content flag set, the longest head) to `devs` devices.
+    fn sealed_len(pczt_len: usize, devs: usize) -> Result<usize, String> {
+        let r = SignRequestV2 {
+            sighash: [1; 32],
+            content: Some([2; 32]),
+            pczt: vec![9; pczt_len],
+        };
+        seal_v2(&r, &devices(devs).1).map(|w| w.len())
+    }
+
+    #[test]
+    fn max_pczt_is_the_largest_that_fits_one_relay_message() {
+        let at = sealed_len(MAX_PCZT, 1).unwrap();
+        assert_eq!(at, RELAY_MAX_DATA, "MAX_PCZT fits exactly, to the byte");
+        // One byte more is refused by the one length rule, and by the hand count it would not fit.
+        assert!(sealed_len(MAX_PCZT + 1, 1).is_err());
+        let by_hand = |n: usize| {
+            let plain = 25 + 32 + 1 + 32 + 4 + n;
+            let body = 4 * (plain + 40).div_ceil(3);
+            body + 260 // the JSON and one device's key and box, measured
+        };
+        assert!(
+            by_hand(MAX_PCZT + 1) > RELAY_MAX_DATA,
+            "MAX_PCZT is not the largest"
+        );
+        assert_eq!(
+            by_hand(MAX_PCZT),
+            at,
+            "the hand count matches the real wire"
+        );
+    }
+
+    /// Measures the ENCODING on filler of the coordinator's size model (3,150 + 4,506 per action,
+    /// `orchestrator/src/net_send.rs`), not a real PCZT (821b builds the non-circular test). It
+    /// decodes what it measures. CAPS is the measured table: the most devices that fit (21 actions
+    /// fit two devices only; each further box takes 210 bytes).
+    #[test]
+    fn the_size_model_at_19_20_and_21_actions() {
+        const CAPS: [(usize, usize); 3] = [(19, 32), (20, 30), (21, 2)];
+        for (actions, most) in CAPS {
+            let n = 3_150 + 4_506 * actions;
+            let fits = |devs: usize| sealed_len(n, devs).map(|l| l <= RELAY_MAX_DATA);
+            let got = (1..=MAX_BOXES).take_while(|&d| fits(d) == Ok(true)).count();
+            assert_eq!(got, most, "{actions} actions");
+            // Decode what is measured: the request at the cap opens, and the margin is real.
+            let r = SignRequestV2 {
+                sighash: [1; 32],
+                content: Some([2; 32]),
+                pczt: vec![9; n],
+            };
+            let (ks, ps) = devices(most);
+            let wire = seal_v2(&r, &ps).unwrap();
+            assert_eq!(open_v2(&ks[most - 1], &wire).unwrap(), r);
+            let margin = RELAY_MAX_DATA - wire.len();
+            if most < MAX_BOXES {
+                assert!(
+                    margin < 210,
+                    "{actions}: another device would fit ({margin} left)"
+                );
+            }
+        }
+    }
+}

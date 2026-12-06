@@ -1,8 +1,10 @@
 //! The closed list of domain separators Konclave signs or hashes under (ADR-0012 D2).
 //!
-//! Every message the Rust crates sign, and every canonical form they hash for a signature, starts
-//! with one of these (key-derivation labels, AEAD associated data like the DKG sealing's, and the
-//! browser's fingerprint strings are not on the list), and they live here only, so two messages
+//! Every message the Rust crates sign, every canonical form they hash for a signature, and the
+//! plaintext of the sealed v2 signing request (where the domain binds what kind of message it is;
+//! the v1 request and the viewing-key envelope carry none) starts with one of these (key-derivation
+//! labels, AEAD associated data like the DKG sealing's, and the browser's fingerprint strings are not
+//! on the list), and they live here only, so two messages
 //! cannot share a prefix by accident and a new one is added where the others can be seen. A scan
 //! (tests/one_home_for_domains.rs) refuses a domain literal anywhere else in the Rust crates.
 
@@ -24,11 +26,13 @@ pub const SIGNED_V1: &[u8] = b"konclave-signed-v1\0";
 pub const PROPOSAL_V1: &[u8] = b"konclave-proposal-v1\0";
 /// The hash over a proposal's canonical content.
 pub const PROPOSAL_HASH_V1: &[u8] = b"konclave-proposal-hash-v1\0";
+/// A signing request's plaintext, as the coordinator seals it to the devices (SignRequest v2, #821).
+pub const SIGN_REQUEST_V2: &[u8] = b"konclave-sign-request-v2\0";
 /// Reserved for the demo signer, which may sign only messages under this prefix.
 pub const DEMO_V1: &[u8] = b"konclave-demo-v1\0";
 
 /// Every domain above.
-pub const ALL: [&[u8]; 10] = [
+pub const ALL: [&[u8]; 11] = [
     ROOM,
     SEAT,
     PKP,
@@ -38,5 +42,6 @@ pub const ALL: [&[u8]; 10] = [
     SIGNED_V1,
     PROPOSAL_V1,
     PROPOSAL_HASH_V1,
+    SIGN_REQUEST_V2,
     DEMO_V1,
 ];
