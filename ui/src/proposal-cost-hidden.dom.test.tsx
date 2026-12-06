@@ -21,6 +21,8 @@ const getBalance = vi.hoisted(() => vi.fn())
 const readTransactions = vi.hoisted(() => vi.fn())
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()), getProposalDetail, getProposals, getVault, getBalance, readTransactions, IS_NET: false,
+  // The shortfall's spendable figure comes through the shared balance hook, which reads `readBalance`.
+  readBalance: (...a: unknown[]) => getBalance(...a),
 }))
 vi.mock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage')>()), listVaults: async () => [] }))
 vi.mock('./VaultSigner', () => ({ useVaultSigner: () => ({ open: () => {} }) }))

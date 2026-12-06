@@ -436,7 +436,7 @@ export async function readBalance(
   }
   // The vault is named before the request: the selection may change while it is in flight.
   const sel = vaultId ?? getSelectedVault()
-  const bal = await getJson<Balance>(withVault('/api/balance'))
+  const bal = await getJson<Balance>(vaultId ? vaultQuery('/api/balance', vaultId) : withVault('/api/balance'))
   if (sel) rememberBalance(sel, bal)
   return bal
 }

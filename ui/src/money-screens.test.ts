@@ -21,7 +21,7 @@ describe('a blocked money screen watches the thing that blocked it', () => {
       .toMatch(/usePoll\(/)
     // The balance itself refreshes in the hook both money screens share (useVaultBalance polls).
     expect(code, 'the screen no longer reads the balance through the refreshing hook').toMatch(/= useVaultBalance\(\)/)
-    expect(codeOf('useVaultBalance.ts')).toMatch(/usePoll\(tick, 12_000\)/)
+    expect(codeOf('useVaultBalance.ts')).toMatch(/usePoll\(tick, 12_000, enabled\)/)
   })
 
   it('the fraction buttons are dead when there is nothing to take a fraction of', () => {

@@ -3,7 +3,7 @@
 // payment screen polled and the payroll screen read once, so a payroll opened while the wallet was
 // busy stayed blocked under a note that promised to update (v0.13.1 audit). The Dashboard reads the
 // same way and applies the same rule (`nextBalanceView`).
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { readBalance, type Balance } from './api'
 import { WALLET_BUSY, type WalletBusy } from './helper'
 import { usePoll } from './usePoll'
@@ -96,11 +96,24 @@ export function balanceReader(
   }
 }
 
-export function useVaultBalance(): BalanceView {
-  const [view, setView] = useState<BalanceView>({ bal: null, busy: false })
-  const tick = useMemo(() => balanceReader(() => readBalance(), (r) => setView((v) => nextBalanceView(v, r))), [])
-  useEffect(() => { tick() }, [tick])
+/** The vault's balance, read on mount and every 12 s while the tab is visible. `vaultId` names the
+ *  vault (the signing panel passes the signer's own, never the shared selection); `enabled` false
+ *  stops reading (a screen behind the unlock, a panel that is closed). A new vault starts from nothing,
+ *  so one vault's figure is never shown under another. */
+export function useVaultBalance(o: { vaultId?: string; enabled?: boolean } = {}): BalanceView {
+  const { vaultId, enabled = true } = o
+  // The reading is kept with the vault it is about, so a switch shows nothing on its first render and
+  // a late answer about the vault the screen has left is dropped, not shown under the new one.
+  const [held, setHeld] = useState<{ id?: string; view: BalanceView }>({ id: vaultId, view: EMPTY })
+  const current = useRef(vaultId)
+  current.current = vaultId
+  const tick = useMemo(() => balanceReader(() => readBalance(vaultId), (r) => {
+    if (current.current !== vaultId) return
+    setHeld((h) => ({ id: vaultId, view: nextBalanceView(h.id === vaultId ? h.view : EMPTY, r) }))
+  }), [vaultId])
+  useEffect(() => { if (enabled) tick() }, [tick, enabled])
   // A disabled money control has to watch the condition that disabled it, or it is a dead end.
-  usePoll(tick, 12_000)
-  return view
+  usePoll(tick, 12_000, enabled)
+  return held.id === vaultId ? held.view : EMPTY
 }
+const EMPTY: BalanceView = { bal: null, busy: false }

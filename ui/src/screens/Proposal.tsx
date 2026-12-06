@@ -3,6 +3,7 @@ import { SkeletonDetail } from '../skeleton'
 import ReadState from '../ReadState'
 import type { ReadFailureInfo } from '../read-failure'
 import { usePoll } from '../usePoll'
+import { useVaultBalance } from '../useVaultBalance'
 import { Link, useLocation } from 'react-router-dom'
 import { Secret, SentenceWithSecret, SECRET_MARK, Dialog } from '../components'
 import { PageHeader } from '../page'
@@ -34,7 +35,6 @@ export default function Proposal() {
   // What the vault actually holds, so the cost of this proposal can be stated against it. Approval
   // is consent, not spending, so a short balance never blocks the vote - but it must be visible:
   // the fee on a small payroll was five times the payment and appeared nowhere on this screen.
-  const [spendableZat, setSpendableZat] = useState<number | null>(null)
   // The chain tip and the vault's transactions, so a sent payment can say how many blocks sit on
   // top of it. Confirmation is a fact about the chain, derived in settlement.ts, never read from
   // the proposal's state.
@@ -138,14 +138,12 @@ export default function Proposal() {
     })()
   }, 8000, !!pid && !terminal)
 
-  useEffect(() => {
-    if (!readable) return
-    let on = true
-    void getBalance().then((b) => {
-      if (on && b?.configured) { setSpendableZat(b.spendable_zat ?? b.total_zat ?? null); setTip(b.chain_tip_height) }
-    })
-    return () => { on = false }
-  }, [readable])
+  // The spendable figure the shortfall is measured against, refreshed on the shared cadence while the
+  // proposal is open: it was read once, so funds that arrived later still showed as missing (and a
+  // failed first read showed no shortfall until a reload).
+  const { bal } = useVaultBalance({ vaultId: pinned ?? undefined, enabled: readable && !terminal })
+  const spendableZat = bal ? bal.spendable_zat ?? bal.total_zat ?? null : null
+  useEffect(() => { if (typeof bal?.chain_tip_height === 'number') setTip(bal.chain_tip_height) }, [bal])
 
   // Only a sent payment has a block to count. The count is the tip minus that block, so the list
   // and the tip are read TOGETHER: once per sent proposal, then once a minute while the screen is
