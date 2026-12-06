@@ -75,7 +75,7 @@ describe('recent addresses of a protected vault', () => {
     localStorage.setItem(rk, 'not a list')
     await unlock()
     await until(() => localStorage.getItem(rk) === null)
-    expect(localStorage.getItem(qk)).toBe('not a list')
+    expect(await handOpen('recent', localStorage.getItem(qk)!)).toBe('not a list') // opens back to the original
   })
 
   it('locked: nothing is offered, nothing is written, and what is stored is untouched', async () => {

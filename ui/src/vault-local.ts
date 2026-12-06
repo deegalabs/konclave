@@ -101,13 +101,30 @@ export async function sealAgain(id: string): Promise<VaultKeyName[] | null> {
   // Locked while the pass ran: what is left was not tried with this key, so it is not an answer.
   return keys.has(id) ? left : null
 }
-/** A clear list the sealing pass would seal: not an envelope, and a JSON list. One test, read by the
- *  pass and by `stillInClear`, so the notice and the pass cannot disagree. */
+/** A value the sealing pass would seal: present and not an envelope. One test, read by the pass and by
+ *  `stillInClear`, so the notice and the pass cannot disagree. */
+function inClear(raw: string | null): raw is string {
+  return raw !== null && !envelopeOf(raw)
+}
+/** A clear value that is a JSON list (the book itself, in the clear form of an earlier version). */
 function clearList(raw: string | null): raw is string {
-  if (raw === null || envelopeOf(raw)) return false
+  if (!inClear(raw)) return false
   try { return Array.isArray(JSON.parse(raw)) } catch { return false }
 }
-/** The sealed lists of `id` this device still keeps in the clear, as lists the pass would seal, once this
+/** The same bytes under the key, checked to open back to them; null when they did not. */
+async function sealed(key: CryptoKey, id: string, name: VaultKeyName, raw: string): Promise<string | null> {
+  const out = await seal(key, id, name, raw) // the raw string, not a re-serialised value
+  const e = envelopeOf(out)
+  return e && (await open(key, id, name, e)) === raw ? out : null
+}
+/** Replace a clear value in `slot` by the same bytes under the key, only if the slot still holds them
+ *  (compare-and-set). The one place a value is sealed where it lies. A full storage throws. */
+async function sealWhereItLies(key: CryptoKey, id: string, name: VaultKeyName, slot: string, raw: string | null): Promise<void> {
+  if (!inClear(raw)) return
+  const out = await sealed(key, id, name, raw)
+  if (out !== null && getRaw(slot) === raw) localStorage.setItem(slot, out)
+}
+/** The sealed names of `id` that still hold a value in the clear, in place or set aside, once this
  *  session's sealing pass has ended, read from storage itself (not from a note the pass kept). Empty while the vault's key is not
  *  in the session: nothing was tried, and the known limit covers what an earlier version saved. */
 export async function stillInClear(id: string): Promise<VaultKeyName[]> {
@@ -115,7 +132,7 @@ export async function stillInClear(id: string): Promise<VaultKeyName[]> {
   if (!keys.has(id)) return []
   return (Object.keys(VAULT_KEYS) as VaultKeyName[]).filter((name) => {
     if (VAULT_KEYS[name].policy !== 'sealed') return false
-    return clearList(getRaw(vaultKey(name, id)))
+    return inClear(getRaw(vaultKey(name, id))) || inClear(getRaw(unreadableKey(name, id)))
   })
 }
 /** S left the session for `id`. */
@@ -155,14 +172,24 @@ async function modeWithoutKey(id: string): Promise<'plain' | 'locked'> {
 }
 
 // ---- reads ----
-async function quarantine(id: string, name: VaultKeyName, raw: string): Promise<void> {
+/** Move a value that did not open aside. `key` is the vault's when the caller holds it: the value is then
+ *  kept under it (an envelope that did not open is kept as it came). Runs inside the key's chain from
+ *  `change` or the pass, and outside it from a plain read (`readLocal`, `readSealed`): every write is
+ *  decided after the wait, against the slot as it is then, so it does not queue itself again. */
+async function quarantine(key: CryptoKey | null, id: string, name: VaultKeyName, raw: string): Promise<void> {
   const q = unreadableKey(name, id)
+  const here = vaultKey(name, id)
   try {
-    if (localStorage.getItem(q) !== null) return // never overwrite an earlier one: the value stays where it is
-    localStorage.setItem(q, raw)
-    if (localStorage.getItem(vaultKey(name, id)) === raw) localStorage.removeItem(vaultKey(name, id))
+    const kept = key && inClear(raw) ? await sealed(key, id, name, raw) : raw
+    if (kept === null) return // did not seal: the value stays where it is, and the pass tries again
+    // Decided after the wait, in one synchronous step: a value no longer in place (discarded, rewritten
+    // by another tab) is not brought back.
+    if (getRaw(here) !== raw) return
+    if (getRaw(q) !== null) { if (kept !== raw) localStorage.setItem(here, kept); return } // never overwrite an earlier one
+    localStorage.setItem(q, kept)
+    localStorage.removeItem(here)
     console.error(`vault-local: ${name} for vault ${id.slice(0, 8)} did not open; kept aside`)
-  } catch { /* storage blocked */ }
+  } catch { /* storage blocked or full: what is in place stays, and the pass says so */ }
 }
 async function readWith(key: CryptoKey | null, id: string, name: VaultKeyName): Promise<LocalRead> {
   const sealed = VAULT_KEYS[name].policy === 'sealed'
@@ -177,7 +204,7 @@ async function readWith(key: CryptoKey | null, id: string, name: VaultKeyName): 
     if (sealed && !Array.isArray(value)) throw new Error('not a list') // a book is a list: any other shape is not the book
     return { s: 'ok', value }
   } catch {
-    await quarantine(id, name, raw)
+    await quarantine(key, id, name, raw)
     return { s: 'unreadable' }
   }
 }
@@ -295,12 +322,13 @@ async function migrate(id: string, keyP: Promise<CryptoKey>): Promise<void> {
     pending.push(serialized(k, async () => {
       const key = await keyP
       const raw = getRaw(k)
-      if (raw === null || envelopeOf(raw)) return
-      if (!clearList(raw)) return await quarantine(id, name, raw)
-      const out = await seal(key, id, name, raw) // the raw string, not a re-serialised value
-      const e = envelopeOf(out)
-      if (!e || (await open(key, id, name, e)) !== raw) return
-      if (getRaw(k) === raw) localStorage.setItem(k, out) // one write replaces the clear copy; a full quota leaves it
+      if (inClear(raw)) {
+        if (clearList(raw)) await sealWhereItLies(key, id, name, k, raw) // one write replaces the clear copy; a full quota leaves it
+        else await quarantine(key, id, name, raw)
+      }
+      // Then the aside slot, through the same helper.
+      const q = unreadableKey(name, id)
+      await sealWhereItLies(key, id, name, q, getRaw(q))
     }))
   }
   await Promise.allSettled(pending) // every list's pass has ended, the ones that failed included
