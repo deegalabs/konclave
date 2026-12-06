@@ -1106,14 +1106,18 @@ fn beneficiary_add(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
         Ok(None) => return bad("no vault on this device", "no vault"),
         Err(r) => return r,
     };
+    let id = match new_id() {
+        Ok(id) => id,
+        Err(r) => return r,
+    };
     let b = crate::store::Beneficiary {
-        id: new_id(),
+        id,
         vault_id,
         name: input.name.trim().to_string(),
         address: input.address.trim().to_string(),
         memo: input.memo.unwrap_or_default(),
     };
-    if let Err(e) = store.save_beneficiary(&b) {
+    if let Err(e) = store.insert_beneficiary(&b) {
         return Response::json(
             500,
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
@@ -1291,8 +1295,12 @@ fn create_proposal(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
 
     // Build via the state machine (proposer = first approval), then persist.
     let proposal = Proposal::propose(input.proposer.clone(), vault.quorum);
+    let id = match new_id() {
+        Ok(id) => id,
+        Err(r) => return r,
+    };
     let rec = ProposalRecord {
-        id: new_id(),
+        id,
         vault_id: vault.id,
         kind: ProposalKind::Payment,
         state: proposal.state(),
@@ -1306,7 +1314,7 @@ fn create_proposal(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
         approvals: vec![input.proposer],
         refusals: vec![],
     };
-    if let Err(e) = store.save_proposal(&rec) {
+    if let Err(e) = store.insert_proposal(&rec) {
         return Response::json(
             500,
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
@@ -1523,8 +1531,12 @@ fn payroll_create(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
         .unwrap_or_else(|| format!("Folha - {} pagamentos", summary.count));
 
     let proposal = Proposal::propose(req.proposer.clone(), vault.quorum);
+    let id = match new_id() {
+        Ok(id) => id,
+        Err(r) => return r,
+    };
     let rec = ProposalRecord {
-        id: new_id(),
+        id,
         vault_id: vault.id,
         kind: ProposalKind::Payroll,
         state: proposal.state(),
@@ -1538,7 +1550,7 @@ fn payroll_create(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
         approvals: vec![req.proposer],
         refusals: vec![],
     };
-    if let Err(e) = store.save_proposal(&rec) {
+    if let Err(e) = store.insert_proposal(&rec) {
         return Response::json(
             500,
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
@@ -1680,7 +1692,7 @@ fn vote_proposal(cfg: &Config, id: &str, body: &[u8], approve: bool) -> Response
     updated.state = p.state();
     updated.approvals = p.approved_by();
     updated.refusals = p.refused_by();
-    if let Err(e) = store.save_proposal(&updated) {
+    if let Err(e) = store.update_proposal(&updated) {
         return Response::json(
             500,
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
@@ -1862,7 +1874,7 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
     let mut updated = rec;
     updated.state = p.state();
     updated.txid = outcome.txid.clone();
-    if let Err(e) = store.save_proposal(&updated) {
+    if let Err(e) = store.update_proposal(&updated) {
         return Response::json(
             500,
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
@@ -1877,11 +1889,15 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
     )
 }
 
-/// A short random hex id (public, non-secret) for a proposal.
-fn new_id() -> String {
-    let mut b = [0u8; 8];
-    let _ = getrandom::getrandom(&mut b);
-    b.iter().map(|x| format!("{x:02x}")).collect()
+/// A short random hex id (public, non-secret) for a proposal or a beneficiary. When the OS RNG
+/// fails it is the answer to send instead, and the caller writes nothing (#1044).
+fn new_id() -> Result<String, Response> {
+    crate::secrets::random_hex(8).map_err(|e| {
+        Response::json(
+            500,
+            &serde_json::json!({"error": "rng", "detail": format!("could not generate an id: {e}")}),
+        )
+    })
 }
 
 /// Wall-clock unix seconds (for expiry). `None` if the clock is before the epoch.
@@ -2017,14 +2033,14 @@ pub(crate) fn seed_demo(store: &mut Store) -> Result<(), crate::store::StoreErro
         approvals: vec!["Alice".into()],
         refusals: vec![],
     };
-    store.save_proposal(&example)?;
+    store.insert_proposal(&example)?;
 
     // A couple of example saved beneficiaries (address book).
     for (id, name, addr, memo) in [
         ("benef-1", "Prestador Infra", SLICE_ADDRESS, "infra mensal"),
         ("benef-2", "Design Estúdio", SLICE_ADDRESS, ""),
     ] {
-        store.save_beneficiary(&crate::store::Beneficiary {
+        store.insert_beneficiary(&crate::store::Beneficiary {
             id: id.into(),
             vault_id: "vault-slice".into(),
             name: name.into(),
@@ -2038,11 +2054,10 @@ pub(crate) fn seed_demo(store: &mut Store) -> Result<(), crate::store::StoreErro
 // ---- local-bridge security (anti CSRF / DNS-rebinding) ----
 
 /// A fresh, unguessable per-run token. Injected into the served HTML and required back on
-/// state-changing API requests (a header a cross-site page cannot forge).
-fn new_session_token() -> String {
-    let mut b = [0u8; 24];
-    let _ = getrandom::getrandom(&mut b);
-    b.iter().map(|x| format!("{x:02x}")).collect()
+/// state-changing API requests (a header a cross-site page cannot forge). An error when the OS RNG
+/// fails, so the bridge never runs behind a token anyone could compute (#1044).
+fn new_session_token() -> Result<String, crate::secrets::SecretError> {
+    crate::secrets::random_hex(24)
 }
 
 /// Does the `Host` (or an `Origin`'s host) point at our loopback? Accepts `localhost` /
@@ -2177,7 +2192,8 @@ fn handle_secured_uncached(
             }
         }
         match csrf_token {
-            Some(t) if constant_time_eq(t, session_token) => {}
+            // An empty token is never a valid one, whatever the request carries.
+            Some(t) if !session_token.is_empty() && constant_time_eq(t, session_token) => {}
             _ => {
                 return Response::json(403, &serde_json::json!({ "error": "missing_or_bad_token" }))
             }
@@ -2201,6 +2217,9 @@ fn handle_secured_uncached(
 
 /// Bind **127.0.0.1** only and serve requests serially (single local user).
 pub fn serve(cfg: Config, port: u16) -> std::io::Result<()> {
+    // Before binding: with no session token the bridge does not start at all (#1044).
+    let session_token =
+        new_session_token().map_err(|e| std::io::Error::other(format!("no session token: {e}")))?;
     let addr = format!("127.0.0.1:{port}");
     // A read and write timeout on every accepted connection, and a deadline on each body below:
     // the loop is serial, so one connection that stops sending would otherwise stop the bridge.
@@ -2214,12 +2233,11 @@ pub fn serve(cfg: Config, port: u16) -> std::io::Result<()> {
     );
     // The loop never ends on purpose; if it does, by a panic or otherwise, the process exits with
     // the same failure code as the public servers' workers.
-    konclave_http::run_in_place("konclave serve", || serve_on(&server, &cfg))
+    konclave_http::run_in_place("konclave serve", || serve_on(&server, &cfg, &session_token))
 }
 
 /// The bridge's request loop, apart from binding, so a test can drive it on a port of its own.
-fn serve_on(server: &tiny_http::Server, cfg: &Config) {
-    let session_token = new_session_token();
+fn serve_on(server: &tiny_http::Server, cfg: &Config, session_token: &str) {
     for mut req in server.incoming_requests() {
         let method = req.method().as_str().to_string();
         let url = req.url().to_string();
@@ -2282,7 +2300,7 @@ fn serve_on(server: &tiny_http::Server, cfg: &Config) {
         } else {
             handle_secured(
                 cfg,
-                &session_token,
+                session_token,
                 &method,
                 &url,
                 &body,
@@ -2446,7 +2464,13 @@ mod tests {
         use std::io::{Read, Write};
         let server = tiny_http::Server::http("127.0.0.1:0").expect("bind");
         let addr = server.server_addr().to_ip().expect("ip address");
-        std::thread::spawn(move || serve_on(&server, &cfg_with(tmp_db(), None)));
+        std::thread::spawn(move || {
+            serve_on(
+                &server,
+                &cfg_with(tmp_db(), None),
+                &new_session_token().unwrap(),
+            )
+        });
         let mut conn = std::net::TcpStream::connect(addr).expect("connect");
         conn.set_read_timeout(Some(std::time::Duration::from_secs(10)))
             .expect("timeout");
@@ -2477,7 +2501,13 @@ mod tests {
                 .unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tiny_http::Server::from_listener(listener, None).unwrap();
-        std::thread::spawn(move || serve_on(&server, &cfg_with(tmp_db(), None)));
+        std::thread::spawn(move || {
+            serve_on(
+                &server,
+                &cfg_with(tmp_db(), None),
+                &new_session_token().unwrap(),
+            )
+        });
         let mut stalled = std::net::TcpStream::connect(addr).unwrap();
         stalled
             .write_all(b"POST /api/x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 4096\r\n\r\n{")
@@ -2506,7 +2536,13 @@ mod tests {
                 .unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tiny_http::Server::from_listener(listener, None).unwrap();
-        std::thread::spawn(move || serve_on(&server, &cfg_with(tmp_db(), None)));
+        std::thread::spawn(move || {
+            serve_on(
+                &server,
+                &cfg_with(tmp_db(), None),
+                &new_session_token().unwrap(),
+            )
+        });
         std::thread::sleep(Duration::from_millis(700));
         let mut c = std::net::TcpStream::connect(addr).unwrap();
         c.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
@@ -2748,7 +2784,7 @@ mod tests {
                 .unwrap();
         }
         store
-            .save_proposal(&ProposalRecord {
+            .insert_proposal(&ProposalRecord {
                 id: id.into(),
                 vault_id: "v".into(),
                 kind: ProposalKind::Payment,
@@ -2801,7 +2837,7 @@ mod tests {
                 .unwrap();
         }
         store
-            .save_proposal(&ProposalRecord {
+            .insert_proposal(&ProposalRecord {
                 id: "sent".into(),
                 vault_id: "v".into(),
                 kind: ProposalKind::Payment,
@@ -2995,6 +3031,18 @@ mod tests {
             Some("nope"),
         );
         assert_eq!(bad.status, 403);
+        // A bridge holding an empty token accepts no request, not even one that sends it (#1044).
+        let empty = handle_secured(
+            &cfg,
+            "",
+            "POST",
+            "/api/payroll/preview",
+            b"{}",
+            Some("localhost"),
+            None,
+            Some(""),
+        );
+        assert_eq!(empty.status, 403);
     }
 
     #[test]
@@ -3158,7 +3206,7 @@ mod tests {
                     })
                     .unwrap();
                 store
-                    .save_beneficiary(&crate::store::Beneficiary {
+                    .insert_beneficiary(&crate::store::Beneficiary {
                         id: format!("{vid}-b"),
                         vault_id: vid.into(),
                         name: benef.into(),
@@ -3554,6 +3602,67 @@ mod tests {
         let list = handle(&cfg, "GET", "/api/proposals", b"");
         let n = body_json(&list)["proposals"].as_array().unwrap().len();
         assert_eq!(n, 2); // 1 seeded + 1 new
+    }
+
+    #[test]
+    fn a_create_without_randomness_answers_500_and_writes_nothing() {
+        // #1044: a failed RNG used to give the id 0000000000000000, and the store upserted it.
+        use crate::secrets::with_failing_rng;
+        let cfg = seeded_cfg(None);
+        let count = |path: &str, key: &str| {
+            body_json(&handle(&cfg, "GET", path, b""))[key]
+                .as_array()
+                .unwrap()
+                .len()
+        };
+        let (proposals, beneficiaries) = (
+            count("/api/proposals", "proposals"),
+            count("/api/beneficiaries", "beneficiaries"),
+        );
+        let creates: [(&str, &[u8]); 3] = [
+            (
+                "/api/proposals",
+                br#"{"proposer":"Ana","to_address":"u1recipientxxxxxxxxxxxxxxxxxxxxxxxx","value_zec":"0.25"}"#,
+            ),
+            (
+                "/api/payroll",
+                br#"{"proposer":"Ana","lines":[{"label":"Alice","address":"u1alice","value_zec":"0.0003"}]}"#,
+            ),
+            (
+                "/api/beneficiaries",
+                br#"{"name":"Nova","address":"u1nova","memo":"x"}"#,
+            ),
+        ];
+        for (path, body) in creates {
+            let r = with_failing_rng(|| handle(&cfg, "POST", path, body));
+            assert_eq!(r.status, 500, "{path}");
+            assert_eq!(body_json(&r)["error"], "rng", "{path}");
+        }
+        assert_eq!(count("/api/proposals", "proposals"), proposals);
+        assert_eq!(count("/api/beneficiaries", "beneficiaries"), beneficiaries);
+        // With the RNG back, the same create goes through.
+        let r = handle(&cfg, "POST", "/api/proposals", creates[0].1);
+        assert_eq!(r.status, 201);
+    }
+
+    #[test]
+    fn serve_does_not_start_without_randomness() {
+        // A started bridge never returns, so an answer within the timeout is a refusal to start.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let r = crate::secrets::with_failing_rng(|| serve(cfg_with(tmp_db(), None), port));
+            let _ = tx.send(r);
+        });
+        let e = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the bridge started without a session token")
+            .expect_err("the bridge started without a session token");
+        assert!(e.to_string().contains("no session token"), "{e}");
     }
 
     #[test]
@@ -3999,7 +4108,7 @@ mod tests {
             .unwrap();
         // A Ready proposal on that other vault.
         store
-            .save_proposal(&ProposalRecord {
+            .insert_proposal(&ProposalRecord {
                 id: "p-other".into(),
                 vault_id: "vault-other".into(),
                 kind: ProposalKind::Payment,
@@ -4124,7 +4233,7 @@ mod tests {
         let payroll = record_of("roll", ProposalKind::Payroll);
         let empty = record_of("empty", ProposalKind::Payroll);
         for r in [&payment, &payroll, &empty] {
-            store.save_proposal(r).unwrap();
+            store.insert_proposal(r).unwrap();
         }
         store
             .save_payroll_lines("roll", &[line("u1a"), line("u1b"), line("u1c")])
@@ -4158,7 +4267,7 @@ mod tests {
                 })
                 .unwrap();
             store
-                .save_proposal(&record_of("roll", ProposalKind::Payroll))
+                .insert_proposal(&record_of("roll", ProposalKind::Payroll))
                 .unwrap();
             let line = |a: &str| PayrollLine {
                 label: None,

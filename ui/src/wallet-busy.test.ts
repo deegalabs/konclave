@@ -115,13 +115,14 @@ describe('the screens keep what they had while the wallet is busy', () => {
     expect(src).toMatch(/setView\(\(v\) => nextBalanceView\(v, b\)\)/)
   })
   it('the dashboard and the receive screen keep their transactions while busy', () => {
-    const rcv = codeOf('./screens/Receive.tsx')
-    expect(rcv).toContain('readTransactions(')
-    // Receive sets its list only from an answer (`historyReadKind`), so busy and failed both keep it.
-    expect(rcv).toMatch(/if \(isHistoryAnswer\(r\)\) \{\s*setTxs\(r\)/)
-    expect(rcv).not.toMatch(/setTxs\(\(prev\)/)
-    // The dashboard too: only an answer replaces its list.
-    expect(codeOf('./screens/Dashboard.tsx')).toMatch(/if \(!isHistoryAnswer\(list\)\) return\s*setTxs\(list\)/)
+    // Both read the history through ONE hook, and neither keeps a reader of its own.
+    for (const f of ['./screens/Receive.tsx', './screens/Dashboard.tsx']) {
+      expect(codeOf(f)).toContain('useVaultHistory({')
+      expect(codeOf(f)).not.toContain('readTransactions(')
+      expect(codeOf(f)).not.toMatch(/setTxs\(/)
+    }
+    // The hook sets its list only from an answer, so busy and failed both keep it.
+    expect(codeOf('./useVaultHistory.ts')).toMatch(/if \(isHistoryAnswer\(r\)\) setTxs\(r\)/)
     // /net keeps its balance through a busy read too.
     expect(codeOf('./screens/NetVault.tsx')).toMatch(/setBalance\(\(prev\) => \(b === WALLET_BUSY \? prev :/)
     expect(codeOf('./api.ts')).not.toContain('export async function getTransactions')
@@ -152,7 +153,7 @@ describe('what the delta audit on 6445e5c asked to be pinned', () => {
   it('a busy read is not a load: no "not connected", no empty history', () => {
     expect(codeOf('./screens/Dashboard.tsx')).toMatch(/if \(b !== WALLET_BUSY\) setBalLoaded\(true\)/)
     // Receive tells busy, failed and answered apart in `historyReadKind` (receive-address.test.tsx).
-    expect(codeOf('./screens/Receive.tsx')).toMatch(/if \(isHistoryAnswer\(r\)\) \{\s*setTxs\(r\)\s*setTxLoaded\(true\)/)
+    expect(codeOf('./screens/Receive.tsx')).toMatch(/if \(isHistoryAnswer\(r\)\) \{\s*setTxLoaded\(true\)/)
   })
   it('the free-funds row says it does not know while no balance has been read, busy or syncing', () => {
     const src = codeOf('./ready-card.tsx')

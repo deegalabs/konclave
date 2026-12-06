@@ -311,3 +311,7 @@ button.rd-sectag:focus-visible { outline: 2px solid var(--accent); outline-offse
 .release-said { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); max-width: 62ch; }
 .release-line a, .release-said a { color: var(--text-muted); text-decoration: underline; text-underline-offset: 2px; }
 .release-line a:hover, .release-said a:hover { color: var(--accent); }
+/* The Settings notice of lists this device could not encrypt: room above it, apart from the header. */
+.still-in-clear { margin-top: 16px; }
+/* Its "Try again" while busy keeps the focus (aria-disabled, not disabled) and looks it. */
+.still-in-clear .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }

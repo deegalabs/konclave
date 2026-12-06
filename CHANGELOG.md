@@ -56,6 +56,31 @@ explicitly accepted.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The local bridge no longer makes an id, a session token or a ceremony directory without
+  randomness** (#1044). Each was made by ignoring an error from the operating system's random
+  generator, so a failed generator gave an all-zero value: every new proposal and beneficiary got
+  the same id, and the session token that guards the bridge's writes was a known value. Now a
+  create answers 500 and writes nothing, the bridge does not start without a session token, and a
+  ceremony stops when it cannot draw its directory's name.
+- **The local bridge never replaces a stored proposal or beneficiary when it creates one** (#1044).
+  Creating wrote through an insert-or-update, so a new record that reused a stored id overwrote it.
+  Creating now refuses an id already stored, and changing a proposal updates only one already
+  stored for the same vault, so neither path can do the other's job. The coordinator's store is not
+  changed here.
+- **The local bridge's key ceremony makes its working directories by the same rule as its other
+  private files.** The ceremony's temporary directory and the new vault's directory are now always
+  fresh and private to the user who runs the bridge, and the sealed files are written only as new
+  files. A vaults directory other users can write to is now refused, with the command that fixes
+  it. The rule lives once, in `orchestrator/src/secrets.rs`.
+- **The coordinator keeps its fallback server for a send when only two servers answer.** With two
+  servers answering, the coordinator took the point halfway between their heights as the network's
+  height and left out of a send any server more than three blocks from it, so two servers seven or
+  more blocks apart could leave a send with only the server it started on. The three-block limit
+  now applies only when at least three servers answer; with fewer, every server that answers on the
+  right network and branch stays a fallback.
+
 ## [0.26.0] 2026-11-30
 
 > **Services deployed when this was cut (2026-11-30):** coordinator `1d51a21b`, relay `e5a3e83ea511b6d5`.

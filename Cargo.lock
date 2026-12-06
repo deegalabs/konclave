@@ -3625,6 +3625,7 @@ dependencies = [
  "keyring",
  "konclave-http",
  "konclave-seal",
+ "libc",
  "orchard",
  "pasta_curves 0.5.2",
  "pczt",

@@ -136,12 +136,15 @@ describe('the history reader', () => {
 
 describe('Add funds reads through the reader, and not behind the unlock overlay', () => {
   const receive = codeOf('./screens/Receive.tsx')
+  const hook = codeOf('./useVaultHistory.ts')
 
   it('waits for the vault to be unlocked, and reads again the moment it is', () => {
     // The shared hook asks `needsUnlock` before the first read; the overlay's `locked` alone landed late.
     expect(receive).toMatch(/const readable = useVaultReadable\(\)/)
-    expect(receive).toMatch(/if \(!readable\) return\s*let on = true\s*const reader = historyReader<WalletTx>\(/)
-    expect(receive).toMatch(/\}, \[readable\]\)/)
+    expect(receive).toMatch(/useVaultHistory\(\{\s*enabled: \(\) => readable,\s*intervalMs: 15_000,/)
+    // The shared hook reads only while enabled, and again each time it turns on.
+    expect(hook).toMatch(/if \(!enabled\) return\s*let on = true\s*const reader = historyReader<WalletTx>\(/)
+    expect(hook).toMatch(/\}, \[enabled, o\.intervalMs\]\)/)
   })
 
   it('has no read schedule of its own', () => {
@@ -151,7 +154,8 @@ describe('Add funds reads through the reader, and not behind the unlock overlay'
     expect(receive.match(/setTimeout\(/g)).toEqual(['setTimeout('])
     expect(receive).toMatch(/setTimeout\(\(\) => setCopied\(null\), 1600\)/)
     expect(receive).not.toMatch(/inFlight|setInterval|retryTimer/)
-    expect(receive).toMatch(/const stop = startVisiblePoll\(reader\.tick, 15_000\)/)
-    expect(receive).toMatch(/reader\.stop\(\)/)
+    expect(receive).not.toMatch(/historyReader|startVisiblePoll/)
+    expect(hook).toMatch(/const stop = startVisiblePoll\(reader\.tick, o\.intervalMs\)/)
+    expect(hook).toMatch(/reader\.stop\(\)/)
   })
 })
