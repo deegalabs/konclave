@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useToast } from '../toast'
 import { SkeletonRoster } from '../skeleton'
 import { Dialog } from '../components'
@@ -8,7 +8,7 @@ import { PageHeader } from '../page'
 import { Identicon } from '../avatar'
 import { useT } from '../i18n'
 import {
-  getBeneficiaries, addBeneficiary, deleteBeneficiary, classifyAddress, shortAddr, humanError,
+  readPeople, discardUnreadablePeople, addBeneficiary, deleteBeneficiary, classifyAddress, shortAddr, humanError,
   getVault, vaultRefusalText, type Beneficiary,
 } from '../api'
 import { listVaults, type Governance } from '../storage'
@@ -53,6 +53,16 @@ export default function People() {
   const [loaded, setLoaded] = useState(false)
   // A read that failed is said, not drawn as an empty register (#320): null until it is known.
   const [unread, setUnread] = useState(false)
+  // What this device keeps does not open (not a failed read): the member may let it go.
+  const [cannotOpen, setCannotOpen] = useState(false)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
+  // Bumped after a confirmed discard has been read again: focus then lands on what the screen shows now.
+  const [landed, setLanded] = useState(0)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const landRef = useRef<HTMLDivElement>(null)
+  const offerRef = useRef<HTMLButtonElement>(null)
+  const [offerBack, setOfferBack] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [retrying, setRetrying] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -65,9 +75,11 @@ export default function People() {
   const shown = pinned ?? answered
 
   async function reload() {
-    const b = await getBeneficiaries(pinned)
+    const r = await readPeople(pinned)
+    const b = 'list' in r ? r.list : null
     if (b) setList(b)
     const failed = b === null
+    setCannotOpen('unavailable' in r && r.unavailable === 'unreadable')
     // A retry that fails again counts, so the message is said again and takes focus (ReadState).
     if (failed && loaded) setAttempt((a) => a + 1)
     setUnread(failed)
@@ -132,6 +144,26 @@ export default function People() {
     else toast.err(vaultRefusalText(t, res.error) ?? t('toast.personRemoveFailed', { name: b.name }))
   }
 
+  // The offer button goes away once the list reads; focus must not fall to the page with it.
+  useEffect(() => {
+    if (landed > 0) (nameRef.current ?? landRef.current)?.focus()
+  }, [landed])
+  // A discard that did not land: the offer was disabled while it ran, so focus comes back to it now.
+  useEffect(() => { if (offerBack > 0) offerRef.current?.focus() }, [offerBack])
+  async function doDiscard() {
+    setConfirmDiscard(false)
+    setDiscarding(true)
+    try {
+      const res = await discardUnreadablePeople(shown)
+      if (res.ok) {
+        if (res.discarded) toast.ok(t('toast.peopleDiscarded'))
+        else if (res.restored) toast.ok(t('toast.peopleRestored'))
+        await reload()
+        setLanded((n) => n + 1)
+      } else { toast.err(vaultRefusalText(t, res.error) ?? t('toast.peopleDiscardFailed')); setOfferBack((n) => n + 1) }
+    } finally { setDiscarding(false) }
+  }
+
   return (
     <>
       <main className="page">
@@ -141,11 +173,19 @@ export default function People() {
         {!loaded ? (
           <SkeletonRoster n={3} />
         ) : unread && list.length === 0 ? (
-          <ReadState title={t('people.unreadTitle')} failure={lastReadFailure('/api/beneficiaries')} attempt={attempt} busy={retrying} onRetry={() => void retry()} holds={t('people.holds')} />
+          <>
+            <ReadState title={t('people.unreadTitle')} failure={lastReadFailure('/api/beneficiaries')} attempt={attempt} busy={retrying} onRetry={() => void retry()} holds={cannotOpen ? '' : t('people.holds')} reason={cannotOpen ? t('error.storageUnreadable') : undefined} ghost={cannotOpen} />
+            {cannotOpen && (
+              <div className="mt-sm">
+                <p className="dim" id="people-discard-lead">{t('people.discardLead')}</p>
+                <button ref={offerRef} className="btn ghost sm-btn" aria-describedby="people-discard-lead" disabled={discarding} onClick={() => setConfirmDiscard(true)}>{t('people.discardOffer')}</button>
+              </div>
+            )}
+          </>
         ) : list.length === 0 ? (
-          <div className="empty-note mt">{t('people.empty')}</div>
+          <div className="empty-note mt" ref={landRef} tabIndex={-1}>{t('people.empty')}</div>
         ) : (
-          <div className="people mt">
+          <div className="people mt" ref={landRef} tabIndex={-1} aria-label={t('people.title')}>
             {/* A refresh that failed after a good read: the rows stay, the line above says so. */}
             {unread && <ReadState compact title={t('people.unreadTitle')} failure={lastReadFailure('/api/beneficiaries')} busy={retrying} onRetry={() => void retry()} />}
             {list.map((b) => (
@@ -172,7 +212,7 @@ export default function People() {
 
         <div className="mt">
           {/* While the list could not be read, a new person could duplicate one the member cannot see. */}
-          <button className="btn ghost sm-btn" disabled={unread && list.length === 0} title={unread && list.length === 0 ? t('people.registerLater') : undefined} onClick={() => (showForm ? cancelForm() : setShowForm(true))}>
+          <button className="btn ghost sm-btn" disabled={unread && list.length === 0} title={unread && list.length === 0 ? t(cannotOpen ? 'people.registerDiscardFirst' : 'people.registerLater') : undefined} onClick={() => (showForm ? cancelForm() : setShowForm(true))}>
             {showForm ? t('people.close') : t('people.register')}
           </button>
         </div>
@@ -182,7 +222,7 @@ export default function People() {
             <div className="klab">{editingId ? t('people.editPerson') : t('people.newPerson')}</div>
             <div className="doc-head">
               <label className="field inline"><span>{t('people.name')}</span>
-                <input className="input" placeholder={t('people.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} />
+                <input ref={nameRef} className="input" placeholder={t('people.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} />
               </label>
               <label className="field inline"><span>{t('people.address')}</span>
                 <input className="input mono" placeholder={t('people.addrPlaceholder')} value={address} onChange={(e) => setAddress(e.target.value)} />
@@ -203,11 +243,23 @@ export default function People() {
 
       </main>
 
+      {confirmDiscard && (
+        <Dialog className="unlock-overlay" cardClassName="unlock-card" labelledBy="discard-title" describedBy="discard-body" onClose={() => setConfirmDiscard(false)}>
+          <div className="klab">{t('people.discardEyebrow')}</div>
+          <h2 id="discard-title">{t('people.discardTitle')}</h2>
+          <p id="discard-body">{t('people.discardBody')}</p>
+          <div className="unlock-btns">
+            <button className="btn ghost" onClick={() => setConfirmDiscard(false)}>{t('common.cancel')}</button>
+            <button className="btn danger" onClick={() => void doDiscard()}>{t('people.discardAction')}</button>
+          </div>
+        </Dialog>
+      )}
+
       {confirmDel && (
-        <Dialog className="unlock-overlay" cardClassName="unlock-card" labelledBy="del-title" onClose={() => setConfirmDel(null)}>
+        <Dialog className="unlock-overlay" cardClassName="unlock-card" labelledBy="del-title" describedBy="del-body" onClose={() => setConfirmDel(null)}>
           <div className="klab">{t('people.confirmDeleteEyebrow')}</div>
           <h2 id="del-title">{confirmDel.name}</h2>
-          <p>{t('people.confirmDeleteBody')}</p>
+          <p id="del-body">{t('people.confirmDeleteBody')}</p>
           {gov === 'quorum' && <p className="hint">{t('gov.nudgeBeneficiaries')}</p>}
           <div className="unlock-btns">
             <button className="btn ghost" onClick={() => setConfirmDel(null)}>{t('common.cancel')}</button>
