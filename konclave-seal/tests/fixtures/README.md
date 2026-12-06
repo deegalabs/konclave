@@ -31,3 +31,13 @@ write messages, package encoding and digest, read-key hash, device keys), read b
 - SHA-256: `691f2df89e8dba97496dc0156e7bb6c93aece2884e19ab1750e94b9ead8c6271`.
 
 Never regenerate it from today's code: it is a record of what v0.26.0 produced.
+
+## sign_request_v2.json
+
+One SignRequest v2 (#821) sealed to two devices, read by the `sign_request` unit tests and by the
+browser binding's test (`ui/src/sign-request-v2.test.ts`), so both sides open the same bytes.
+
+- The plaintext is the hand-written `fx_content` of `src/sign_request.rs` (sighash `0x11` x 32, a
+  content hash `0x22` x 32, the PCZT `01 02 03 04`); a unit test pins `plaintext_hex` to it.
+- The wire was sealed once with `seal_v2` to the devices with secrets `0x42` x 32 and `0x43` x 32
+  (test keys, never a real device). Sealing is randomised, so it is not reproduced; it is opened.

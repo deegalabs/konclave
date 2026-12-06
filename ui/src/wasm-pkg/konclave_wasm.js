@@ -584,6 +584,26 @@ export class DeviceKey {
         return v3;
     }
     /**
+     * Open a SignRequest v2 (#821) sealed to this device: the one decoder of that wire, in
+     * `konclave_seal::sign_request`. Errors on another device's request, any tampering, a v1
+     * or plaintext message, and anything the strict decode refuses. Opening proves only that
+     * the request was sealed to this device's PUBLIC key, which anyone can do: it says nothing
+     * about who sent it. The signer recomputes the sighash from the PCZT, checks the PCZT
+     * against its own armed proposal, and decides from that proposal, never from this request,
+     * whether a content hash is required.
+     * @param {string} wire
+     * @returns {SignRequestV2}
+     */
+    openSignRequest(wire) {
+        const ptr0 = passStringToWasm0(wire, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.devicekey_openSignRequest(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return SignRequestV2.__wrap(ret[0]);
+    }
+    /**
      * @returns {Uint8Array}
      */
     publicBytes() {
@@ -933,6 +953,60 @@ export class Round1 {
     }
 }
 if (Symbol.dispose) Round1.prototype[Symbol.dispose] = Round1.prototype.free;
+
+/**
+ * An opened SignRequest v2: the sighash, the content hash when the proposal is content-bound,
+ * and the PCZT, as the coordinator sent them.
+ */
+export class SignRequestV2 {
+    static __wrap(ptr) {
+        const obj = Object.create(SignRequestV2.prototype);
+        obj.__wbg_ptr = ptr;
+        SignRequestV2Finalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        SignRequestV2Finalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_signrequestv2_free(ptr, 0);
+    }
+    /**
+     * @returns {Uint8Array | undefined}
+     */
+    get content() {
+        const ret = wasm.signrequestv2_content(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
+    }
+    /**
+     * @returns {Uint8Array}
+     */
+    get pczt() {
+        const ret = wasm.signrequestv2_pczt(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * @returns {Uint8Array}
+     */
+    get sighash() {
+        const ret = wasm.signrequestv2_sighash(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+}
+if (Symbol.dispose) SignRequestV2.prototype[Symbol.dispose] = SignRequestV2.prototype.free;
 
 /**
  * Test-only trusted-dealer 2-of-3, so JS can drive a ceremony end-to-end. The product
@@ -1959,6 +2033,9 @@ const RecoveryHelperFinalization = (typeof FinalizationRegistry === 'undefined')
 const Round1Finalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_round1_free(ptr, 1));
+const SignRequestV2Finalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_signrequestv2_free(ptr, 1));
 const TestVaultFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_testvault_free(ptr, 1));

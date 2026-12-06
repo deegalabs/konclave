@@ -9,8 +9,9 @@
 //! multiplies it by the signer count, which is what overflowed the relay's 128 KiB cap in #63. So
 //! the body is encrypted ONCE under a random key, and only that 32-byte key is sealed per device.
 //!
-//! `konclave-seal` deliberately does not host this: it does cryptography, not wire formats, and
-//! giving it serde to carry a JSON shape would put the boundary in the wrong place.
+//! The box rule itself (`seal_key_box` / `open_key_box`) lives in `konclave-seal`, which the v2
+//! signing request (`konclave_seal::sign_request`) also boxes through; this module keeps the v1
+//! hex JSON shape.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -58,9 +59,9 @@ pub fn seal_to_devices(
         let pk: [u8; 32] = hexdec(ph, "device pubkey")?
             .try_into()
             .map_err(|_| "device pubkey must be 32 bytes".to_string())?;
-        // AAD = the recipient's own pubkey, so a box cannot be lifted out of one device's slot and
-        // replayed into another's.
-        let sealed_key = konclave_seal::seal(&pk, &key, &pk).map_err(|e| format!("seal: {e}"))?;
+        // The box rule (AAD = the recipient's own pubkey) lives in konclave-seal, once.
+        let sealed_key =
+            konclave_seal::seal_key_box(&pk, &key).map_err(|e| format!("seal: {e}"))?;
         // Filed under the one spelling of the key a device looks itself up by (lower case), however
         // the registry spelled it.
         boxes.insert(hexenc(&pk), hexenc(&sealed_key));
