@@ -174,6 +174,106 @@ pub fn max_signable_actions(devices: usize) -> usize {
     max_signable_actions_in(devices, RequestVersion::V1)
 }
 
+/// What the devices a request is sealed to say they read, for choosing its version (#821): `V1`
+/// whenever it carries the payment and the payment is not content-bound; otherwise `V2`, if at least
+/// `threshold` of them declare it. Counted over the request's recipients, never over the registry: a
+/// record no request is sealed to reads nothing, and a request that goes out unsealed has none. The declarations are unauthenticated hints (see
+/// [`crate::helper::DeviceRecord::reads_sign_request`]): a false one can only keep a payment from
+/// being signed, never change what is signed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RequestReaders {
+    /// Per distinct recipient key: the newest request version it says it reads.
+    pub declared: Vec<Option<u16>>,
+    pub threshold: u16,
+}
+
+impl RequestReaders {
+    /// Of `recipients`, the keys a request is sealed to (none when it goes out unsealed). A key named
+    /// twice counts once, and a key on several records reads only what every one of them declares.
+    pub fn for_recipients(
+        records: &[crate::helper::DeviceRecord],
+        recipients: &[String],
+        threshold: u16,
+    ) -> RequestReaders {
+        let mut keys: Vec<&String> = Vec::new();
+        for key in recipients {
+            if !keys.iter().any(|k| crate::helper::same_key(k, key)) {
+                keys.push(key);
+            }
+        }
+        let declared = keys
+            .iter()
+            .map(|key| {
+                records
+                    .iter()
+                    .filter(|r| crate::helper::same_key(&r.comms, key))
+                    .map(|r| r.reads_sign_request)
+                    .reduce(|a, b| a.zip(b).map(|(a, b)| a.min(b)))
+                    .flatten()
+            })
+            .collect();
+        RequestReaders {
+            declared,
+            threshold,
+        }
+    }
+
+    fn reads_v2(v: &Option<u16>) -> bool {
+        v.is_some_and(|v| v >= 2)
+    }
+
+    fn a_quorum_reads_v2(&self) -> bool {
+        self.declared.iter().filter(|v| Self::reads_v2(v)).count() >= self.threshold.max(1) as usize
+    }
+
+    /// The most actions a send of this vault can carry, sealed to `devices` devices: the largest
+    /// count [`Self::version_for`] gives a version, so the two can never disagree.
+    pub fn cap(&self, devices: usize, content_bound: bool) -> usize {
+        let mut caps =
+            [RequestVersion::V1, RequestVersion::V2].map(|v| max_signable_actions_in(devices, v));
+        caps.sort_unstable_by(|a, b| b.cmp(a));
+        caps.into_iter()
+            .find(|&n| self.version_for(n, devices, content_bound).is_some())
+            .unwrap_or(0)
+    }
+
+    /// The version a transaction of `actions` actions goes out in, sealed to `devices` devices, or
+    /// `None` when neither version can carry it to enough devices. The first whenever it carries the
+    /// payment and the payment is not content-bound, even if every device says it reads the second:
+    /// that report is not authenticated, so a member could claim it for every seat and stall every
+    /// payment on a request no device reads.
+    pub fn version_for(
+        &self,
+        actions: usize,
+        devices: usize,
+        content_bound: bool,
+    ) -> Option<RequestVersion> {
+        self.choose(Some(actions), devices, content_bound)
+    }
+
+    /// The version for a transaction whose actions cannot be counted: the first, whose size check
+    /// then judges it, unless the payment is content-bound, which never goes out in the first.
+    pub fn version_for_uncounted(&self, content_bound: bool) -> Option<RequestVersion> {
+        self.choose(None, 0, content_bound)
+    }
+
+    /// The one rule behind both: `None` actions is a count that could not be made.
+    fn choose(
+        &self,
+        actions: Option<usize>,
+        devices: usize,
+        content_bound: bool,
+    ) -> Option<RequestVersion> {
+        let v1_carries =
+            actions.is_none_or(|a| a <= max_signable_actions_in(devices, RequestVersion::V1));
+        if !content_bound && v1_carries {
+            return Some(RequestVersion::V1);
+        }
+        let v2_fits = actions? <= max_signable_actions_in(devices, RequestVersion::V2);
+        (self.a_quorum_reads_v2() && v2_fits).then_some(RequestVersion::V2)
+    }
+}
+
 /// A transaction too large to be signed in one request: it carries `actions` and the request can
 /// carry at most `max`. `payroll` says which plan it is, so the app words the remedy for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1217,6 +1317,165 @@ mod tests {
     fn a_second_request_never_goes_out_unsealed() {
         let req = SignRequest::from_signing_input(&ironwood_input(), &[1, 2, 3]);
         assert!(seal_request_wire_in(&req, &[], RequestVersion::V2).is_err());
+    }
+
+    fn readers(declared: &[Option<u16>], threshold: u16) -> RequestReaders {
+        RequestReaders {
+            declared: declared.to_vec(),
+            threshold,
+        }
+    }
+
+    // The second request only for a payment the first cannot carry, or a content-bound one, and only
+    // if a quorum's devices read it. Until the devices' reports are authenticated, "every device reads
+    // it" does not move a payment the first carries (design Q2', amended 2026-12-06).
+    #[test]
+    fn the_version_follows_what_the_devices_read() {
+        use RequestVersion::{V1, V2};
+        let d = 3;
+        let v1 = max_signable_actions_in(d, V1);
+        let v2 = max_signable_actions_in(d, V2);
+        let all = readers(&[Some(2), Some(2), Some(2)], 2);
+        let quorum = readers(&[Some(2), Some(3), None], 2);
+        let below = readers(&[Some(2), Some(1), None], 2);
+        let none = RequestReaders::default();
+
+        assert_eq!(all.version_for(1, d, false), Some(V1));
+        assert_eq!(all.version_for(v1, d, false), Some(V1));
+        assert_eq!(all.version_for(v1 + 1, d, false), Some(V2));
+        assert_eq!(all.version_for(v2, d, false), Some(V2));
+        assert_eq!(all.version_for(v2 + 1, d, false), None);
+        assert_eq!(all.cap(d, false), v2);
+
+        assert_eq!(
+            quorum.version_for(v1, d, false),
+            Some(V1),
+            "lagging device still reads it"
+        );
+        assert_eq!(quorum.version_for(v1 + 1, d, false), Some(V2));
+        assert_eq!(quorum.version_for(v1, d, true), Some(V2), "content-bound");
+        assert_eq!(quorum.cap(d, false), v2);
+        assert_eq!(quorum.cap(d, true), v2);
+
+        assert_eq!(below.version_for(v1, d, false), Some(V1));
+        assert_eq!(below.version_for(v1 + 1, d, false), None);
+        assert_eq!(
+            below.version_for(1, d, true),
+            None,
+            "content-bound needs the second"
+        );
+        assert_eq!(below.cap(d, false), v1);
+        assert_eq!(
+            below.cap(d, true),
+            0,
+            "content-bound and nothing to carry it"
+        );
+
+        assert_eq!(none.version_for(v1, d, false), Some(V1));
+        assert_eq!(none.version_for(1, d, true), None);
+        assert_eq!(none.cap(d, false), v1);
+
+        // No devices: the plaintext first request only, whatever the records say.
+        assert_eq!(all.version_for(1, 0, false), Some(V1));
+        assert_eq!(all.cap(0, false), max_signable_actions_in(0, V1));
+        // A threshold of 0 still needs one device to read it.
+        assert_eq!(readers(&[None], 0).version_for(v1 + 1, 1, false), None);
+    }
+
+    // A report is not authenticated: whoever can register for a seat can claim its device reads the
+    // second request. A member who claims it for every seat must not move a payment the first carries
+    // onto the second, which today's devices do not read: every payment would stall.
+    #[test]
+    fn a_forged_report_on_every_seat_leaves_a_first_sized_payment_on_the_first() {
+        use RequestVersion::V1;
+        let comms = ["aa", "bb", "cc"].map(String::from);
+        let records: Vec<_> = (0u16..3)
+            .map(|i| record(&comms[i as usize], i + 1, Some(2)))
+            .collect();
+        let forged = RequestReaders::for_recipients(&records, &comms, 2);
+        for d in [1, 3, crate::helper::MAX_SEATS as usize] {
+            for actions in [1, max_signable_actions_in(d, V1)] {
+                assert_eq!(
+                    forged.version_for(actions, d, false),
+                    Some(V1),
+                    "{d} devices"
+                );
+            }
+        }
+    }
+
+    // A transaction whose actions cannot be counted goes out in the first, which its size check then
+    // judges; a content-bound one never does, whatever the devices say they read.
+    #[test]
+    fn an_uncounted_transaction_goes_out_in_the_first_unless_it_is_content_bound() {
+        let all = RequestReaders {
+            declared: vec![Some(2); 3],
+            threshold: 2,
+        };
+        let none = RequestReaders {
+            declared: vec![None; 3],
+            threshold: 2,
+        };
+        for r in [&all, &none] {
+            assert_eq!(r.version_for_uncounted(false), Some(RequestVersion::V1));
+            assert_eq!(r.version_for_uncounted(true), None);
+        }
+    }
+
+    fn record(comms: &str, seat: u16, reads: Option<u16>) -> crate::helper::DeviceRecord {
+        crate::helper::DeviceRecord {
+            comms: comms.to_string(),
+            seat: Some(seat),
+            write: None,
+            fee_from: None,
+            reads_sign_request: reads,
+        }
+    }
+
+    // The readers are the request's recipients, not the registry. An older 2-of-3 vault with two seats
+    // registered goes out unsealed, so no device reads the second request whatever the two declare.
+    #[test]
+    fn only_the_devices_a_request_is_sealed_to_are_counted() {
+        use RequestVersion::{V1, V2};
+        let (a, b, c) = ("aa".repeat(32), "bb".repeat(32), "cc".repeat(32));
+        let records = [record(&a, 1, Some(2)), record(&b, 2, Some(2))];
+        let unsealed = RequestReaders::for_recipients(&records, &[], 2);
+        assert_eq!(unsealed.cap(3, false), max_signable_actions_in(3, V1));
+        assert_eq!(unsealed.version_for(1, 0, true), None);
+
+        // A key named twice is one device, not two toward the quorum.
+        let twice = RequestReaders::for_recipients(&records, &[a.clone(), a.to_uppercase()], 2);
+        assert_eq!(twice.declared, vec![Some(2)]);
+        let v1 = max_signable_actions_in(2, V1);
+        assert_eq!(
+            twice.version_for(v1 + 1, 2, false),
+            None,
+            "one device toward a quorum of two"
+        );
+        let quorum = RequestReaders::for_recipients(
+            &[record(&a, 1, Some(2)), record(&c, 3, None)],
+            &[a.clone(), a.clone(), c.clone()],
+            2,
+        );
+        assert_eq!(
+            quorum.version_for(v1 + 1, 2, false),
+            None,
+            "one reader is not two"
+        );
+        let two = RequestReaders::for_recipients(&records, &[a.clone(), b.clone()], 2);
+        assert_eq!(two.version_for(v1 + 1, 2, false), Some(V2));
+
+        // A key on two records reads only what both declare; a record nobody is sealed to is not read.
+        let shared = [
+            record(&a, 1, Some(2)),
+            record(&a, 2, Some(1)),
+            record(&b, 3, Some(2)),
+        ];
+        let r = RequestReaders::for_recipients(&shared, std::slice::from_ref(&a), 1);
+        assert_eq!(r.declared, vec![Some(1)]);
+        let r =
+            RequestReaders::for_recipients(&[record(&a, 1, Some(2)), record(&a, 2, None)], &[a], 1);
+        assert_eq!(r.declared, vec![None]);
     }
 
     #[test]
