@@ -80,6 +80,16 @@ explicitly accepted.
   more blocks apart could leave a send with only the server it started on. The three-block limit
   now applies only when at least three servers answer; with fewer, every server that answers on the
   right network and branch stays a fallback.
+- **A tie between servers reporting different network branches no longer moves the coordinator off
+  a server that answers.** When as many servers reported one branch as another, the coordinator went
+  with the branch of the first server in its list and treated the server it was using as failed, so
+  with two servers the first one could take over from a healthy second one on its word alone. A tie
+  now goes to the branch of the server in use when it answers on the right network, and a new
+  vault's birthday is read from that same branch. Nothing else reads a tie as a verdict: a send now
+  also falls back to the servers of every tied branch it would have left out, after every server it
+  would have tried without the tie, and `/api/health` reports the `ok` of every server on a tied
+  branch as `null`. A strict majority still
+  decides.
 
 ## [0.26.0] 2026-11-30
 
