@@ -297,7 +297,7 @@ section is live from then at the latest.
 - **A send no longer fails because one light-client server stops answering.** The broadcast goes to the server the send
   has been using; if that server cannot be reached, or the attempt does not answer within its time limit, the same
   signed transaction goes to the next configured server that is within 3 blocks of the median, within three minutes in
-  all. A failure after the transaction was handed to a server is reported as it is and not tried elsewhere. When no server takes it after a time-out, the answer says the
+  all. Every server's answer is handled the same way. When no server takes it after a time-out, the answer says the
   transaction may have reached the network and not to send it again before checking, and the attempt record stays, as
   it does for any broadcast error.
 

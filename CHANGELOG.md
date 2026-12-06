@@ -90,6 +90,10 @@ explicitly accepted.
   would have tried without the tie, and `/api/health` reports the `ok` of every server on a tied
   branch as `null`. A strict majority still
   decides.
+- **A send handles every light-client server's answer the same way.** The same signed transaction
+  goes through the configured servers, within three minutes in all. If no server
+  takes it, the app still says the payment may or may not have reached the network, keeps the
+  attempt on record, and the coordinator's log names what each server answered.
 
 ## [0.26.0] 2026-11-30
 
