@@ -187,7 +187,7 @@ pub fn seal_v2(r: &SignRequestV2, device_pubs: &[[u8; 32]]) -> Result<String, St
     .map_err(|e| e.to_string())
 }
 
-pub fn open_v2(device: &crate::DeviceKey, wire: &str) -> Result<SignRequestV2, String> {
+pub(crate) fn open_v2(device: &crate::DeviceKey, wire: &str) -> Result<SignRequestV2, String> {
     let w: WireIn = serde_json::from_str(wire).map_err(|e| format!("sign request: {e}"))?;
     if w.kind != KIND {
         return Err(format!("sign request: kind {:?} is not {KIND}", w.kind));
