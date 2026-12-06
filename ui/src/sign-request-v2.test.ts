@@ -68,6 +68,18 @@ describe('signing request, read in WASM', () => {
 
   // Until the signer is switched over (the next slice), nothing in the app calls the WASM reader: a
   // coordinator cannot reach it before the device-side checks that must come with it.
+  // `readSignRequest` anywhere; `openEnvelope` only off an object (`.x`, `['x']`, `{ x } =`),
+  // since the browser's own envelope reader shares that name until the next slice removes it.
+  const CALLS_THE_BINDING = /\breadSignRequest\b|\.openEnvelope\b|\[\s*['"`]openEnvelope['"`]\s*\]|\b(?:const|let|var)\s*\{[^}]*\bopenEnvelope\b[^}]*\}\s*=/
+  it('the caller scan catches a call, a bracket and a destructuring, and not the browser reader', () => {
+    for (const c of ['key.readSignRequest(w)', "k['readSignRequest'](w)", 'const { readSignRequest } = k',
+      'key.openEnvelope(kind, w)', "k['openEnvelope'](kind, w)", 'const { openEnvelope } = key']) {
+      expect(CALLS_THE_BINDING.test(c), c).toBe(true)
+    }
+    for (const c of ["import { openEnvelope } from './envelope'", 'openEnvelope(env, key, pub)']) {
+      expect(CALLS_THE_BINDING.test(c), c).toBe(false)
+    }
+  })
   it('has no caller in the app yet', () => {
     const dir = fileURLToPath(new URL('.', import.meta.url))
     const callers: string[] = []
@@ -76,7 +88,7 @@ describe('signing request, read in WASM', () => {
       for (const e of readdirSync(d, { withFileTypes: true })) {
         const p = `${d}/${e.name}`
         if (e.isDirectory()) { if (e.name !== 'wasm-pkg') walk(p) }
-        else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) && (read++, /\.(readSignRequest|openEnvelope)\(/.test(codeAt(p)))) callers.push(p)
+        else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) && (read++, CALLS_THE_BINDING.test(codeAt(p)))) callers.push(p)
       }
     }
     walk(dir)
