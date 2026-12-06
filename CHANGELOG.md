@@ -74,6 +74,12 @@ explicitly accepted.
   fresh and private to the user who runs the bridge, and the sealed files are written only as new
   files. A vaults directory other users can write to is now refused, with the command that fixes
   it. The rule lives once, in `orchestrator/src/secrets.rs`.
+- **The coordinator keeps its fallback server for a send when only two servers answer.** With two
+  servers answering, the coordinator took the point halfway between their heights as the network's
+  height and left out of a send any server more than three blocks from it, so two servers seven or
+  more blocks apart could leave a send with only the server it started on. The three-block limit
+  now applies only when at least three servers answer; with fewer, every server that answers on the
+  right network and branch stays a fallback.
 
 ## [0.26.0] 2026-11-30
 
