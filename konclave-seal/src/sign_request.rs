@@ -237,6 +237,7 @@ struct V1 {
 }
 
 #[derive(Deserialize)]
+#[serde(try_from = "serde_json::Value")]
 struct V1Spend {
     #[allow(dead_code)]
     index: u32,
@@ -244,8 +245,29 @@ struct V1Spend {
     alpha: String,
 }
 
+#[derive(Deserialize)]
+struct V1SpendFields {
+    index: u32,
+    alpha: String,
+}
+
+impl TryFrom<serde_json::Value> for V1Spend {
+    type Error = String;
+    /// A spend must be an object, as the browser parser required.
+    fn try_from(v: serde_json::Value) -> Result<Self, String> {
+        if !v.is_object() {
+            return Err("spend is not a JSON object".into());
+        }
+        let f: V1SpendFields = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        Ok(V1Spend {
+            index: f.index,
+            alpha: f.alpha,
+        })
+    }
+}
+
 fn read_v1(json: &[u8], sealed: bool) -> Result<Read, String> {
-    let r: V1 = serde_json::from_slice(json).map_err(|e| format!("sign request v1: {e}"))?;
+    let r: V1 = crate::envelope::from_object(json, "sign request v1")?;
     if r.kind != V1_KIND {
         return Err(format!(
             "sign request v1: kind {:?} is not {V1_KIND}",
@@ -269,7 +291,7 @@ struct KindOnly {
 /// The one reader of a signing request on the device: v2 (sealed, always), v1 sealed in the hex
 /// envelope, and v1 plaintext. Every failure is an `Err`, and the caller passes the message over.
 pub fn read(device: &crate::DeviceKey, wire: &str) -> Result<Read, String> {
-    let k: KindOnly = serde_json::from_str(wire).map_err(|e| format!("sign request: {e}"))?;
+    let k: KindOnly = crate::envelope::from_object(wire.as_bytes(), "sign request")?;
     match k.kind.as_str() {
         KIND => open_v2(device, wire).map(|r| Read {
             sighash: r.sighash,
@@ -733,5 +755,25 @@ mod tests {
             "other kind"
         );
         assert!(read(&d, "not json").is_err());
+    }
+
+    #[test]
+    fn read_refuses_a_request_or_a_spend_written_as_a_json_array() {
+        // serde reads a struct from an array in field order; the browser parser took only objects.
+        let d = DeviceKey::from_secret_bytes(&[5; 32]);
+        let good = "11".repeat(32);
+        let inner_array = format!(r#"["{V1_KIND}","{good}",[],"aa"]"#);
+        assert!(
+            read(&d, &v1_sealed(&inner_array, &[&d])).is_err(),
+            "sealed v1 whose request is an array"
+        );
+        let spend_array =
+            format!(r#"{{"kind":"{V1_KIND}","sighash":"{good}","spends":[[0,"x"]],"pczt_hex":"aa"}}"#);
+        assert!(read(&d, &spend_array).is_err(), "spend as an array");
+        assert!(
+            read(&d, &format!(r#"["{V1_KIND}","{good}",[],"aa"]"#)).is_err(),
+            "plaintext v1 as an array"
+        );
+        assert!(read(&d, &format!(r#"["{V1_KIND}"]"#)).is_err(), "kind alone in an array");
     }
 }

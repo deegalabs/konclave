@@ -9,8 +9,19 @@
 //! Lenient where the browser reader it replaces was lenient (fields beyond the three are ignored,
 //! box keys are looked up by this device's lower-case public key), strict where it opens.
 
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+
+/// Decode `json` as `T` only when it is a JSON object, as the browser readers required. serde
+/// reads a struct from an array too, in field order, which would take a shape they refused.
+pub(crate) fn from_object<T: DeserializeOwned>(json: &[u8], what: &str) -> Result<T, String> {
+    let v: serde_json::Value = serde_json::from_slice(json).map_err(|e| format!("{what}: {e}"))?;
+    if !v.is_object() {
+        return Err(format!("{what}: not a JSON object"));
+    }
+    serde_json::from_value(v).map_err(|e| format!("{what}: {e}"))
+}
 
 #[derive(Deserialize)]
 struct Envelope {
@@ -24,7 +35,7 @@ struct Envelope {
 /// What it proves is that the box was sealed to this device's public key, which anyone can do: it
 /// says nothing about who sealed it. The caller judges the plaintext as it would an unsealed one.
 pub fn open_envelope(device: &crate::DeviceKey, kind: &str, wire: &str) -> Result<Vec<u8>, String> {
-    let e: Envelope = serde_json::from_str(wire).map_err(|e| format!("envelope: {e}"))?;
+    let e: Envelope = from_object(wire.as_bytes(), "envelope")?;
     if e.kind != kind {
         return Err(format!("envelope: kind {:?} is not {kind}", e.kind));
     }
@@ -120,5 +131,14 @@ mod tests {
         let mut v: serde_json::Value = serde_json::from_str(&seal("k", b"x", &[&a])).unwrap();
         v["extra"] = 1.into();
         assert_eq!(open_envelope(&a, "k", &v.to_string()).unwrap(), b"x");
+    }
+
+    #[test]
+    fn an_envelope_written_as_a_json_array_is_refused() {
+        // serde reads a struct from an array in field order; the browser reader took only objects.
+        let a = DeviceKey::from_secret_bytes(&[1; 32]);
+        let v: serde_json::Value = serde_json::from_str(&seal("k", b"x", &[&a])).unwrap();
+        let arr = serde_json::json!([v["kind"], v["body"], v["boxes"]]).to_string();
+        assert!(open_envelope(&a, "k", &arr).is_err());
     }
 }
