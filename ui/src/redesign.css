@@ -305,6 +305,12 @@ button.rd-sectag:focus-visible { outline: 2px solid var(--accent); outline-offse
 .rd-vlabel-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; min-height: 32px; }
 .rd-vlabel-row .rd-vlabel { margin: 0; }
 .rd-free { display: contents; }
+/* #605: the build line under the unlock buttons, quiet and readable. */
+.release-line, .unlock-card .release-line { margin: 14px 0 0; font-size: 12px; color: var(--text-muted); text-align: right; }
+/* What the Settings section says about itself: body text, not a mono hint (the most trust-critical lines there). */
+.release-said { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); max-width: 62ch; }
+.release-line a, .release-said a { color: var(--text-muted); text-decoration: underline; text-underline-offset: 2px; }
+.release-line a:hover, .release-said a:hover { color: var(--accent); }
 /* The Settings notice of lists this device could not encrypt: room above it, apart from the header. */
 .still-in-clear { margin-top: 16px; }
 /* Its "Try again" while busy keeps the focus (aria-disabled, not disabled) and looks it. */

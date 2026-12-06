@@ -18,6 +18,7 @@ import { enrolPrf } from '../prf-wrap'
 import { DENIAL_COPY } from '../prf-denial-copy'
 import { readSecretFor } from '../session'
 import { buildVaultBackup, incompleteNotices } from '../build-backup'
+import { ReleaseCheck } from '../release-check'
 import { sealAgain, stillInClear } from '../vault-local'
 import { getVault, health, shortAddr, deleteVault, IS_NET, type Vault } from '../api'
 import { getSelectedVault, pinnedAnswer, refusalKey, shownVault } from '../shown-vault'
@@ -650,6 +651,11 @@ export default function Settings() {
       </section>
       </div>
       </>}
+      {/* Which build this is and where its release page is: the same for every vault, so it sits
+          outside the wait on the coordinator above and waits on nothing (#605). */}
+      <div className="set-body">
+        <ReleaseCheck />
+      </div>
 
       {confirming && vault && (
         <RemoveVaultDialog id={vault.id}

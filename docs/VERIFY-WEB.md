@@ -4,8 +4,10 @@ On the web, Konclave only lives at www.konclave.xyz. Check the address bar first
 that what that address serves is a release we published, file by file, without trusting the page
 itself.
 
-The footer's version and commit are what the page says about itself, and a modified page can say
-the same. The check below is made outside the page.
+The version and commit in the footer, in Settings and on the unlock screens, and the links there (to
+this version's release page in Settings, and to this guide), are what the page says about itself, and
+a modified page can say the same. The page makes no request to show them. The check below is made outside the
+page.
 
 ## The check
 
