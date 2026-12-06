@@ -677,7 +677,7 @@ impl Servers {
             }
         }
         // Then, in a branch tie, the servers of the tied branches the rule above left out, after every
-        // server it kept: a refusal ends the fallback, so an unvetted server never goes first.
+        // server it kept: a vetted server is tried before one the tie leaves undecided.
         for &i in &a.tied {
             let host = &self.list[i];
             if !out.contains(host) {
@@ -738,36 +738,53 @@ impl Servers {
     }
 }
 
-/// What a failed attempt allows. `Some(true)`: our own deadline stopped it, so the server may have
-/// received the transaction, and it is tried on the next server. `Some(false)`: the engine could not be
-/// started, or exited before it got to sending, so nothing was sent anywhere. `None`: anything else,
-/// and above all a non-zero exit AFTER the engine said it was sending: the server answered or the link
-/// failed mid-send, and a different server will not change what the network has already heard. Those surface as the tool's own error. (What a server refuses is not
-/// read from the engine's wording: it varies by server software, and a rule that depends on it would
-/// retry what the network has already answered.)
+/// What a failed attempt allows: `Some(_)` tries the same bytes on the next server, and the flag says
+/// whether the failure leaves the transaction in doubt. `Some(true)`: our own deadline stopped it, so
+/// the server may have received it. `Some(false)`: the engine could not be started, or it exited non
+/// zero, before or after it said `Sending transaction...`. Before, nothing was sent anywhere. After, the server
+/// answered or the link failed: one server's answer is not taken for the network's, since a server
+/// can refuse what the others accept, and the same bytes are the same txid, so the next server never
+/// makes a second transaction. That is not doubt: when every server refuses, the error is the last
+/// server's own text. `None`: anything else, which a different server will not change. (What a server
+/// refuses is not read from the engine's wording: it varies by server software.)
 fn retry(e: &ToolError) -> Option<bool> {
     match e {
         ToolError::Io(io) if io.kind() == std::io::ErrorKind::TimedOut => Some(true),
-        ToolError::Spawn { .. } => Some(false),
-        // The engine stopped before it got to sending: it connects to the server first and prints
-        // [`SENDING`] only once connected and holding the transaction, so a non-zero exit without that
-        // line (connection refused, DNS, TLS) sent nothing anywhere, and the next server may work.
-        ToolError::NonZero { stdout, .. } if !stdout.contains(SENDING) => Some(false),
+        ToolError::Spawn { .. } | ToolError::NonZero { .. } => Some(false),
         _ => None,
     }
+}
+
+/// One attempt's error for the log: the wallet's path (it holds the whole vault id) replaced, and line
+/// breaks flattened by [`crate::helper::loggable`], since part of the text comes from a server. The
+/// vault id, read from the path, is also masked if the engine printed the path in another form.
+fn attempt_text(wallet_dir: &str, e: &ToolError) -> String {
+    let text = e.to_string();
+    let text = if wallet_dir.is_empty() {
+        text
+    } else {
+        text.replace(wallet_dir, "<wallet>")
+    };
+    // The hosted wallet lives at `<vaults>/<vault id>/wallet`, so the id is the parent folder's name;
+    // `loggable` then masks it in whatever form the path was printed, and flattens line breaks.
+    let id = Path::new(wallet_dir)
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    crate::helper::loggable(id, &text)
 }
 
 /// The line `zcash-devtool pczt send` prints right before it sends, after it has connected to the
 /// server and extracted the transaction (read at zcash/zcash-devtool
 /// 0b3436bb8d235c67cd36b800cb45a7b1b489c415, src/commands/pczt/send.rs: `println!("Sending
-/// transaction...")`, after `connection.connect` and the extraction). Re-read it on every devtool
-/// bump: if the wording changes, a failed send on a reachable server is retried on the next one (the
-/// same bytes, so never a second transaction), and a fast connection failure still fails over.
+/// transaction...")`, after `connection.connect` and the extraction). The broadcast does not depend on
+/// it (a non-zero exit fails over either side of it); tests use it to stand in for the engine.
+#[cfg(test)]
 pub(crate) const SENDING: &str = "Sending transaction...";
 
-/// Broadcast `signed` (the same bytes every time) starting on `start`, and, only when an attempt was
-/// stopped at OUR deadline, or the engine could not start or exited before it said [`SENDING`], on the
-/// next server of
+/// Broadcast `signed` (the same bytes every time) starting on `start`, and, when an attempt was
+/// stopped at OUR deadline, or the engine could not start or exited non zero, on the next server of
 /// [`Servers::broadcast_order`]; any other failure stops it and is the tool's error. THE one place a transaction is sent: both send paths call it, and `send_with` still sees one
 /// call and one result. Rebroadcasting the identical transaction is not signing again: same bytes,
 /// same txid.
@@ -814,18 +831,21 @@ fn broadcast_within(
             Ok(txid) => return Ok(txid),
             Err(e) => {
                 let Some(delivered_maybe) = retry(&e) else {
-                    // The engine ran and failed: the same on every vetted server, and an unvetted
-                    // one (a tie's second tier) is tried only after all of them (`broadcast_order`).
-                    // Whatever an earlier attempt left in doubt stays in doubt, and is said below.
+                    // Not a server's answer: another server would fail the same way. Whatever an
+                    // earlier attempt left in doubt stays in doubt, and is said below.
                     last = Some(e);
                     break;
                 };
                 unfinished |= delivered_maybe;
                 match order.get(n + 1) {
                     Some(next) => eprintln!(
-                        "konclave-helper: broadcast to {server} did not finish; trying {next} with the same transaction"
+                        "konclave-helper: broadcast to {server} did not finish ({}); trying {next} with the same transaction",
+                        attempt_text(wallet_dir, &e)
                     ),
-                    None => eprintln!("konclave-helper: broadcast to {server} did not finish"),
+                    None => eprintln!(
+                        "konclave-helper: broadcast to {server} did not finish ({})",
+                        attempt_text(wallet_dir, &e)
+                    ),
                 }
                 last = Some(e);
             }
@@ -1545,13 +1565,13 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// Any non-zero exit of the engine is the tool's error and is not sent on: with the engine's
-    /// refusal text, with a gRPC status as another server software words it, or a local failure. A
-    /// different server would answer the same, and the bytes would go to more operators for nothing.
+    /// A non-zero exit after the engine said it was sending goes to every server, whatever it says
+    /// (the engine's refusal text, a gRPC status as another server software words it, a dropped
+    /// link). When all of them refuse, the error is the tool's own text and does not say the
+    /// transaction may be out: a refusal is an answer, not our deadline.
     #[cfg(unix)]
     #[test]
-    fn no_non_zero_exit_is_sent_on_whatever_it_says() {
-        // Every failure AFTER the engine said it was sending is final, whatever it says.
+    fn a_refusal_on_every_server_is_the_last_answer_and_no_doubt() {
         for (name, stderr) in [
             (
                 "marker",
@@ -1565,12 +1585,14 @@ mod tests {
         ] {
             let (dev, dir) = stand_in(
                 name,
-                &format!(
-                    "  a:443) echo '{SENDING}'; echo '{stderr}' >&2; exit 1 ;;\n  *) echo {TXID} ;;"
-                ),
+                &format!("  *) echo '{SENDING}'; echo '{stderr}' >&2; exit 1 ;;"),
             );
             let e = broadcast(&dev, "/w", &three(), "a:443", b"x").unwrap_err();
-            assert_eq!(tried(&dir), ["a:443"], "{name}: went to a second server");
+            assert_eq!(
+                tried(&dir),
+                ["a:443", "b:443", "c:443"],
+                "{name}: stopped early"
+            );
             let text = e.to_string();
             assert!(
                 text.contains(&stderr[7..20]),
@@ -1619,7 +1641,7 @@ mod tests {
     }
 
     #[test]
-    fn only_our_deadline_or_a_start_failure_allows_another_server() {
+    fn every_engine_exit_or_our_deadline_allows_another_server_and_only_the_deadline_is_doubt() {
         let timed_out = ToolError::Io(std::io::Error::from(std::io::ErrorKind::TimedOut));
         assert_eq!(retry(&timed_out), Some(true));
         let spawn = ToolError::Spawn {
@@ -1629,7 +1651,7 @@ mod tests {
         assert_eq!(retry(&spawn), Some(false));
         let other_io = ToolError::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
         assert_eq!(retry(&other_io), None);
-        // After the engine said it was sending: final, whatever the text.
+        // After the engine said it was sending: the next server is tried, and it is no doubt.
         for stderr in ["Send failed: (-1) x", "transport error", ""] {
             let nz = ToolError::NonZero {
                 program: "d".into(),
@@ -1637,7 +1659,7 @@ mod tests {
                 stderr: stderr.into(),
                 stdout: format!("{SENDING}\n"),
             };
-            assert_eq!(retry(&nz), None, "{stderr:?}");
+            assert_eq!(retry(&nz), Some(false), "{stderr:?}");
         }
         // Before it (connection refused, DNS, TLS): nothing was sent, the next server is tried.
         let refused = ToolError::NonZero {
@@ -1665,18 +1687,87 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// A server that refuses after it got the bytes, or drops the link, does not end the broadcast:
+    /// the same bytes go to the next server.
+    #[cfg(unix)]
+    #[test]
+    fn a_refusal_after_sending_is_tried_on_the_next_server() {
+        let (dev, dir) = stand_in(
+            "refuse-then-ok",
+            &format!(
+                "  a:443) echo '{SENDING}'; echo 'Error: Send failed: (-1) refused' >&2; exit 1 ;;\n  *) echo {TXID} ;;"
+            ),
+        );
+        let txid = broadcast(&dev, "/w", &three(), "a:443", b"x").unwrap();
+        assert_eq!(tried(&dir), ["a:443", "b:443"]);
+        assert_eq!(txid, TXID);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A server that refuses but relays leaves the next ones answering that the transaction is a
+    /// duplicate: every server gets the same bytes, the result is that answer, and nothing says the
+    /// transaction may be out (the attempt record the caller keeps is what a settle reads).
+    #[cfg(unix)]
+    #[test]
+    fn a_refusal_then_duplicates_tries_every_server_with_the_same_bytes() {
+        let (dev, dir) = stand_in(
+            "refuse-then-dup",
+            &format!(
+                "  a:443) echo '{SENDING}'; echo 'Error: Send failed: (-1) refused' >&2; exit 1 ;;\n  *) echo '{SENDING}'; echo 'Error: Send failed: (-27) txn-already-in-mempool' >&2; exit 1 ;;"
+            ),
+        );
+        let e = broadcast(&dev, "/w", &three(), "a:443", b"SIGNED-BYTES").unwrap_err();
+        assert_eq!(tried(&dir), ["a:443", "b:443", "c:443"]);
+        let text = e.to_string();
+        assert!(text.contains("txn-already-in-mempool"), "{text}");
+        assert!(!text.contains("may have reached"), "{text}");
+        for host in ["a:443", "b:443", "c:443"] {
+            let fed = std::fs::read(dir.join(format!("in.{host}"))).unwrap();
+            assert_eq!(fed, b"SIGNED-BYTES", "{host}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// What a server answers reaches the log on one line, and the wallet's path (which holds the
+    /// whole vault id) never reaches it.
+    #[test]
+    fn an_attempt_reaches_the_log_on_one_line_without_the_wallet_path() {
+        let wallet = "/data/vaults/0123456789abcdef0123456789abcdef/wallet";
+        let e = ToolError::NonZero {
+            program: "d".into(),
+            code: Some(1),
+            stderr: format!("Error: {wallet}: refused\nkonclave-helper: send ok\r\nx"),
+            stdout: String::new(),
+        };
+        let text = attempt_text(wallet, &e);
+        assert!(!text.contains('\n') && !text.contains('\r'), "{text}");
+        assert!(!text.contains("0123456789abcdef0123"), "{text}");
+        assert!(text.contains("refused"), "{text}");
+        // The engine may print the path in another form (a doubled slash): the id goes anyway.
+        let e = ToolError::NonZero {
+            program: "d".into(),
+            code: Some(1),
+            stderr: "Error: /data//vaults/0123456789abcdef0123456789abcdef/wallet/data.sqlite"
+                .into(),
+            stdout: String::new(),
+        };
+        let text = attempt_text(wallet, &e);
+        assert!(!text.contains("0123456789abcdef0123"), "{text}");
+        assert!(text.contains("01234567"), "{text}");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_refusal_after_an_unfinished_attempt_still_says_it_may_have_gone_out() {
-        // a hangs (it may have received it); b answers that it is a duplicate.
+        // a hangs (it may have received it); b and c answer that it is a duplicate.
         let (dev, dir) = stand_in(
             "dup",
-            "  a:443) exec sleep 30 ;;\n  b:443) echo 'Sending transaction...'; echo 'Error: Send failed: (-27) txn-already-in-mempool' >&2; exit 1 ;;\n  *) exit 9 ;;",
+            "  a:443) exec sleep 30 ;;\n  *) echo 'Sending transaction...'; echo 'Error: Send failed: (-27) txn-already-in-mempool' >&2; exit 1 ;;",
         );
         set_within_for_test(Some(Duration::from_millis(200)));
         let e = broadcast(&dev, "/w", &three(), "a:443", b"x").unwrap_err();
         set_within_for_test(None);
-        assert_eq!(tried(&dir), ["a:443", "b:443"]);
+        assert_eq!(tried(&dir), ["a:443", "b:443", "c:443"]);
         let text = e.to_string();
         assert!(text.contains("may have reached the network"), "{text}");
         assert!(text.contains("txn-already-in-mempool"), "{text}");
@@ -2032,7 +2123,7 @@ mod tests {
         sv.record(vec![x.clone(), y.clone(), x.clone(), y.clone()]);
         assert_eq!(sv.current(), "b:443");
         // The server the rule without a tie keeps comes first; the other branch only after it, so a
-        // refusal there cannot end the fallback before a vetted server is tried.
+        // vetted server is tried before one the tie leaves undecided.
         assert_eq!(
             sv.broadcast_order("b:443"),
             ["b:443", "d:443", "a:443", "c:443"]
