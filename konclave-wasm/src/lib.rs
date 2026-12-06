@@ -7981,6 +7981,42 @@ mod js_dkg {
         pub fn open(&self, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>, JsValue> {
             seal::open(&self.inner, sealed, aad).map_err(je)
         }
+        /// Open a SignRequest v2 (#821) sealed to this device: the one decoder of that wire, in
+        /// `konclave_seal::sign_request`. Errors on another device's request, any tampering, a v1
+        /// or plaintext message, and anything the strict decode refuses. Opening proves only that
+        /// the request was sealed to this device's PUBLIC key, which anyone can do: it says nothing
+        /// about who sent it. The signer recomputes the sighash from the PCZT, checks the PCZT
+        /// against its own armed proposal, and decides from that proposal, never from this request,
+        /// whether a content hash is required.
+        #[wasm_bindgen(js_name = openSignRequest)]
+        pub fn open_sign_request(&self, wire: &str) -> Result<SignRequestV2, JsValue> {
+            seal::sign_request::open_v2(&self.inner, wire)
+                .map(|inner| SignRequestV2 { inner })
+                .map_err(je)
+        }
+    }
+
+    /// An opened SignRequest v2: the sighash, the content hash when the proposal is content-bound,
+    /// and the PCZT, as the coordinator sent them.
+    #[wasm_bindgen]
+    pub struct SignRequestV2 {
+        inner: seal::sign_request::SignRequestV2,
+    }
+
+    #[wasm_bindgen]
+    impl SignRequestV2 {
+        #[wasm_bindgen(getter)]
+        pub fn sighash(&self) -> Vec<u8> {
+            self.inner.sighash.to_vec()
+        }
+        #[wasm_bindgen(getter)]
+        pub fn content(&self) -> Option<Vec<u8>> {
+            self.inner.content.map(|c| c.to_vec())
+        }
+        #[wasm_bindgen(getter)]
+        pub fn pczt(&self) -> Vec<u8> {
+            self.inner.pczt.clone()
+        }
     }
 
     /// This device's Ed25519 write-verifying key for a vault, hex (#288 / ADR-0011 D1).

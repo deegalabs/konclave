@@ -176,7 +176,7 @@ pub fn seal_v2(r: &SignRequestV2, device_pubs: &[[u8; 32]]) -> Result<String, St
     let body = b64(&crate::seal_body(&key, &plain));
     let mut boxes = BTreeMap::new();
     for pk in device_pubs {
-        let sealed = crate::seal(pk, &key, pk)?;
+        let sealed = crate::seal_key_box(pk, &key)?;
         boxes.insert(crate::hex::encode_lower(pk), b64(&sealed));
     }
     serde_json::to_string(&WireOut {
@@ -192,17 +192,14 @@ pub fn open_v2(device: &crate::DeviceKey, wire: &str) -> Result<SignRequestV2, S
     if w.kind != KIND {
         return Err(format!("sign request: kind {:?} is not {KIND}", w.kind));
     }
-    let mine = device.public_bytes();
-    let mine_hex = crate::hex::encode_lower(&mine);
+    let mine_hex = crate::hex::encode_lower(&device.public_bytes());
     let bx = w
         .boxes
         .0
         .iter()
         .find(|(k, _)| *k == mine_hex)
         .ok_or("sign request: no box for this device")?;
-    let key: [u8; 32] = crate::open(device, &unb64(&bx.1, "box")?, &mine)?
-        .try_into()
-        .map_err(|_| "sign request: body key is not 32 bytes".to_string())?;
+    let key = crate::open_key_box(device, &unb64(&bx.1, "box")?)?;
     decode(&crate::open_body(&key, &unb64(&w.body, "body")?)?)
 }
 
@@ -250,6 +247,28 @@ mod tests {
         assert_eq!(encode(&req_content()).unwrap(), fx_content());
         assert_eq!(decode(&fx_plain()).unwrap(), req_plain());
         assert_eq!(decode(&fx_content()).unwrap(), req_content());
+    }
+
+    /// The sealed fixture the browser binding's test opens too (tests/fixtures/sign_request_v2.json):
+    /// its plaintext is the hand-written `fx_content`, and both devices it was sealed to open it.
+    #[test]
+    fn the_sealed_fixture_holds_the_hand_written_request() {
+        let fx: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/sign_request_v2.json")).unwrap();
+        let hex = |k: &str| crate::hex::decode(fx[k].as_str().unwrap()).unwrap();
+        assert_eq!(hex("plaintext_hex"), fx_content());
+        let wire = fx["wire"].as_str().unwrap();
+        for k in ["device_secret_hex", "other_secret_hex"] {
+            let d = DeviceKey::from_secret_bytes(&hex(k).try_into().unwrap());
+            assert_eq!(open_v2(&d, wire).unwrap(), req_content(), "{k}");
+        }
+        let d = DeviceKey::from_secret_bytes(&hex("device_secret_hex").try_into().unwrap());
+        assert_eq!(
+            crate::hex::encode_lower(&d.public_bytes()),
+            fx["device_pub_hex"].as_str().unwrap()
+        );
+        let outsider = DeviceKey::from_secret_bytes(&[0x44; 32]);
+        assert!(open_v2(&outsider, wire).unwrap_err().contains("no box"));
     }
 
     #[test]

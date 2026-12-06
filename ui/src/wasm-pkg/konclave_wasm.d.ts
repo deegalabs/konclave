@@ -99,6 +99,16 @@ export class DeviceKey {
      * Open a package sealed to this device. Errors on a wrong key or any tampering.
      */
     open(sealed: Uint8Array, aad: Uint8Array): Uint8Array;
+    /**
+     * Open a SignRequest v2 (#821) sealed to this device: the one decoder of that wire, in
+     * `konclave_seal::sign_request`. Errors on another device's request, any tampering, a v1
+     * or plaintext message, and anything the strict decode refuses. Opening proves only that
+     * the request was sealed to this device's PUBLIC key, which anyone can do: it says nothing
+     * about who sent it. The signer recomputes the sighash from the PCZT, checks the PCZT
+     * against its own armed proposal, and decides from that proposal, never from this request,
+     * whether a content hash is required.
+     */
+    openSignRequest(wire: string): SignRequestV2;
     publicBytes(): Uint8Array;
 }
 
@@ -199,6 +209,19 @@ export class Round1 {
     free(): void;
     [Symbol.dispose](): void;
     commitment(): Uint8Array;
+}
+
+/**
+ * An opened SignRequest v2: the sighash, the content hash when the proposal is content-bound,
+ * and the PCZT, as the coordinator sent them.
+ */
+export class SignRequestV2 {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    readonly content: Uint8Array | undefined;
+    readonly pczt: Uint8Array;
+    readonly sighash: Uint8Array;
 }
 
 /**
@@ -474,6 +497,7 @@ export interface InitOutput {
     readonly __wbg_creationsession_free: (a: number, b: number) => void;
     readonly __wbg_devicekey_free: (a: number, b: number) => void;
     readonly __wbg_dkgsession_free: (a: number, b: number) => void;
+    readonly __wbg_signrequestv2_free: (a: number, b: number) => void;
     readonly creationsession_addCertificate: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number, number];
     readonly creationsession_addMember: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly creationsession_addReveal: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -502,6 +526,7 @@ export interface InitOutput {
     readonly devicekey_fromShare: (a: number, b: number) => number;
     readonly devicekey_new: () => number;
     readonly devicekey_open: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
+    readonly devicekey_openSignRequest: (a: number, b: number, c: number) => [number, number, number];
     readonly devicekey_publicBytes: (a: number) => [number, number];
     readonly dkgsession_addRound1: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly dkgsession_addRound2: (a: number, b: number, c: number, d: number, e: number) => void;
@@ -526,6 +551,9 @@ export interface InitOutput {
     readonly seatCertificateFromBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number, number];
     readonly signRoomMsg: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly signWrite: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number) => [number, number, number, number];
+    readonly signrequestv2_content: (a: number) => [number, number];
+    readonly signrequestv2_pczt: (a: number) => [number, number];
+    readonly signrequestv2_sighash: (a: number) => [number, number];
     readonly uaIsExactly: (a: number, b: number, c: number, d: number) => number;
     readonly vaultReceivers: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly verifyRedpallas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number];
@@ -544,19 +572,6 @@ export interface InitOutput {
     readonly recoveryhelper_deltaRecipient: (a: number, b: number) => [number, number];
     readonly recoveryhelper_new: (a: number, b: number, c: number, d: number) => number;
     readonly recoveryhelper_sigma: (a: number) => [number, number, number, number];
-    readonly approvalDecision: (a: number, b: number, c: number, d: number) => [number, number, number, number];
-    readonly checkViewingKey: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly describeOutputs: (a: number, b: number) => [number, number, number, number];
-    readonly estimatedFeeZat: (a: number) => number;
-    readonly extractRandomizers: (a: number, b: number, c: number, d: number) => [number, number, number, number];
-    readonly feeFrom: () => number;
-    readonly groupKeyOfPackage: (a: number, b: number) => [number, number, number, number];
-    readonly injectSigs: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
-    readonly pcztSighash: (a: number, b: number) => [number, number, number, number];
-    readonly readForSigning: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
-    readonly readPayment: (a: number, b: number) => [number, number, number, number];
-    readonly uaReceiver: (a: number, b: number) => [number, number, number, number];
-    readonly upgradeHeight: () => number;
     readonly __wbg_coordinator_free: (a: number, b: number) => void;
     readonly __wbg_round1_free: (a: number, b: number) => void;
     readonly __wbg_testvault_free: (a: number, b: number) => void;
@@ -580,6 +595,19 @@ export interface InitOutput {
     readonly testvault_key_package: (a: number, b: number) => [number, number];
     readonly testvault_new: () => [number, number, number];
     readonly testvault_pubkeys: (a: number) => [number, number];
+    readonly approvalDecision: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly checkViewingKey: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly describeOutputs: (a: number, b: number) => [number, number, number, number];
+    readonly estimatedFeeZat: (a: number) => number;
+    readonly extractRandomizers: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly feeFrom: () => number;
+    readonly groupKeyOfPackage: (a: number, b: number) => [number, number, number, number];
+    readonly injectSigs: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
+    readonly pcztSighash: (a: number, b: number) => [number, number, number, number];
+    readonly readForSigning: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
+    readonly readPayment: (a: number, b: number) => [number, number, number, number];
+    readonly uaReceiver: (a: number, b: number) => [number, number, number, number];
+    readonly upgradeHeight: () => number;
     readonly selftest: () => [number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

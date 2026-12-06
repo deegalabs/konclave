@@ -278,6 +278,22 @@ pub fn open_body(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|_| "open_body: wrong key or tampered message".to_string())
 }
 
+/// Seal a hybrid body key to one device. The AAD is the recipient's own public key, so a box cannot
+/// be lifted out of one device's slot and replayed into another's. The coordinator's envelope and the
+/// v2 signing request both box through this, so the rule is written once in Rust. Not yet in the
+/// browser: `ui/src/envelope.ts` opens a v1 box with its own copy of the AAD, until it opens through
+/// a binding of `open_key_box`.
+pub fn seal_key_box(recipient_pub: &[u8; 32], body_key: &[u8; 32]) -> Result<Vec<u8>, String> {
+    seal(recipient_pub, body_key, recipient_pub)
+}
+
+/// Open this device's box for the hybrid body key (the mirror of `seal_key_box`).
+pub fn open_key_box(device: &DeviceKey, sealed: &[u8]) -> Result<[u8; 32], String> {
+    open(device, sealed, &device.public_bytes())?
+        .try_into()
+        .map_err(|_| "open: body key is not 32 bytes".to_string())
+}
+
 /// Every action, so a caller cannot iterate a list that is missing one.
 ///
 /// The tags are the signed bytes: a verifier that does not know a tag rejects every signature made
