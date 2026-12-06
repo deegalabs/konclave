@@ -767,13 +767,17 @@ mod tests {
             read(&d, &v1_sealed(&inner_array, &[&d])).is_err(),
             "sealed v1 whose request is an array"
         );
-        let spend_array =
-            format!(r#"{{"kind":"{V1_KIND}","sighash":"{good}","spends":[[0,"x"]],"pczt_hex":"aa"}}"#);
+        let spend_array = format!(
+            r#"{{"kind":"{V1_KIND}","sighash":"{good}","spends":[[0,"x"]],"pczt_hex":"aa"}}"#
+        );
         assert!(read(&d, &spend_array).is_err(), "spend as an array");
         assert!(
             read(&d, &format!(r#"["{V1_KIND}","{good}",[],"aa"]"#)).is_err(),
             "plaintext v1 as an array"
         );
-        assert!(read(&d, &format!(r#"["{V1_KIND}"]"#)).is_err(), "kind alone in an array");
+        assert!(
+            read(&d, &format!(r#"["{V1_KIND}"]"#)).is_err(),
+            "kind alone in an array"
+        );
     }
 }
