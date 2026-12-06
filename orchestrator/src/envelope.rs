@@ -10,8 +10,11 @@
 //! the body is encrypted ONCE under a random key, and only that 32-byte key is sealed per device.
 //!
 //! The box rule itself (`seal_key_box` / `open_key_box`) lives in `konclave-seal`, which the v2
-//! signing request (`konclave_seal::sign_request`) also boxes through; this module keeps the v1
-//! hex JSON shape.
+//! signing request (`konclave_seal::sign_request`) also boxes through; this module WRITES the v1
+//! hex JSON shape, and `konclave_seal::envelope::open_envelope` is the device's reader of it
+//! (through WASM). `orchestrator/tests/sign_request_read_roundtrip.rs` holds the two together.
+//! The browser lab (`ui/src/screens/BackgroundSignerLab.tsx`) writes a plaintext v1 request of its
+//! own, never this envelope.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
