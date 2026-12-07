@@ -1,0 +1,1 @@
+- **An app that meets a format from a newer Konclave says to update, not that it is damaged.** A signing request or an envelope written by a newer version is now refused as "made by a newer version", decided from its label before anything is opened, instead of being treated as tampered or malformed. In this release the app only records that in its log.

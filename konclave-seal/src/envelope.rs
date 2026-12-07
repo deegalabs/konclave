@@ -40,6 +40,19 @@ pub(crate) const ERR_NO_BOX: &str = "envelope: no box for this device";
 pub fn open_envelope(device: &crate::DeviceKey, kind: &str, wire: &str) -> Result<Vec<u8>, String> {
     let e: Envelope = from_object(wire.as_bytes(), "envelope")?;
     if e.kind != kind {
+        // A newer version of the same family is a refusal to update, decided from the clear kind
+        // before any key is touched; its text is `UnsupportedFormat`'s, compared in full by callers.
+        if let (
+            crate::formats::Kind::Newer { family },
+            crate::formats::Kind::Known { family: want, .. },
+        ) = (
+            crate::formats::parse_kind(&e.kind),
+            crate::formats::parse_kind(kind),
+        ) {
+            if family == want {
+                return Err(crate::formats::UnsupportedFormat::TEXT.to_string());
+            }
+        }
         return Err(format!("envelope: kind {:?} is not {kind}", e.kind));
     }
     let mine = crate::hex::encode_lower(&device.public_bytes());
@@ -102,6 +115,39 @@ mod tests {
             open_envelope(&b, "k", &v.to_string()).is_err(),
             "lifted box"
         );
+    }
+
+    #[test]
+    fn a_newer_envelope_kind_is_unsupported_format_before_any_key_is_touched() {
+        use crate::formats::{UnsupportedFormat, SIGN_REQUEST_V1, UFVK_V1};
+        let a = DeviceKey::from_secret_bytes(&[1; 32]);
+        // No box and a body that is not hex: only the clear kind can decide this.
+        let w = r#"{"kind":"net-sign-request-v3","body":"zz","boxes":{}}"#;
+        assert_eq!(
+            open_envelope(&a, SIGN_REQUEST_V1, w).unwrap_err(),
+            UnsupportedFormat::TEXT
+        );
+        let u = r#"{"kind":"konclave-ufvk-sealed-v2","body":"zz","boxes":{}}"#;
+        assert_eq!(
+            open_envelope(&a, UFVK_V1, u).unwrap_err(),
+            UnsupportedFormat::TEXT
+        );
+        // Another family's newer kind, and a near-miss, stay plain kind mismatches.
+        for (k, w) in [
+            (SIGN_REQUEST_V1, u),
+            (
+                UFVK_V1,
+                r#"{"kind":"konclave-ufvk-sealed-v1","body":"zz","boxes":{}}"#,
+            ),
+        ] {
+            assert_ne!(
+                open_envelope(&a, k, w).unwrap_err(),
+                UnsupportedFormat::TEXT
+            );
+        }
+        // A sealed v1 envelope still opens.
+        let ok = seal(SIGN_REQUEST_V1, b"hi", &[&a]);
+        assert_eq!(open_envelope(&a, SIGN_REQUEST_V1, &ok).unwrap(), b"hi");
     }
 
     #[test]

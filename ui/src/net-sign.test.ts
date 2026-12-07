@@ -93,4 +93,35 @@ describe('requestReader (#821)', () => {
     const wire = plainRequestJson('11'.repeat(32), [{ index: 0, alpha: '33'.repeat(32) }], 'aabb')
     expect(requestReader(key(v2.device_secret_hex))(wire)).toEqual({ sighash: '11'.repeat(32), pcztHex: 'aabb', sealed: false })
   })
+
+  it('the lab writer takes its kind from the registry: the one reader names it a request by kind', () => {
+    // A wrong kind would read as "not a request" and say nothing; the registry's kind reads as
+    // malformed once the body is spoiled, which only a signing request by kind can be.
+    const why: RejectReason[] = []
+    const wire = JSON.parse(plainRequestJson('00', [], 'aabb')) as { kind: string }
+    expect(requestReader(key(v2.device_secret_hex), (w) => why.push(w))(JSON.stringify(wire))).toBeNull()
+    expect(why).toEqual(['malformed'])
+  })
+
+  it('a request of a newer version says update, to the log only, and reads as null', () => {
+    const why: RejectReason[] = []
+    const rd = requestReader(key(v2.device_secret_hex), (w) => why.push(w))
+    expect(rd('{"kind":"net-sign-request-v3","body":"!!","boxes":7}')).toBeNull()
+    expect(rd('{"kind":"net-sign-request-v4294967295"}')).toBeNull()
+    expect(why).toEqual(['update', 'update'])
+    // A tampered v2 is still tampered, and room noise stays unreported.
+    const w = JSON.parse(v2.wire) as { body: string }
+    const flipped = w.body[5] === 'A' ? 'B' : 'A'
+    expect(rd(JSON.stringify({ ...w, body: w.body.slice(0, 5) + flipped + w.body.slice(6) }))).toBeNull()
+    expect(rd('{"kind":"sreq"}')).toBeNull()
+    expect(why).toEqual(['update', 'update', 'tampered'])
+  })
+
+  it('passes update only from the start of the message', () => {
+    const why: RejectReason[] = []
+    const throwing = (msg: string) => ({ readSignRequest: () => { throw new Error(msg) } }) as unknown as DeviceKey
+    expect(requestReader(throwing('x [update] y'), (w) => why.push(w))('{}')).toBeNull()
+    expect(requestReader(throwing('[update] made by a newer version'), (w) => why.push(w))('{}')).toBeNull()
+    expect(why).toEqual(['update'])
+  })
 })

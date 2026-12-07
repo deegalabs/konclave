@@ -7985,7 +7985,7 @@ mod js_dkg {
         /// on (v2, v1 sealed, v1 plaintext), in `konclave_seal::sign_request::read`. Errors on
         /// another device's request, any tampering, another kind, and anything the strict decode
         /// refuses; the message is then passed over. The thrown message starts with `[category] `
-        /// (`not-a-request`, `no-box`, `tampered`, `malformed`), decided in Rust, for the log. What it returns is unauthenticated: anyone who
+        /// (`not-a-request`, `no-box`, `tampered`, `malformed`, `update`), decided in Rust, for the log. What it returns is unauthenticated: anyone who
         /// can write to the room can post a v1, and anyone who can read the wire can seal a v2 to
         /// this device. The signer recomputes the sighash from the PCZT, checks the PCZT against
         /// its own armed proposal, and decides from that proposal, never from this request,
@@ -7995,7 +7995,7 @@ mod js_dkg {
             seal::sign_request::read_classified(&self.inner, wire)
                 .map(|inner| SignRequestRead { inner })
                 // The message starts with `[<category>] `, written here and never from the wire:
-                // "not-a-request", "no-box", "tampered" or "malformed". The browser logs from that
+                // "not-a-request", "no-box", "tampered", "malformed" or "update". The browser logs from that
                 // prefix alone; what follows can carry text from the wire and is never matched.
                 .map_err(|e| je(format!("[{}] {}", e.reason.code(), e.message)))
         }

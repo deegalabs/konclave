@@ -303,6 +303,9 @@ pub enum Reject {
     Tampered,
     /// Is a signing request by its kind, and does not read.
     Malformed,
+    /// A signing request of a newer version than this build reads, decided from the clear `kind`
+    /// alone, before any cryptography. It reaches the log only, and the kind is unauthenticated.
+    Update,
 }
 
 impl Reject {
@@ -313,6 +316,7 @@ impl Reject {
             Reject::NoBox => "no-box",
             Reject::Tampered => "tampered",
             Reject::Malformed => "malformed",
+            Reject::Update => "update",
         }
     }
 }
@@ -367,9 +371,17 @@ pub fn read_classified(device: &crate::DeviceKey, wire: &str) -> Result<Read, Re
             reason: Reject::Malformed,
             message,
         }),
-        other => Err(not(format!(
-            "sign request: kind {other:?} is not a signing request"
-        ))),
+        other => match crate::formats::parse_kind(other) {
+            crate::formats::Kind::Newer {
+                family: crate::formats::Family::SignRequest,
+            } => Err(ReadError {
+                reason: Reject::Update,
+                message: crate::formats::UnsupportedFormat::TEXT.to_string(),
+            }),
+            _ => Err(not(format!(
+                "sign request: kind {other:?} is not a signing request"
+            ))),
+        },
     }
 }
 
@@ -884,5 +896,39 @@ mod tests {
         assert_eq!(reason(&outsider, &sealed_v1), Reject::NoBox);
         let inner_bad = v1_sealed(&v1_json(V1_KIND, "00", "aa"), &[&ks[0]]);
         assert_eq!(reason(&ks[0], &inner_bad), Reject::Malformed);
+    }
+
+    #[test]
+    fn a_newer_request_kind_is_update_decided_before_any_cryptography() {
+        let (ks, ps) = devices(1);
+        // A garbage body and no boxes: only the clear kind can decide this, never a primitive.
+        for m in [
+            r#"{"kind":"net-sign-request-v3","body":"!!","boxes":7}"#,
+            r#"{"kind":"net-sign-request-v3"}"#,
+            r#"{"kind":"net-sign-request-v4294967295","body":"","boxes":{}}"#,
+        ] {
+            let e = read_classified(&ks[0], m).unwrap_err();
+            assert_eq!(e.reason, Reject::Update, "{m}");
+            assert_eq!(e.message, crate::formats::UnsupportedFormat::TEXT);
+        }
+        assert_eq!(Reject::Update.code(), "update");
+        // Near-misses and other families stay what they were.
+        for m in [
+            r#"{"kind":"net-sign-request-v03"}"#,
+            r#"{"kind":"net-sign-request-v1"}"#,
+            r#"{"kind":"konclave-ufvk-sealed-v2"}"#,
+        ] {
+            assert_eq!(reason(&ks[0], m), Reject::NotARequest, "{m}");
+        }
+        // A tampered v2 is still tampered, and a sealed v1 still opens.
+        let wire = seal_v2(&req_plain(), &ps).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        let mut b = base64_dec(v["body"].as_str().unwrap());
+        let last = b.len() - 1;
+        b[last] ^= 1;
+        v["body"] = base64_enc(&b).into();
+        assert_eq!(reason(&ks[0], &v.to_string()), Reject::Tampered);
+        let sealed_v1 = v1_sealed(&v1_json(V1_KIND, &"11".repeat(32), "aa"), &[&ks[0]]);
+        assert!(read_classified(&ks[0], &sealed_v1).unwrap().sealed);
     }
 }
