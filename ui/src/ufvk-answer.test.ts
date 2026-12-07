@@ -96,7 +96,10 @@ describe('the viewing-key answer, read by getUfvk', () => {
     const d = device()
     answers(PLAIN)
     d.free()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(await getUfvk('00', d)).toBeNull()
+    // It says so, with a fixed code, and carries nothing from the wire or from the error.
+    expect(warn.mock.calls).toEqual([['viewing key: the answer could not be read [unreadable]']])
   })
 
   it('an absent answer and a refusal stay null without a log line', async () => {

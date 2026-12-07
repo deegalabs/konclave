@@ -17,6 +17,8 @@ import { storageError } from './storage-errors'
 import { addressText } from './approved-payment'
 import { CREATION_PROTOCOL } from './creation-protocol'
 import { assertShareIsThisSeats } from './share-check'
+import { ensureWasm } from './wasm-ready'
+import { formatSupport } from './wasm-pkg/konclave_wasm.js'
 
 const DB_NAME = 'konclave'
 const STORE = 'vaults'
@@ -844,6 +846,13 @@ export async function exportVault(
   }
 }
 
+/** Whether this build opens an export of this `version`, asked of the registry (konclave-seal) through
+ *  the WASM, which must be loaded. Anything that is not a whole number is not a version at all. */
+function exportOpens(version: unknown): 'open' | 'newer' | 'unknown' {
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0 || version > 0xffff_ffff) return 'unknown'
+  return formatSupport('vault-export', version) as 'open' | 'newer' | 'unknown'
+}
+
 /** Parse + validate an export bundle (from a file or pasted text). Throws a clear error otherwise. */
 export function parseVaultExport(raw: string): VaultExport {
   let obj: unknown
@@ -861,6 +870,7 @@ export function parseVaultExport(raw: string): VaultExport {
     vault?: VaultExportV1['vault']
   }
   if (!b || b.format !== 'konclave-vault-export') throw storageError('not-an-export', 'This is not a Konclave vault export')
+  if (exportOpens(b.version) !== 'open') throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
   if (b.version === 2) {
     if (!b.salt || !b.iv || !b.cipher) throw storageError('corrupt', 'The export is incomplete or corrupt')
     return b as unknown as VaultExportV2
@@ -1146,6 +1156,10 @@ export async function importVault(
 ): Promise<VaultPublic> {
   if (!storageAvailable()) throw storageError('no-storage', 'This browser cannot store the vault (no IndexedDB/WebCrypto)')
   if (!passphrase) throw storageError('passphrase-required', 'A passphrase is required to import the vault')
+  // The one load of the WASM an import needs: the registry decides which export versions open, and
+  // nothing is decoded, derived or written from a version it does not.
+  await ensureWasm()
+  if (exportOpens(bundle?.version) !== 'open') throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
 
   const d = bundle?.version === 2
     ? await decodeV2(bundle, passphrase)

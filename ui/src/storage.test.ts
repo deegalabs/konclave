@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { CREATION_PROTOCOL } from './creation-protocol'
-import { describe, it, expect, vi } from 'vitest'
+import { beforeAll, describe, it, expect, vi } from 'vitest'
 // #669: this file derives keys (PBKDF2 at 600k rounds, AES-GCM) in most of its tests. Measured on
 // an idle machine the slowest took 5.0 s, so under load they cross the 5 s default and read as a
 // regression. The limit is raised for this file only; the global one in vite.config.ts stays.
@@ -11,6 +11,11 @@ import {
   exportVault, importVault, parseVaultExport, changePassphrase, recordChangeReceiver, updateVaultMeta, type VaultData,
   warnsAboutEviction, storagePersistence, replaceRefusedReceivers, recordReceiversRefused, recordVerifiedReceivers,
 } from './storage'
+import { loadWasmForTest } from './test-wasm'
+
+// The export parse and the import ask the format registry, which lives in the WASM (#642).
+beforeAll(loadWasmForTest)
+
 
 // These tests are about how a vault is sealed and moved, and keep a stand-in for the share (a few
 // bytes, not a real key package). The share check (`share-check.ts`, #965) has its own real-wasm

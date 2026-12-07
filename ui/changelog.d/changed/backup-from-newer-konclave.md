@@ -1,0 +1,1 @@
+- **A backup written by a newer Konclave is reported as that.** Importing one now says the export version is not supported and to update Konclave, instead of a wrong-passphrase message; nothing is imported. The offline checker (`scripts/open-export.mjs`) says "made by a newer Konclave" for the same files. Backups that opened before open as before.

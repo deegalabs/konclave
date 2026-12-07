@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The payee book of a PROTECTED vault is sealed on this device (S1 of the device-storage work). Every
 // envelope here is built and opened by hand with WebCrypto, never with the function under test.
@@ -13,6 +13,11 @@ import { REFUSE } from './vault-local'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
 import { setUnlockedShare, clearUnlockedShare } from './session'
+import { loadWasmForTest } from './test-wasm'
+
+// The export parse and the import ask the format registry, which lives in the WASM (#642).
+beforeAll(loadWasmForTest)
+
 
 // This suite is about what a protected vault keeps on the device, with a stand-in share. The share
 // check (#965) has its own real-wasm tests in share-import-check.test.ts, so here it is let through.

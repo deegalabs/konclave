@@ -656,6 +656,8 @@ export async function getUfvk(
     if (read.kind === 'refused' || !ufvk) return null
     return { ufvk, birthday: read.birthday ?? undefined }
   } catch {
+    // A fixed code and nothing from the error or the wire: the reader's own text can carry the answer.
+    console.warn('viewing key: the answer could not be read [unreadable]')
     return null
   } finally {
     read?.free()

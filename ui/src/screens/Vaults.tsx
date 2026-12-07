@@ -14,6 +14,7 @@ import { parseServiceUrl, serviceUrlForDisplay } from '../service-url'
 import { isDesktop } from '../platform'
 import { HostNotice, HOST_NOTICE_ID } from '../HostNotice'
 import { ReleaseLine } from '../release-check'
+import { ensureWasm } from '../wasm-ready'
 import { readVaults, parseVaultExport, updateVaultMeta, type VaultExport, type VaultPublic } from '../storage'
 import { removeVaultFromDevice } from '../remove-vault'
 import { RemoveVaultDialog, removeLabel } from '../remove-vault-dialog'
@@ -267,7 +268,10 @@ export default function Vaults() {
     setImpText(txt); setImpErr(null); setImpPass('')
     const trimmed = txt.trim()
     if (!trimmed) { setImpParsed(null); return }
-    try { setImpParsed(parseVaultExport(trimmed)) } catch { setImpParsed(null) }
+    // The parse asks the format registry, which lives in the WASM, so it waits for it to load.
+    void ensureWasm().then(() => {
+      try { setImpParsed(parseVaultExport(trimmed)) } catch { setImpParsed(null) }
+    }, () => setImpParsed(null))
   }
   function readFile(f: File | undefined | null) {
     if (!f) return

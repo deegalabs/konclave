@@ -28,7 +28,8 @@ describe('the WASM is initialised in one place', () => {
     // A second `init(...)` is a second load and a second answer to "is it ready yet". The point of
     // `ensureWasm` is that the question has one answer for the whole app.
     const offenders = sources(SRC)
-      .filter((p) => !p.endsWith('wasm-ready.ts'))
+      // test-wasm.ts is a test helper: nothing in the app imports it, and tests load the module from disk.
+      .filter((p) => !p.endsWith('wasm-ready.ts') && !p.endsWith('test-wasm.ts'))
       .filter((p) => {
         const src = codeAt(p)
         // A default import of the wasm module IS the initialiser; named imports are the functions.

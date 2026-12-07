@@ -77,6 +77,12 @@ export function envelopeOf(bundle) {
   if (bundle === null || typeof bundle !== 'object' || bundle.format !== 'konclave-vault-export') {
     throw new Refusal('This does not look like a Konclave vault export.\n\nAn export is a JSON object whose "format" is "konclave-vault-export".')
   }
+  // A newer version is said as that. This script cannot load the app's registry of formats (it must
+  // open a backup with nothing else), so the list below is its own, and ui/src/export-versions.test.ts
+  // holds it to the registry: the two must open the same versions.
+  if (Number.isInteger(bundle.version) && bundle.version > 2) {
+    throw new Refusal(`This export was made by a newer Konclave (export version ${bundle.version}); this tool reads v1 and v2. Use a newer copy of this tool, or open the export with an up-to-date Konclave.`)
+  }
   const v1 = bundle.version === 1
   const env = v1 ? bundle.vault : bundle
   if (!env || typeof env !== 'object') {
