@@ -6375,6 +6375,16 @@ mod tests {
             inner.contains("uviewtest1sealufvk") && inner.contains("3400000"),
             "the key AND the scan floor are inside: {inner}"
         );
+
+        // The helper's writer and the one reader agree on the payload's field names: renaming a
+        // field on either side turns the answer malformed, and this goes red.
+        use konclave_seal::ufvk::{read_answer, Answer, Keys};
+        let keys = Keys {
+            ufvk: "uviewtest1sealufvk".into(),
+            birthday: Some(3_400_000),
+        };
+        assert_eq!(read_answer(None, &before.body), Answer::Plain(keys.clone()));
+        assert_eq!(read_answer(Some(&dk), &after.body), Answer::Sealed(keys));
     }
 
     #[test]

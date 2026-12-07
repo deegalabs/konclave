@@ -163,6 +163,54 @@ mod tests {
     }
 
     #[test]
+    fn a_newer_kind_with_a_plaintext_key_is_update_never_plain() {
+        let d = device();
+        for wire in [
+            r#"{"kind":"konclave-ufvk-sealed-v2","ufvk":"x"}"#,
+            r#"{"kind":"konclave-ufvk-sealed-v2","ufvk":"x","birthday":1}"#,
+        ] {
+            assert_eq!(read_answer(Some(&d), wire), Answer::Update, "{wire}");
+            assert_eq!(read_answer(None, wire), Answer::Update, "{wire}");
+        }
+    }
+
+    #[test]
+    fn a_sealed_kind_never_falls_back_to_a_plaintext_key_at_the_top() {
+        let d = device();
+        // No body and no boxes, a key in the clear beside the kind.
+        let bare = r#"{"kind":"konclave-ufvk-sealed","body":"aa","ufvk":"x"}"#;
+        assert_eq!(read_answer(None, bare), Answer::Refused(Refusal::NoDevice));
+        assert_eq!(
+            read_answer(Some(&d), bare),
+            Answer::Refused(Refusal::Malformed)
+        );
+        // A real envelope with a key added in the clear: no device, another device, a tampered body.
+        let mut v: serde_json::Value = serde_json::from_str(&sealed(UFVK_V1, PLAIN, &d)).unwrap();
+        v["ufvk"] = "x".into();
+        let wire = v.to_string();
+        assert_eq!(read_answer(None, &wire), Answer::Refused(Refusal::NoDevice));
+        let other = DeviceKey::from_secret_bytes(&[8; 32]);
+        assert_eq!(
+            read_answer(Some(&other), &wire),
+            Answer::Refused(Refusal::NoBox)
+        );
+        let body = v["body"].as_str().unwrap().to_string();
+        let flipped = if body.ends_with('0') { '1' } else { '0' };
+        v["body"] = format!("{}{flipped}", &body[..body.len() - 1]).into();
+        assert_eq!(
+            read_answer(Some(&d), &v.to_string()),
+            Answer::Refused(Refusal::Tampered)
+        );
+        // And the real one still opens to the SEALED keys, not the clear ones.
+        let mut ok: serde_json::Value = serde_json::from_str(&sealed(UFVK_V1, PLAIN, &d)).unwrap();
+        ok["ufvk"] = "x".into();
+        assert_eq!(
+            read_answer(Some(&d), &ok.to_string()),
+            Answer::Sealed(keys("uview1abc", Some(3_400_000)))
+        );
+    }
+
+    #[test]
     fn near_misses_of_the_kind_are_not_update() {
         for k in [
             "konclave-ufvk-sealed-v1",

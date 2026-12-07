@@ -643,8 +643,11 @@ export async function getUfvk(
   // it is needed - so a future caller that forgets still works.
   await ensureWasm()
   const wire = JSON.stringify(raw)
-  const read = device ? device.readUfvkAnswer(wire) : readUfvkAnswerNoDevice(wire)
+  let read: ReturnType<typeof readUfvkAnswerNoDevice> | undefined
   try {
+    // Inside the try: a device whose pointer was freed throws here, and that is an answer that did
+    // not read (null), never a rejection that reaches the caller.
+    read = device ? device.readUfvkAnswer(wire) : readUfvkAnswerNoDevice(wire)
     if (read.kind === 'update') {
       console.warn('viewing key: the vault answered in a newer format than this app reads; update Konclave')
       return null
@@ -652,8 +655,10 @@ export async function getUfvk(
     const ufvk = read.ufvk
     if (read.kind === 'refused' || !ufvk) return null
     return { ufvk, birthday: read.birthday ?? undefined }
+  } catch {
+    return null
   } finally {
-    read.free()
+    read?.free()
   }
 }
 

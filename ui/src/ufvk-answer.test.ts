@@ -64,6 +64,41 @@ describe('the viewing-key answer, read by getUfvk', () => {
     expect(warn).toHaveBeenCalledTimes(2)
   })
 
+  it('a newer kind that carries a plaintext key is still an update, never the key', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    answers({ kind: 'konclave-ufvk-sealed-v2', ufvk: 'x', birthday: 1 })
+    expect(await getUfvk('00', device())).toBeNull()
+    expect(await getUfvk('00')).toBeNull()
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+
+  it('a sealed kind never falls back to a plaintext key beside it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const d = device()
+    // No body or boxes at all.
+    answers({ kind: KIND, ufvk: 'x' })
+    expect(await getUfvk('00', d)).toBeNull()
+    expect(await getUfvk('00')).toBeNull()
+    // A real envelope with a key added in the clear: no device, another device, a broken body.
+    const env = { ...sealed(KIND, PLAIN, d), ufvk: 'x' }
+    answers(env)
+    expect(await getUfvk('00')).toBeNull()
+    expect(await getUfvk('00', DeviceKey.fromSecret(hexToBytes('08'.repeat(32))))).toBeNull()
+    answers({ ...env, body: 'zz' })
+    expect(await getUfvk('00', d)).toBeNull()
+    // The right device reads what is sealed, not what is in the clear.
+    answers(env)
+    expect(await getUfvk('00', d)).toEqual(PLAIN)
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('a device that was freed answers null, not a rejection', async () => {
+    const d = device()
+    answers(PLAIN)
+    d.free()
+    expect(await getUfvk('00', d)).toBeNull()
+  })
+
   it('an absent answer and a refusal stay null without a log line', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     for (const body of [null, {}, { ufvk: '' }, { ufvk: 5 }, [], 'x']) {

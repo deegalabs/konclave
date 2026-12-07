@@ -2,8 +2,8 @@
 //! literal of one of them in the non-test Rust source of any crate is a second definition, and this
 //! scan refuses it. Test MODULES may write them by hand.
 //!
-//! Rust only, for this slice. The TypeScript copies (`ui/src/helper.ts`, `ui/src/net-sign.ts`) go
-//! with slices 642-4 and 642-2.
+//! Rust only, for this slice. The viewing-key answer's TypeScript copy is gone (642-4); the one in
+//! `ui/src/net-sign.ts` goes with slice 642-2.
 
 use std::path::{Path, PathBuf};
 
