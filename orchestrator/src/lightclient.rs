@@ -2492,7 +2492,7 @@ mod tests {
         s(&["n", "a", "z", "g"])
     }
 
-    /// Heights for the four servers: `S` stale, `F` failed, anything else live.
+    /// Heights for a list, one per character: `S` stale, `F` failed, anything else live.
     fn row(pattern: &str) -> Vec<Observed> {
         pattern
             .chars()
@@ -2672,7 +2672,6 @@ mod tests {
 
     // ---- the case table of a five-server list --------------------------------------------------
     //
-    // Production lists five servers since 2026-12-07 (four, plus one from a third operator, last).
     // A stopped server answers with a frozen height. These are the rows the Known limits entry
     // states for five; they are limits, not wishes, and a change to the rules must change them on
     // purpose. `row` and `live_ones` read any length.
@@ -2701,8 +2700,7 @@ mod tests {
         // and the server in use is kept even when it is one that stopped.
         for pattern in ["SSFLL", "SFSLL", "FSSLL", "SLFSL", "LLSSF"] {
             let obs = row(pattern);
-            for (current, c) in pattern.char_indices().filter(|(_, c)| *c == 'S') {
-                assert_eq!(c, 'S');
+            for (current, _) in pattern.char_indices().filter(|(_, c)| *c == 'S') {
                 let to = choose(&five(), current, &obs, "main");
                 assert_eq!(to.index, current, "{pattern} from stale {current}");
                 assert!(to.note.unwrap().contains("only 0 agree"), "{pattern}");
@@ -2721,6 +2719,28 @@ mod tests {
             assert_eq!(to.index, current, "{pattern} from stale {current}");
             assert!(to.note.unwrap().contains("only 2 agree"), "{pattern}");
         }
+    }
+
+    #[test]
+    fn five_servers_a_failed_current_with_two_stale_and_one_down_goes_to_a_stale_host() {
+        // The server in use stops answering, two others have stopped and one more is down: the two
+        // frozen answers are the median of three, so the one live server is out of band and the
+        // switch goes to a stopped one. The health route then marks the live server as not ok.
+        let sv = Servers::parse("n:443,a:443,z:443,g:443,f:443", "main");
+        sv.record(row("LLLLL"));
+        sv.record(row("FSSFL"));
+        assert_eq!(sv.current(), "a:443");
+        let ok: Vec<_> = sv.status().iter().map(|x| x.ok).collect();
+        assert_eq!(
+            ok,
+            [
+                Some(false),
+                Some(true),
+                Some(true),
+                Some(false),
+                Some(false)
+            ]
+        );
     }
 
     #[test]
