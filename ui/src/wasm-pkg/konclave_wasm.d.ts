@@ -110,7 +110,8 @@ export class DeviceKey {
      * Read a signing request addressed to this device: the ONE reader of every wire it comes
      * on (v2, v1 sealed, v1 plaintext), in `konclave_seal::sign_request::read`. Errors on
      * another device's request, any tampering, another kind, and anything the strict decode
-     * refuses; the message is then passed over. What it returns is unauthenticated: anyone who
+     * refuses; the message is then passed over. The thrown message starts with `[category] `
+     * (`not-a-request`, `no-box`, `tampered`, `malformed`), decided in Rust, for the log. What it returns is unauthenticated: anyone who
      * can write to the room can post a v1, and anyone who can read the wire can seal a v2 to
      * this device. The signer recomputes the sighash from the PCZT, checks the PCZT against
      * its own armed proposal, and decides from that proposal, never from this request,

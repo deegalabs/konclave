@@ -16,10 +16,11 @@ import init, {
   participantRound2WithRandomizer,
   verifyRedpallas,
   describeOutputs,
+  DeviceKey,
 } from './wasm-pkg/konclave_wasm.js'
 import { bytesEqual, b64, unb64 } from './net'
 import { dkgProvenPczt, DKG_SIGHASH } from './demo-vector'
-import { parseSignRequest, buildSignResponse, bytesToHex, RESPONSE_KIND } from './net-sign'
+import { requestReader, buildSignResponse, bytesToHex, RESPONSE_KIND } from './net-sign'
 
 const hexToBytes = (s: string) => new Uint8Array(s.match(/../g)!.map((b) => parseInt(b, 16)))
 
@@ -227,16 +228,20 @@ describe('/net multi-device flow (DKG → sign → verify)', () => {
       pczt_hex: bytesToHex(dkgProvenPczt()),
     })
 
-    const req = parseSignRequest(requestJson)
+    // The request the device reads carries the sighash and the PCZT. The spends are the helper's
+    // word, which a device does not use (it reads them from its own PCZT); this demo drives the
+    // ceremony under the alpha its JSON lists.
+    const req = requestReader(DeviceKey.fromSecret(new Uint8Array(32).fill(7)))(requestJson)
     expect(req).not.toBeNull()
-    expect(req!.spends).toHaveLength(1)
+    const spends = (JSON.parse(requestJson) as { spends: { index: number; alpha: string }[] }).spends
+    expect(spends).toHaveLength(1)
     // The device can confirm what it is about to sign, straight from the request's PCZT.
     const outs = JSON.parse(describeOutputs(hexToBytes(req!.pcztHex))) as { value: number | null }[]
     expect(outs.find((o) => o.value === 100000000)).toBeDefined()
 
     // Run the 2-of-3 ceremony for the requested spend, under the request's own alpha.
     const { s0, s1, id0, id1, groupVk, pubkeys } = dkg2of3()
-    const alpha = hexToBytes(req!.spends[0]!.alpha)
+    const alpha = hexToBytes(spends[0]!.alpha)
     const msg = hexToBytes(req!.sighash)
     const a = participantRound1(s0.keyPackage())
     const b = participantRound1(s1.keyPackage())
@@ -251,7 +256,7 @@ describe('/net multi-device flow (DKG → sign → verify)', () => {
     expect(coord.verifyWithRandomizer(alpha, sig)).toBe(true)
 
     // Build the response the helper consumes, and round-trip it.
-    const responseJson = buildSignResponse([{ index: req!.spends[0]!.index, sig: bytesToHex(sig) }])
+    const responseJson = buildSignResponse([{ index: spends[0]!.index, sig: bytesToHex(sig) }])
     const resp = JSON.parse(responseJson) as { kind: string; sigs: { index: number; sig: string }[] }
     expect(resp.kind).toBe(RESPONSE_KIND)
     expect(resp.sigs).toHaveLength(1)
@@ -302,10 +307,11 @@ describe('/net multi-device flow (DKG → sign → verify)', () => {
     expect(resp.sigs.every((sr) => hexToBytes(sr.sig).length === 64)).toBe(true)
   })
 
-  it('parseSignRequest rejects a wrong-kind or malformed message', () => {
-    expect(parseSignRequest('not json')).toBeNull()
-    expect(parseSignRequest(JSON.stringify({ kind: 'something-else' }))).toBeNull()
-    expect(parseSignRequest(JSON.stringify({ kind: 'net-sign-request', sighash: 'x' }))).toBeNull()
+  it('the device reader rejects a wrong-kind or malformed message', () => {
+    const read = requestReader(DeviceKey.fromSecret(new Uint8Array(32).fill(7)))
+    expect(read('not json')).toBeNull()
+    expect(read(JSON.stringify({ kind: 'something-else' }))).toBeNull()
+    expect(read(JSON.stringify({ kind: 'net-sign-request', sighash: 'x' }))).toBeNull()
   })
 })
 

@@ -5,14 +5,15 @@
 // Dashboard" mechanism minus the React/RelaySession glue and the live broadcast.
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi, afterAll } from 'vitest'
-import init, { DkgSession, identifierBytes, pcztSighash } from './wasm-pkg/konclave_wasm.js'
+import init, { DeviceKey, DkgSession, identifierBytes, pcztSighash, sealBody, sealTo } from './wasm-pkg/konclave_wasm.js'
 import { bytesEqual } from './net'
 import { dkgProvenPczt, dkgVaultKey, fixtureVault, VECTOR_VIEWING_KEY, VECTOR_RECEIVERS } from './rekeyed-vault'
 import { honestExpiry, withExpiry, pinClock, unpinClock } from './test-vectors'
 import { OwnerSigning } from './owner-signing'
 import { recordSigned, type RecordStore } from './signed-record'
 import { parseAlphas } from './signing'
-import { bytesToHex } from './net-sign'
+import { bytesToHex, requestReader, type RequestReader } from './net-sign'
+import { deviceCommsKey } from './device-key'
 import { BackgroundSession, tallyMessageFits } from './background-session'
 import { codeOf } from './source-scan'
 import { signArmed, signUnarmed } from './room-auth'
@@ -71,6 +72,11 @@ function freshDkg(T: number, N: number) {
   return { shares: sessions, groupVk: sessions[0]!.groupVk(), pubkeys: sessions[0]!.pubkeys() }
 }
 
+// The device's one reader, as the hook builds it; every request these tests post is a plaintext one,
+// which any device key reads.
+const readRequest = (data: string) => (reader ??= requestReader(DeviceKey.fromSecret(new Uint8Array(32).fill(7))))(data)
+let reader: ReturnType<typeof requestReader> | undefined
+
 interface Wire { seq: number; from: string; data: string }
 class Bus {
   readonly msgs: Wire[] = []
@@ -81,9 +87,10 @@ class Bus {
 interface Dev { tag: string; session: BackgroundSession; delivered: Set<number>; sig: { hex: string; ok: boolean } | null; errors: string[]; seats: number; armedSeats: number[]; namedSender: string | null; failure: string | null; logs: string[]; withdrawn: number }
 
 let NOW = 1_700_000_000_000
-function makeDev(tag: string, seat: number, bus: Bus, mat: () => { keyPackage: Uint8Array; groupVk: Uint8Array; pubkeys: Uint8Array }, gate: GovernanceGate, decide: () => GateDecision = () => 'match', skewMs = 0, t = 2, owner?: { claim: (h: string, e: number) => Promise<boolean>; record: (h: string, e: number, b: number) => Promise<void> }, receivers?: () => string[] | null): Dev {
+function makeDev(tag: string, seat: number, bus: Bus, mat: () => { keyPackage: Uint8Array; groupVk: Uint8Array; pubkeys: Uint8Array }, gate: GovernanceGate, decide: () => GateDecision = () => 'match', skewMs = 0, t = 2, owner?: { claim: (h: string, e: number) => Promise<boolean>; record: (h: string, e: number, b: number) => Promise<void> }, receivers?: () => string[] | null, reader?: RequestReader): Dev {
   const dev: Dev = { tag, session: null as unknown as BackgroundSession, delivered: new Set(), sig: null, errors: [], seats: 0, armedSeats: [], namedSender: null, failure: null, logs: [], withdrawn: 0 }
   dev.session = new BackgroundSession({
+    readRequest: reader ?? readRequest,
     myTag: tag,
     mySeat: seat,
     // #281 is asserted in signing-machine.test.ts; permissive here unless a test says otherwise.
@@ -164,6 +171,51 @@ describe('BackgroundSession - seated background signing (Stage 3 core, end to en
     expect(A.sig?.ok).toBe(true)
     expect(B.sig?.ok).toBe(true)
     expect(A.sig?.hex).toBe(B.sig?.hex) // the two devices agree on the aggregate signature
+  })
+
+  // The reader the app builds: from the device's share-derived comms key (`deviceCommsKey`), the key a
+  // sealed request is sealed to once the seat has registered it. Every other test here posts a
+  // plaintext request, which any key reads, so none of them proves that a SEALED request opens with
+  // THIS key and reaches the signer.
+  it('a request sealed to the devices\' share-derived comms keys opens and is signed (#821)', async () => {
+    const { s0, s1, groupVk, pubkeys } = dkg2of3()
+    const bus = new Bus()
+    const open: GovernanceGate = () => true
+    const kpA = s0.keyPackage()
+    const kpB = s1.keyPackage()
+    const A = makeDev('a-tag', 1, bus, () => ({ keyPackage: kpA, groupVk, pubkeys }), open, () => 'match', 0, 2, undefined, undefined, requestReader(deviceCommsKey(kpA)))
+    const B = makeDev('b-tag', 2, bus, () => ({ keyPackage: kpB, groupVk, pubkeys }), open, () => 'match', 0, 2, undefined, undefined, requestReader(deviceCommsKey(kpB)))
+    await A.session.start()
+    await B.session.start()
+    await run([A, B], bus)
+    await quorum([A, B], bus)
+
+    // Sealed to both comms keys, as the coordinator does once every seat has registered (v1 envelope).
+    const hex = (u: Uint8Array) => bytesToHex(u)
+    const bodyKey = new Uint8Array(32).fill(3)
+    const boxes: Record<string, string> = {}
+    for (const kp of [kpA, kpB]) {
+      const pub = deviceCommsKey(kp).publicBytes()
+      boxes[hex(pub)] = hex(sealTo(pub, bodyKey, pub))
+    }
+    const sealed = JSON.stringify({
+      kind: 'net-sign-request-sealed',
+      body: hex(sealBody(bodyKey, new TextEncoder().encode(requestFor(withExpiry(dkgProvenPczt()))))),
+      boxes,
+    })
+    // The control: a device key that is NOT either seat's reads nothing, so what follows is the
+    // comms key's doing, and not a reader that opens anything.
+    expect(requestReader(DeviceKey.fromSecret(new Uint8Array(32).fill(7)))(sealed)).toBeNull()
+    bus.post('helper', sealed)
+    await run([A, B], bus)
+
+    expect(A.errors).toEqual([])
+    expect(B.errors).toEqual([])
+    expect(A.sig?.ok).toBe(true)
+    expect(B.sig?.ok).toBe(true)
+    expect(A.sig?.hex).toBe(B.sig?.hex)
+    // The relay's `sreq` for it carries no PCZT (#63).
+    expect(bus.msgs.filter((m) => m.data.includes('"sreq"')).every((m) => !('pczt' in JSON.parse(m.data)))).toBe(true)
   })
 
   // The gate's answer crosses the session on its way to the machine, and the machine words each

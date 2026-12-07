@@ -13,7 +13,7 @@ import { getUnlockedShare } from '../session'
 import { unlockFailKey, unlockOnDevice } from '../unlock'
 import { useT } from '../i18n'
 import { parseAlphas } from '../signing'
-import { bytesToHex } from '../net-sign'
+import { bytesToHex, plainRequestJson } from '../net-sign'
 import { dkgProvenPczt, dkgVaultKeyBytes } from '../demo-vector'
 import { useBackgroundSigner } from '../useBackgroundSigner'
 import { makeSigningGate, type SigningMode } from '../signing-gate'
@@ -22,7 +22,7 @@ import { fmtZecExact, shortAddr } from '../format'
 function testRequest(): string {
   const pczt = dkgProvenPczt()
   const spends = parseAlphas(pczt, dkgVaultKeyBytes()).map((s) => ({ index: s.index, alpha: bytesToHex(s.alpha) }))
-  return JSON.stringify({ kind: 'net-sign-request', sighash: bytesToHex(pcztSighash(pczt)), spends, pczt_hex: bytesToHex(pczt) })
+  return plainRequestJson(bytesToHex(pcztSighash(pczt)), spends, bytesToHex(pczt))
 }
 
 export default function BackgroundSignerLab() {

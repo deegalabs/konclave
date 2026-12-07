@@ -19,9 +19,9 @@ import { creationBusy, closeIntent } from '../creation-guard'
 import { RelaySession, newInviteCode, parseInvite, joinParam, deriveRoom, pinIsLongEnough, pinProblem, pinLengthNote, generateRoomPin, formatRoomPin, spokenRoomPin, ephemeralTag, b64, type RelayMsg } from '../net'
 import { decodeBundle } from '../signing'
 import { SigningMachine, type SignPreview } from '../signing-machine'
-import { parseSignRequest, unsealSignRequest } from '../net-sign'
+import { requestReader } from '../net-sign'
 import { deriveReadKey, deriveSeatProofKey, generateVaultSecret } from '../vault-secret'
-import { deviceCommsKey, devicePubHex } from '../device-key'
+import { deviceCommsKey } from '../device-key'
 import { concludeRegistration, refusalKey } from '../conclude-registration'
 import { buildVaultBackup } from '../build-backup'
 import { useT, useTr, useI18n } from '../i18n'
@@ -546,22 +546,21 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
       // never marked the message consumed, advance() would re-apply and re-throw it forever. Catch,
       // surface, and consume it (§8: corrupted/missing material stays a clear failure, not a hang).
       try {
-      // Architecture B: a helper's raw sign-request is detected before the typed dispatch and drives
-      // the ceremony over its real PCZT (the machine posts the aggregate signature back RAW). Open a
-      // SEALED request (#63) with this device's persistent (share-derived) comms key first; a
-      // plaintext request passes straight through. Guard: no signing material yet means we hold no
-      // share, so a sealed request cannot be for us - leave it for the parser to ignore.
-      let reqData = msg.data
+      // Architecture B: a helper's raw sign-request is detected before the typed dispatch. It is read
+      // by the device's one reader (a sealed one opens with this device's persistent, share-derived
+      // comms key). With no signing material yet there is no key to build the reader with:
+      // `signingMaterial()` throws, the catch below leaves `isRequest` false, and the message goes on
+      // to the typed dispatch, which knows no request kind and drops it.
+      let isRequest = false
       try {
-        const kp = signingMaterial().keyPackage
-        reqData = unsealSignRequest(msg.data, deviceCommsKey(kp), devicePubHex(kp))
+        isRequest = requestReader(deviceCommsKey(signingMaterial().keyPackage))(msg.data) !== null
       } catch {
         /* no signing material yet */
       }
       // A coordinator's signing request is not this page's to answer: proposals are signed from their
       // signing panel. Consumed here, so it is neither signed nor shown as a refusal that does not
       // apply (the machine's claim refuses as well, should one ever reach it).
-      if (parseSignRequest(reqData)) return true
+      if (isRequest) return true
       // ---- the creation ceremony: these go to DkgCeremony, which owns the rules ----
       if (parsed.type === 'config' || parsed.type === 'hello' || parsed.type === 'commit' || parsed.type === 'reveal'
         || parsed.type === 'r1' || parsed.type === 'r2' || parsed.type === 'done') {

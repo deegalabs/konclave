@@ -204,6 +204,11 @@ pub fn seal(recipient_pub: &[u8; 32], plaintext: &[u8], aad: &[u8]) -> Result<Ve
     Ok(out)
 }
 
+/// The fixed texts of the two AEAD refusals. A reader that classifies a refusal compares against
+/// these in full, never by searching the message: a message can carry text from the wire.
+pub(crate) const ERR_OPEN_TAMPERED: &str = "open: wrong recipient or tampered message";
+pub(crate) const ERR_OPEN_BODY_TAMPERED: &str = "open_body: wrong key or tampered message";
+
 /// Open a sealed message with this device's secret. `aad` must equal what was sealed, or
 /// the tag check fails. A wrong key or any tampering is an error, never a silent bad open.
 pub fn open(device: &DeviceKey, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>, String> {
@@ -227,7 +232,7 @@ pub fn open(device: &DeviceKey, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>, St
     let cipher = XChaCha20Poly1305::new(Key::from_slice(&key));
     cipher
         .decrypt(XNonce::from_slice(&nonce), Payload { msg: ct, aad })
-        .map_err(|_| "open: wrong recipient or tampered message".to_string())
+        .map_err(|_| ERR_OPEN_TAMPERED.to_string())
 }
 
 // ---------- Hybrid sealing: encrypt a large body ONCE, seal only the small key to each recipient ----
@@ -276,7 +281,7 @@ pub fn open_body(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, String> {
     let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
     cipher
         .decrypt(XNonce::from_slice(&nonce), Payload { msg: ct, aad: b"" })
-        .map_err(|_| "open_body: wrong key or tampered message".to_string())
+        .map_err(|_| ERR_OPEN_BODY_TAMPERED.to_string())
 }
 
 /// Seal a hybrid body key to one device. The AAD is the recipient's own public key, so a box cannot

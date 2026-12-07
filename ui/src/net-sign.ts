@@ -7,29 +7,69 @@
 // signature per requested spend. The helper injects and broadcasts.
 //
 // This module is the wire protocol, mirroring the orchestrator's `net_send` exactly so both
-// sides agree byte-for-byte. Parsing is strict: a malformed or wrong-kind message is rejected,
-// never half-interpreted.
+// sides agree byte-for-byte. Reading is strict: a malformed or wrong-kind message is rejected,
+// never half-interpreted. The reading itself is in Rust (`konclave_seal::sign_request::read`, #821),
+// and `requestReader` below is the one place the browser asks it.
 
-import { openEnvelope, type SealedEnvelope } from './envelope'
+import type { DeviceKey } from './wasm-pkg/konclave_wasm.js'
+import { bytesToHex } from './bytes'
 
-export const REQUEST_KIND = 'net-sign-request'
 export const RESPONSE_KIND = 'net-sign-response'
-/** A SignRequest sealed to the vault's registered devices (#63): the relay carries only ciphertext.
- *  This device opens the box addressed to its own comms pubkey. Matches the helper's `SealedRequest`. */
-export const SEALED_REQUEST_KIND = 'net-sign-request-sealed'
 
-/** One spend to authorize: action index + its 64-hex redpallas randomizer. */
-export type SpendReq = { index: number; alpha: string }
-
-/** What the helper publishes. `pcztHex` is the proven PCZT for on-device describeOutputs. */
+/** What a device uses of a signing request: the sighash it names, the PCZT it carries, and whether
+ *  it came SEALED (#63) - i.e. every device holds the PCZT and the coordinator must NOT re-broadcast
+ *  it in the `sreq`. A plaintext request reads as plaintext. What a device does
+ *  not use (the spends, which it reads from its own PCZT, and a v2's content hash) is not here. */
 export type SignRequest = {
-  kind: string
   sighash: string // 64-hex
-  spends: SpendReq[]
   pcztHex: string
-  /** True when this request was opened from a SEALED wire (#63) - i.e. every device registered, so
-   *  every device holds the PCZT and the coordinator must NOT re-broadcast it in the `sreq`. */
   sealed: boolean
+}
+
+/** Turns what arrived in the signing room into a request, or null. */
+export type RequestReader = (data: string) => SignRequest | null
+
+/** Why a request that WAS addressed as one did not open, for the log. A category Rust decided
+ *  (`konclave_seal::sign_request::Reject`), never the error's own text, which can carry material
+ *  from the wire. Room traffic that is not a signing request (every `sreq`, `s1`, `armed`) has no
+ *  category and is not reported. */
+export type RejectReason = 'no-box' | 'tampered' | 'malformed'
+
+/**
+ * The device's ONE reader of a signing request, built once per device key. It asks
+ * `konclave_seal::sign_request::read` through the WASM binding, which handles every wire (v2, v1
+ * sealed, v1 plaintext), and maps the answer to a `SignRequest`.
+ *
+ * Every failure is null: a message that is not for this device, is tampered or is not a request is
+ * passed over, and a device never acts on a request it could not read. `onReject` is told the
+ * category Rust gave (the `[category]` its message starts with) when a signing request did not read, and
+ * nothing for a message that is not one.
+ * What it returns is unauthenticated (anyone can post a v1 or seal a v2): the signer checks the PCZT
+ * against its own armed proposal and decides from that, never from the request.
+ */
+export function requestReader(key: DeviceKey, onReject?: (why: RejectReason) => void): RequestReader {
+  return (data) => {
+    try {
+      const r = key.readSignRequest(data)
+      try {
+        return { sighash: bytesToHex(r.sighash), pcztHex: bytesToHex(r.pczt), sealed: r.sealed }
+      } finally {
+        r.free()
+      }
+    } catch (e) {
+      // Only the category Rust wrote at the very START of the message is read (`[no-box] ...`). The rest
+      // of the message can echo the wire and is never searched.
+      const m = String(e instanceof Error ? e.message : e).match(/^\[(no-box|tampered|malformed|not-a-request)\] /)
+      if (m && m[1] !== 'not-a-request') onReject?.(m[1] as RejectReason)
+      return null
+    }
+  }
+}
+
+/** A plaintext (v1) signing request as the orchestrator's `net_send` writes it, for the lab and for
+ *  tests. The browser never READS one but through `requestReader`; this only writes. */
+export function plainRequestJson(sighash: string, spends: { index: number; alpha: string }[], pcztHex: string): string {
+  return JSON.stringify({ kind: 'net-sign-request', sighash, spends, pczt_hex: pcztHex })
 }
 
 /** One aggregate signature the devices produced for a requested spend (128-hex). */
@@ -39,77 +79,6 @@ export type SigResp = { index: number; sig: string }
 export type SignResponse = { kind: string; sigs: SigResp[] }
 
 export { hexToBytes, bytesToHex } from './bytes'
-
-/**
- * The orchestrator serializes the request with a `pczt_hex` field (Rust snake_case). Parse it
- * strictly: wrong kind, missing fields, or bad types -> null, so a device never acts on a
- * half-understood request.
- */
-export function parseSignRequest(data: string): SignRequest | null {
-  let o: unknown
-  try {
-    o = JSON.parse(data)
-  } catch {
-    return null
-  }
-  if (typeof o !== 'object' || o === null) return null
-  const r = o as Record<string, unknown>
-  if (r.kind !== REQUEST_KIND) return null
-  if (typeof r.sighash !== 'string' || typeof r.pczt_hex !== 'string') return null
-  if (!Array.isArray(r.spends)) return null
-  const spends: SpendReq[] = []
-  for (const s of r.spends) {
-    if (typeof s?.index !== 'number' || typeof s?.alpha !== 'string') return null
-    spends.push({ index: s.index, alpha: s.alpha })
-  }
-  return { kind: REQUEST_KIND, sighash: r.sighash, spends, pcztHex: r.pczt_hex, sealed: r.sealed === true }
-}
-
-/** Something that can open a box sealed to this device (a `DeviceKey`). */
-export interface Opener {
-  open: (sealed: Uint8Array, aad: Uint8Array) => Uint8Array
-}
-
-/**
- * If `data` is a SignRequest SEALED to this device (#63), open the box addressed to `devicePubHex`
- * and return the plaintext request JSON. Otherwise return `data` UNCHANGED: a plaintext request
- * passes straight through (compat), and a sealed message with no box for this device (or one that
- * fails to open) falls through so the downstream parser simply ignores it - a device never acts on a
- * request it could not open. The AAD is the device pubkey bytes, matching the helper's `seal`.
- */
-export function unsealSignRequest(data: string, key: Opener, devicePubHex: string): string {
-  let o: unknown
-  try {
-    o = JSON.parse(data)
-  } catch {
-    return data
-  }
-  if (typeof o !== 'object' || o === null) return data
-  const r = o as Record<string, unknown>
-  if (
-    r.kind !== SEALED_REQUEST_KIND ||
-    typeof r.body !== 'string' ||
-    typeof r.boxes !== 'object' ||
-    r.boxes === null
-  )
-    return data
-  // The envelope itself is opened by the shared `openEnvelope` (#481). What stays here is what is
-  // specific to a signing request: falling through to `data` on every failure, and the `sealed`
-  // marker below.
-  const plain = openEnvelope(r as unknown as SealedEnvelope, key, devicePubHex)
-  if (!plain) return data // no box for this device, tampered, or wrong key
-  const opened = new TextDecoder().decode(plain)
-  // Mark it sealed so the coordinator knows the devices that sign hold it, and can drop
-  // the PCZT from the sreq without stranding an older device (#63). If the plaintext is not the
-  // JSON we expect, return it untouched - the parser will reject it downstream.
-  try {
-    const obj = JSON.parse(opened) as Record<string, unknown>
-    obj.sealed = true
-    return JSON.stringify(obj)
-  } catch {
-    return opened
-  }
-}
 
 /**
  * Build the response the helper's `SignResponse::into_sigs` consumes: one 128-hex signature per
