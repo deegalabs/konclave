@@ -23,6 +23,9 @@ function sources(dir: string, out: string[] = []): string[] {
   return out
 }
 
+// An import of the test helper, with or without the `.ts` the tsconfig allows (allowImportingTsExtensions).
+const TEST_WASM_IMPORT = /from\s+['"][^'"]*\/test-wasm(\.ts)?['"]|import\(\s*['"][^'"]*\/test-wasm(\.ts)?['"]/
+
 describe('the WASM is initialised in one place', () => {
   it('only wasm-ready.ts calls init', () => {
     // A second `init(...)` is a second load and a second answer to "is it ready yet". The point of
@@ -48,9 +51,17 @@ describe('the WASM is initialised in one place', () => {
     // test helper, so the exemption holds only while nothing but tests import it.
     const offenders = sources(SRC)
       .filter((p) => !p.endsWith('test-wasm.ts'))
-      .filter((p) => /from\s+['"][^'"]*\/test-wasm['"]|import\(\s*['"][^'"]*\/test-wasm['"]/.test(codeAt(p)))
+      .filter((p) => TEST_WASM_IMPORT.test(codeAt(p)))
       .map((p) => relative(SRC, p))
     expect(offenders, `app code imports test-wasm: ${offenders.join(', ')}`).toEqual([])
+  })
+
+  it('the scan for the test helper catches every spelling of the import', () => {
+    for (const code of [
+      `import { loadWasmForTest } from './test-wasm'`, `import { loadWasmForTest } from './test-wasm.ts'`,
+      `const m = await import('../test-wasm')`, `const m = await import("./test-wasm.ts")`,
+    ]) expect(TEST_WASM_IMPORT.test(code), code).toBe(true)
+    expect(TEST_WASM_IMPORT.test(`import x from './test-wasm-other'`)).toBe(false)
   })
 
   it('and the one call that exists uses the supported signature', () => {

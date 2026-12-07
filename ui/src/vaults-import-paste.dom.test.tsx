@@ -3,7 +3,7 @@
 // export parse over the real WASM; only the WASM load is stood in, so it can fail.
 import 'fake-indexeddb/auto'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { ToastProvider } from './toast'
@@ -23,6 +23,7 @@ beforeAll(loadWasmForTest)
 beforeEach(() => { localStorage.setItem('konclave.locale', 'en'); h.ensure = () => Promise.resolve() })
 afterEach(cleanup)
 
+const region = () => document.getElementById('imp-status') as HTMLElement
 const file = (version: number) => JSON.stringify({ format: 'konclave-vault-export', version, exportedAt: 1, salt: 'aa', iv: 'bb', cipher: 'cc' })
 async function paste(text: string) {
   render(<MemoryRouter><I18nProvider><ToastProvider><Vaults /></ToastProvider></I18nProvider></MemoryRouter>)
@@ -35,7 +36,7 @@ async function paste(text: string) {
 describe('the Vaults import field (#642)', () => {
   it('a backup from a newer Konclave says to update, not "does not look like an export"', async () => {
     await paste(file(3))
-    await screen.findByText(en('storage.err.unsupportedVersion'))
+    await screen.findByText(en('import.errNewer'))
     expect(screen.queryByText(en('import.notRecognized'))).toBeNull()
   })
   it('a WASM that did not load says what to do, not "does not look like an export"', async () => {
@@ -43,6 +44,46 @@ describe('the Vaults import field (#642)', () => {
     await paste(file(2))
     await screen.findByText(en('import.errWasm'))
     expect(screen.queryByText(en('import.notRecognized'))).toBeNull()
+  })
+  it('a failed load offers Try again, which reads the same text again without a new paste', async () => {
+    h.ensure = () => Promise.reject(new Error('offline'))
+    await paste(file(2))
+    h.ensure = () => Promise.resolve()
+    fireEvent.click(await screen.findByRole('button', { name: en('import.retry') }))
+    await screen.findByText(en('import.btn'))
+  })
+  it('no Try again for the other messages', async () => {
+    await paste('hello')
+    await screen.findByText(en('import.notRecognized'))
+    expect(screen.queryByRole('button', { name: en('import.retry') })).toBeNull()
+  })
+  it('one message region is always there, tied to the field, which has a name and is invalid on an error', async () => {
+    const field = await paste('')
+    const reg = region()
+    expect(reg.getAttribute('role')).toBe('status')
+    expect(reg.getAttribute('aria-live')).toBe('polite')
+    expect(reg.textContent).toBe('')
+    expect(field.getAttribute('aria-describedby')).toBe(reg.id)
+    expect(field.getAttribute('aria-invalid')).toBeNull()
+    expect(screen.getByRole('textbox', { name: en('import.help') })).toBe(field)
+    fireEvent.change(field, { target: { value: 'hello' } })
+    await screen.findByText(en('import.notRecognized'))
+    expect(region()).toBe(reg)
+    expect(field.getAttribute('aria-invalid')).toBe('true')
+  })
+  it('the last message stays while the next read runs; "Reading the backup…" only after 400 ms', async () => {
+    const field = await paste('hello')
+    await screen.findByText(en('import.notRecognized'))
+    vi.useFakeTimers()
+    try {
+      h.ensure = () => new Promise(() => {})
+      fireEvent.change(field, { target: { value: 'hello!' } })
+      expect(region().textContent).toBe(en('import.notRecognized'))
+      act(() => { vi.advanceTimersByTime(399) })
+      expect(region().textContent).toBe(en('import.notRecognized'))
+      act(() => { vi.advanceTimersByTime(2) })
+      expect(region().textContent).toBe(en('import.reading'))
+    } finally { vi.useRealTimers() }
   })
   it('text that is not an export keeps the plain hint', async () => {
     await paste('hello')

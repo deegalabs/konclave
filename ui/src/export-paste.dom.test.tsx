@@ -26,7 +26,7 @@ describe('the import field', () => {
     act(() => result.current.read(file(3)))
     await flush()
     expect(result.current.parsed).toBeNull()
-    expect(result.current.problem).toBe('storage.err.unsupportedVersion')
+    expect(result.current.problem).toBe('import.errNewer')
   })
   it('an export this build opens is parsed, with no problem', async () => {
     const { result } = renderHook(() => useExportPaste())
@@ -40,7 +40,29 @@ describe('the import field', () => {
     act(() => result.current.read('hello'))
     await flush()
     expect(result.current.parsed).toBeNull()
-    expect(result.current.problem).toBeNull()
+    expect(result.current.problem).toBe('import.notRecognized')
+  })
+  it('a version that is not a version says "not a backup", not "newer"', async () => {
+    const { result } = renderHook(() => useExportPaste())
+    for (const v of [0, '2', null, 2.5]) {
+      act(() => result.current.read(file(v)))
+      await flush()
+      expect(result.current.problem, String(v)).toBe('import.notRecognized')
+    }
+  })
+  it('the last message stays while a new read runs, and changes only with the outcome', async () => {
+    const { result } = renderHook(() => useExportPaste())
+    act(() => result.current.read(file(3)))
+    await flush()
+    expect(result.current.problem).toBe('import.errNewer')
+    let release!: () => void
+    h.ensure = () => new Promise((r) => { release = () => r(undefined) })
+    act(() => result.current.read(file(3) + ' '))
+    expect(result.current.reading).toBe(true)
+    expect(result.current.problem).toBe('import.errNewer')
+    act(() => release())
+    await flush()
+    expect(result.current.problem).toBe('import.errNewer')
   })
   it('a WASM that did not load says so, in words that name what to do, not "not an export"', async () => {
     h.ensure = () => Promise.reject(new Error('network down'))
@@ -49,15 +71,20 @@ describe('the import field', () => {
     await flush()
     expect(result.current.parsed).toBeNull()
     expect(result.current.problem).toBe('import.errWasm')
-    // The same key exists in both languages, and the next paste tries the load again.
-    expect(en['import.errWasm']).toMatch(/paste it again/)
-    expect(ptBR['import.errWasm']).toMatch(/cole o backup de novo/)
+    // The same key exists in both languages, and reading again tries the load again.
+    expect(en['import.errWasm']).toMatch(/try again/)
+    expect(ptBR['import.errWasm']).toMatch(/tente outra vez/)
     expect(JSON.stringify(result.current)).not.toMatch(/network down/)
     h.ensure = () => Promise.resolve()
     act(() => result.current.read(file(2)))
     await flush()
     expect(result.current.parsed?.version).toBe(2)
     expect(result.current.problem).toBeNull()
+  })
+  it('the newer-version text is its own key, in both languages, apart from the shared one', () => {
+    expect(en['import.errNewer']).toMatch(/newer Konclave/)
+    expect(ptBR['import.errNewer']).toMatch(/Konclave mais novo/)
+    expect(en['import.errNewer']).not.toBe(en['storage.err.unsupportedVersion'])
   })
   it('a slow answer never lands over a newer input', async () => {
     let release!: () => void
@@ -80,7 +107,7 @@ describe('the import field', () => {
     act(() => { waits[1]?.(); waits[0]?.() })
     await flush()
     expect(result.current.parsed).toBeNull()
-    expect(result.current.problem).toBe('storage.err.unsupportedVersion')
+    expect(result.current.problem).toBe('import.errNewer')
   })
   it('reset drops a read still in flight', async () => {
     let release!: () => void

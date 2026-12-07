@@ -34,6 +34,15 @@ describe('the registry alone decides which export versions open (#642)', () => {
     await expect(importVault(v2(2) as never, 'pass')).rejects.toMatchObject({ code: 'unsupported-version' })
     await expect(importVault(v1(1) as never, 'pass')).rejects.toMatchObject({ code: 'unsupported-version' })
   })
+  it('a version the registry cannot read is "not a backup", never "from a newer Konclave"', async () => {
+    h.answer = () => 'unknown'
+    for (const version of ['2', 0, null, 2.7, undefined]) {
+      const raw = JSON.stringify({ ...v2(2), version })
+      expect(() => parseVaultExport(raw), String(version)).toThrowError(expect.objectContaining({ code: 'not-an-export' }))
+      await expect(importVault({ ...v2(2), version } as never, 'pass'), String(version)).rejects.toMatchObject({ code: 'not-an-export' })
+    }
+    expect(() => parseVaultExport(JSON.stringify({ format: 'konclave-vault-export', exportedAt: 1, salt: 'aa', iv: 'bb', cipher: 'cc' }))).toThrowError(expect.objectContaining({ code: 'not-an-export' }))
+  })
   it('the registry is asked with the version as found, untouched', () => {
     const seen: unknown[] = []
     h.answer = (v) => { seen.push(v); return 'unknown' }

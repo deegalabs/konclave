@@ -851,7 +851,12 @@ export async function exportVault(
  *  nothing here re-checks the number. A version the registry opens but has no decoder below is refused
  *  too: it never falls into another version's decoder. */
 function assertExportOpens(version: unknown): void {
-  if (formatSupport('vault-export', version) !== 'open') throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
+  const support = formatSupport('vault-export', version)
+  if (support === 'open') return
+  // Only a version the registry knows is newer than this build is "update Konclave". Anything it cannot
+  // read as a version at all (0, "2", null, missing, a fraction) is not a backup this build can name.
+  if (support === 'newer') throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
+  throw storageError('not-an-export', 'This is not a Konclave vault export')
 }
 
 /** Parse + validate an export bundle (from a file or pasted text). Throws a clear error otherwise. */
