@@ -172,6 +172,13 @@ pub fn parse_kind(kind: &str) -> Kind {
     Kind::NotOurs
 }
 
+/// The one rule of "a newer kind of this family means update": true when `got` is a version of
+/// `family` above the ones we open. Both readers (the signing request and the envelope) decide
+/// from the clear kind with this, before anything else is read.
+pub fn is_newer_of(got: &str, family: Family) -> bool {
+    matches!(parse_kind(got), Kind::Newer { family: f } if f == family)
+}
+
 fn highest(s: &Spec) -> u32 {
     s.versions.iter().map(|x| x.number).max().unwrap_or(0)
 }

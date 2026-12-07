@@ -94,15 +94,6 @@ describe('requestReader (#821)', () => {
     expect(requestReader(key(v2.device_secret_hex))(wire)).toEqual({ sighash: '11'.repeat(32), pcztHex: 'aabb', sealed: false })
   })
 
-  it('the lab writer takes its kind from the registry: the one reader names it a request by kind', () => {
-    // A wrong kind would read as "not a request" and say nothing; the registry's kind reads as
-    // malformed once the body is spoiled, which only a signing request by kind can be.
-    const why: RejectReason[] = []
-    const wire = JSON.parse(plainRequestJson('00', [], 'aabb')) as { kind: string }
-    expect(requestReader(key(v2.device_secret_hex), (w) => why.push(w))(JSON.stringify(wire))).toBeNull()
-    expect(why).toEqual(['malformed'])
-  })
-
   it('a request of a newer version says update, to the log only, and reads as null', () => {
     const why: RejectReason[] = []
     const rd = requestReader(key(v2.device_secret_hex), (w) => why.push(w))

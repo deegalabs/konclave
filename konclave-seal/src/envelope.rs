@@ -24,8 +24,12 @@ pub(crate) fn from_object<T: DeserializeOwned>(json: &[u8], what: &str) -> Resul
 }
 
 #[derive(Deserialize)]
-struct Envelope {
+struct KindOnly {
     kind: String,
+}
+
+#[derive(Deserialize)]
+struct Envelope {
     body: String,
     boxes: BTreeMap<String, String>,
 }
@@ -38,23 +42,17 @@ pub(crate) const ERR_NO_BOX: &str = "envelope: no box for this device";
 /// What it proves is that the box was sealed to this device's public key, which anyone can do: it
 /// says nothing about who sealed it. The caller judges the plaintext as it would an unsealed one.
 pub fn open_envelope(device: &crate::DeviceKey, kind: &str, wire: &str) -> Result<Vec<u8>, String> {
-    let e: Envelope = from_object(wire.as_bytes(), "envelope")?;
-    if e.kind != kind {
-        // A newer version of the same family is a refusal to update, decided from the clear kind
-        // before any key is touched; its text is `UnsupportedFormat`'s, compared in full by callers.
-        if let (
-            crate::formats::Kind::Newer { family },
-            crate::formats::Kind::Known { family: want, .. },
-        ) = (
-            crate::formats::parse_kind(&e.kind),
-            crate::formats::parse_kind(kind),
-        ) {
-            if family == want {
+    // The clear kind is read alone and decides first, so a newer version may change the rest.
+    let k: KindOnly = from_object(wire.as_bytes(), "envelope")?;
+    if k.kind != kind {
+        if let crate::formats::Kind::Known { family, .. } = crate::formats::parse_kind(kind) {
+            if crate::formats::is_newer_of(&k.kind, family) {
                 return Err(crate::formats::UnsupportedFormat::TEXT.to_string());
             }
         }
-        return Err(format!("envelope: kind {:?} is not {kind}", e.kind));
+        return Err(format!("envelope: kind {:?} is not {kind}", k.kind));
     }
+    let e: Envelope = from_object(wire.as_bytes(), "envelope")?;
     let mine = crate::hex::encode_lower(&device.public_bytes());
     let bx = e.boxes.get(&mine).ok_or(ERR_NO_BOX)?;
     let bx = crate::hex::decode(bx).ok_or("envelope: box is not hex")?;
@@ -148,6 +146,26 @@ mod tests {
         // A sealed v1 envelope still opens.
         let ok = seal(SIGN_REQUEST_V1, b"hi", &[&a]);
         assert_eq!(open_envelope(&a, SIGN_REQUEST_V1, &ok).unwrap(), b"hi");
+    }
+
+    #[test]
+    fn a_newer_envelope_kind_is_decided_before_the_body_or_boxes_are_read() {
+        use crate::formats::{UnsupportedFormat, UFVK_V1};
+        let a = DeviceKey::from_secret_bytes(&[1; 32]);
+        for w in [
+            r#"{"kind":"konclave-ufvk-sealed-v2"}"#,
+            r#"{"kind":"konclave-ufvk-sealed-v2","body":"zz","boxes":{"a":{"kem":1}}}"#,
+            r#"{"kind":"konclave-ufvk-sealed-v2","body":7,"boxes":[]}"#,
+        ] {
+            assert_eq!(
+                open_envelope(&a, UFVK_V1, w).unwrap_err(),
+                UnsupportedFormat::TEXT,
+                "{w}"
+            );
+        }
+        // A wrong kind of the same family that is not newer keeps today's error.
+        let e = open_envelope(&a, UFVK_V1, r#"{"kind":"konclave-ufvk-sealed-v1"}"#).unwrap_err();
+        assert_ne!(e, UnsupportedFormat::TEXT);
     }
 
     #[test]

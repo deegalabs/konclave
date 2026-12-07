@@ -371,17 +371,15 @@ pub fn read_classified(device: &crate::DeviceKey, wire: &str) -> Result<Read, Re
             reason: Reject::Malformed,
             message,
         }),
-        other => match crate::formats::parse_kind(other) {
-            crate::formats::Kind::Newer {
-                family: crate::formats::Family::SignRequest,
-            } => Err(ReadError {
+        other if crate::formats::is_newer_of(other, crate::formats::Family::SignRequest) => {
+            Err(ReadError {
                 reason: Reject::Update,
                 message: crate::formats::UnsupportedFormat::TEXT.to_string(),
-            }),
-            _ => Err(not(format!(
-                "sign request: kind {other:?} is not a signing request"
-            ))),
-        },
+            })
+        }
+        other => Err(not(format!(
+            "sign request: kind {other:?} is not a signing request"
+        ))),
     }
 }
 
