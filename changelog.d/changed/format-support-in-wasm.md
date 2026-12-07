@@ -1,0 +1,1 @@
+- **A backup written by a newer Konclave is reported as that.** The format registry in konclave-seal now answers, by family name, whether this build opens a version (`formatSupport`, exposed through the WASM), and the vault export reads it. The unused `DeviceKey.openEnvelope` binding is removed from the WASM; the signing-request and viewing-key readers cover what it was used for.
