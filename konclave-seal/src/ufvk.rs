@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn a_sealed_kind_never_falls_back_to_a_plaintext_key_at_the_top() {
         let d = device();
-        // No body and no boxes, a key in the clear beside the kind.
+        // A sealed kind with no boxes, and a key in the clear beside it.
         let bare = r#"{"kind":"konclave-ufvk-sealed","body":"aa","ufvk":"x"}"#;
         assert_eq!(read_answer(None, bare), Answer::Refused(Refusal::NoDevice));
         assert_eq!(
