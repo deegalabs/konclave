@@ -746,7 +746,7 @@ export default function Vaults() {
                   value={impText} onChange={(e) => onImpText(e.target.value)} spellCheck={false} autoFocus />
                 <label className="imp-field-file">
                   {t('import.orFile')}
-                  <input type="file" accept=".json,.konclave,application/json" hidden onChange={onImportFile} />
+                  <input type="file" accept=".json,.konclave,application/json" className="visually-hidden" onChange={onImportFile} />
                 </label>
               </div>
               {/* One region, always mounted, so a screen reader announces what lands in it. The last message

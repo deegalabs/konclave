@@ -85,6 +85,13 @@ describe('the Vaults import field (#642)', () => {
       expect(region().textContent).toBe(en('import.reading'))
     } finally { vi.useRealTimers() }
   })
+  it('the file picker is reachable by keyboard: its input is not hidden from the tab order', async () => {
+    await paste('')
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    expect(input.hidden).toBe(false)
+    expect(input.getAttribute('tabindex')).not.toBe('-1')
+    expect(input.className).toMatch(/visually-hidden/)
+  })
   it('text that is not an export keeps the plain hint', async () => {
     await paste('hello')
     await screen.findByText(en('import.notRecognized'))
