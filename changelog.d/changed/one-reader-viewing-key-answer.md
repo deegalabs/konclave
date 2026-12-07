@@ -1,0 +1,1 @@
+- **The viewing-key answer has one reader in konclave-seal.** It decides from the answer's label whether it is the plaintext of a vault not yet migrated, the sealed envelope, or a newer version (told apart as `update`), and the WASM module offers it to the app. The app's two copies of that reading are gone; what a member's app reads from the answer is unchanged.

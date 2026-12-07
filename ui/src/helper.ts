@@ -1,11 +1,7 @@
-import { asEnvelope, openEnvelope, type EnvelopeOpener } from './envelope'
 import { recordRead, classifyRead, type ReadFailure } from './read-failure'
 import { ensureWasm } from './wasm-ready'
 import { forgetRefusedServiceUrl, readServiceUrl, storeServiceUrl, type ServiceUrlRefusal } from './service-url'
 
-/** The `kind` the helper stamps on a sealed viewing-key response (#481), matching
- *  `SEALED_UFVK_KIND` in `helper-server`. */
-const SEALED_UFVK_KIND = 'konclave-ufvk-sealed'
 // Client for the hosted BLIND helper (orchestrator/src/helper.rs + helper-server, ADR-0006
 // Rung A). The helper turns a browser-DKG group key into an operable vault: it derives the
 // vault's Orchard address + UFVK (public material only), keeps a view-only wallet per vault,
@@ -18,6 +14,7 @@ const SEALED_UFVK_KIND = 'konclave-ufvk-sealed'
 // ceremony with no hosted vault - the local-first path is unchanged.
 
 import { readSecretFor } from './session'
+import { readUfvkAnswerNoDevice, type DeviceKey } from './wasm-pkg/konclave_wasm.js'
 import { isDesktop } from './platform'
 import { deriveReadKey } from './vault-secret'
 import { bytesToHex } from './bytes'
@@ -623,10 +620,13 @@ export async function voteProposal(
  *  It is a viewing key: it reads the vault's whole history, memos included, and cannot move a coin.
  *  The helper serves it ONLY on an authenticated read, and refuses outright for a vault with no
  *  readKey - so an unprotected vault cannot hand out its viewing key by id alone. `null` covers
- *  every one of those cases, and the caller exports without it rather than failing. */
+ *  every one of those cases, and the caller exports without it rather than failing.
+ *
+ *  An answer from a NEWER Konclave is also `null` for the caller, but it is logged first: it is an
+ *  answer this build cannot read, which is not the same as one that is absent. */
 export async function getUfvk(
   groupKeyHex: string,
-  device?: EnvelopeOpener,
+  device?: Pick<DeviceKey, 'readUfvkAnswer'>,
 ): Promise<{ ufvk: string; birthday?: number } | null> {
   // The scan floor comes back WITH the key, from the same gated call (#480). Two calls would be two
   // chances for a restore path to make only one - which is how the birthday came to be missing from
@@ -635,36 +635,25 @@ export async function getUfvk(
   if (!raw) return null
 
   // #481: once the vault has a registered device the helper seals this, so an extension or a
-  // TLS-terminating proxy reading the response learns nothing. `device` is what opens it; without
-  // one we can still read the plaintext an UNMIGRATED vault returns, which is the compat path that
+  // TLS-terminating proxy reading the response learns nothing. The shape is decided, opened and
+  // checked in ONE place, in Rust (`konclave_seal::ufvk::read_answer`); this only asks it. `device`
+  // opens a sealed answer; without one the plaintext an UNMIGRATED vault returns still reads, which
   // keeps a vault whose members are all on older builds from losing its own viewing key.
-  const env = asEnvelope(raw, SEALED_UFVK_KIND)
-  let body: unknown = raw
-  if (env) {
-    if (!device) return null // sealed, and this caller brought no key to open it
-    // Belt and braces with the caller (#483): opening goes through WASM, and this is the async
-    // boundary where it is needed - so a future caller that forgets still works.
-    await ensureWasm()
-    const plain = openEnvelope(device, SEALED_UFVK_KIND, env)
-    if (!plain) return null
-    try {
-      body = JSON.parse(new TextDecoder().decode(plain))
-    } catch {
+  // Belt and braces with the caller (#483): the reader is WASM, and this is the async boundary where
+  // it is needed - so a future caller that forgets still works.
+  await ensureWasm()
+  const wire = JSON.stringify(raw)
+  const read = device ? device.readUfvkAnswer(wire) : readUfvkAnswerNoDevice(wire)
+  try {
+    if (read.kind === 'update') {
+      console.warn('viewing key: the vault answered in a newer format than this app reads; update Konclave')
       return null
     }
-  }
-
-  return parseUfvkAnswer(body)
-}
-
-/** A viewing key and its scan floor. A height, so it is checked as one: a floor that is not a height
- *  would be kept for good and lost on restore. */
-export function parseUfvkAnswer(body: unknown): { ufvk: string; birthday?: number } | null {
-  const r = body as { ufvk?: unknown; birthday?: unknown }
-  if (typeof r.ufvk !== 'string' || !r.ufvk) return null
-  return {
-    ufvk: r.ufvk,
-    birthday: typeof r.birthday === 'number' && Number.isInteger(r.birthday) && r.birthday >= 0 ? r.birthday : undefined,
+    const ufvk = read.ufvk
+    if (read.kind === 'refused' || !ufvk) return null
+    return { ufvk, birthday: read.birthday ?? undefined }
+  } finally {
+    read.free()
   }
 }
 

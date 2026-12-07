@@ -8006,6 +8006,68 @@ mod js_dkg {
         pub fn open_envelope(&self, kind: &str, wire: &str) -> Result<Vec<u8>, JsValue> {
             seal::envelope::open_envelope(&self.inner, kind, wire).map_err(je)
         }
+
+        /// Read the viewing-key answer, opening it with this device if it is sealed: the one reader,
+        /// `konclave_seal::ufvk::read_answer`.
+        #[wasm_bindgen(js_name = readUfvkAnswer)]
+        pub fn read_ufvk_answer(&self, wire: &str) -> UfvkAnswerRead {
+            UfvkAnswerRead {
+                inner: seal::ufvk::read_answer(Some(&self.inner), wire),
+            }
+        }
+    }
+
+    /// The viewing-key answer as this build read it, decided in `konclave_seal::ufvk::read_answer`:
+    /// `kind` is "plain", "sealed", "update" or "refused"; `ufvk` and `birthday` are set for the
+    /// first two, and `code` for a refusal ("no-device", "no-box", "tampered", "malformed").
+    #[wasm_bindgen]
+    pub struct UfvkAnswerRead {
+        inner: seal::ufvk::Answer,
+    }
+
+    #[wasm_bindgen]
+    impl UfvkAnswerRead {
+        #[wasm_bindgen(getter)]
+        pub fn kind(&self) -> String {
+            match &self.inner {
+                seal::ufvk::Answer::Plain(_) => "plain",
+                seal::ufvk::Answer::Sealed(_) => "sealed",
+                seal::ufvk::Answer::Update => "update",
+                seal::ufvk::Answer::Refused(_) => "refused",
+            }
+            .to_string()
+        }
+        fn keys(&self) -> Option<&seal::ufvk::Keys> {
+            match &self.inner {
+                seal::ufvk::Answer::Plain(k) | seal::ufvk::Answer::Sealed(k) => Some(k),
+                _ => None,
+            }
+        }
+        #[wasm_bindgen(getter)]
+        pub fn ufvk(&self) -> Option<String> {
+            self.keys().map(|k| k.ufvk.clone())
+        }
+        /// A block height, which Rust has already checked is one (at most 2^53 - 1).
+        #[wasm_bindgen(getter)]
+        pub fn birthday(&self) -> Option<f64> {
+            self.keys().and_then(|k| k.birthday).map(|b| b as f64)
+        }
+        #[wasm_bindgen(getter)]
+        pub fn code(&self) -> Option<String> {
+            match &self.inner {
+                seal::ufvk::Answer::Refused(r) => Some(r.code().to_string()),
+                _ => None,
+            }
+        }
+    }
+
+    /// Read the viewing-key answer with no device key: the plaintext of an unmigrated vault reads, a
+    /// sealed answer is refused ("no-device") and a newer one is "update".
+    #[wasm_bindgen(js_name = readUfvkAnswerNoDevice)]
+    pub fn read_ufvk_answer_no_device(wire: &str) -> UfvkAnswerRead {
+        UfvkAnswerRead {
+            inner: seal::ufvk::read_answer(None, wire),
+        }
     }
 
     /// A signing request as this device read it: the sighash, the content hash (a v2 only), the

@@ -67,9 +67,9 @@ describe('signing request, read in WASM', () => {
   })
 
   // Who may use the bindings (#821). The reader of a signing request is `requestReader` in net-sign.ts
-  // and the envelope's is `openEnvelope` in envelope.ts; a second caller would be a second reader,
+  // and the viewing key's is `readUfvkAnswer` in helper.ts; a second caller would be a second reader,
   // which is what the bindings exist to prevent. `openEnvelope` is matched only off an object (`.x`,
-  // `['x']`, `{ x } =`), since envelope.ts's own exported function shares that name.
+  // `['x']`, `{ x } =`), and no caller of it is left.
   const READS_A_REQUEST = /\breadSignRequest\b/
   const OPENS_AN_ENVELOPE = /\.openEnvelope\b|\[\s*['"`]openEnvelope['"`]\s*\]|\b(?:const|let|var)\s*\{[^}]*\bopenEnvelope\b[^}]*\}\s*=/
   // `content` as a property or a destructured name: the device decodes the hash and consults it
@@ -116,8 +116,8 @@ describe('signing request, read in WASM', () => {
   it('only net-sign.ts reads a signing request through the binding', () => {
     expect(hits((c) => READS_A_REQUEST.test(c))).toEqual(['net-sign.ts'])
   })
-  it('only envelope.ts opens an envelope through the binding', () => {
-    expect(hits((c) => OPENS_AN_ENVELOPE.test(c))).toEqual(['envelope.ts'])
+  it('nothing in the app opens an envelope through the binding (the viewing key uses readUfvkAnswer, #642)', () => {
+    expect(hits((c) => OPENS_AN_ENVELOPE.test(c))).toEqual([])
   })
   it('nothing in the app reads the content hash of a request (until #567 S5)', () => {
     expect(hits((c) => READS_CONTENT.test(c))).toEqual([])

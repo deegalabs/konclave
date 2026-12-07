@@ -33,12 +33,20 @@ export const ALLOWED_OPEN = /(?<![\w$.])indexedDB\.open\s*\(|(?<![\w$.])owner\.c
 export const opens = (text: string) => OPENERS.test(text.replace(ALLOWED_OPEN, ''))
 // What names a signing request's wire: the reader, and the kind literals (v1, v1 sealed, v2).
 export const REQUEST_WIRE = /readSignRequest|net-sign-request/
+// What reads the viewing-key answer: the device's method and the no-device function.
+export const UFVK_READER = /readUfvkAnswer/
 
 const holders = (re: RegExp) => all.filter((f) => re.test(f.text)).map((f) => f.rel)
 
 describe('the device opens and reads through one module each (#821)', () => {
-  it('only envelope.ts calls the WASM opener', () => {
-    expect(all.filter((f) => opens(f.text)).map((f) => f.rel)).toEqual(['envelope.ts'])
+  // The envelope opener has no caller left (#642): the viewing-key answer, its one user, is read by
+  // `readUfvkAnswer`, so nothing in the app opens a raw envelope or a sealed package.
+  it('nothing in the app calls the WASM opener', () => {
+    expect(all.filter((f) => opens(f.text)).map((f) => f.rel)).toEqual([])
+  })
+
+  it('only helper.ts reads the viewing-key answer', () => {
+    expect(holders(UFVK_READER)).toEqual(['helper.ts'])
   })
 
   it('only net-sign.ts names a signing request: the reader and the kinds', () => {
@@ -52,6 +60,7 @@ describe('the device opens and reads through one module each (#821)', () => {
     for (const fine of ['indexedDB.open(DB_NAME, DB_VERSION)', 'owner.current.open(p.id)', 'openEnvelope(device, KIND, env)', 'd.open = false', 'it.open ? a : b', 'const { open, setOpen } = group']) {
       expect(opens(fine), fine).toBe(false)
     }
+    for (const bad of ['device.readUfvkAnswer(w)', 'readUfvkAnswerNoDevice(w)']) expect(UFVK_READER.test(bad), bad).toBe(true)
     for (const bad of ['key.readSignRequest(d)', "kind: 'net-sign-request'", "'net-sign-request-v2'"]) expect(REQUEST_WIRE.test(bad), bad).toBe(true)
   })
 

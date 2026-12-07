@@ -13,6 +13,7 @@ pub mod formats;
 pub mod hex;
 pub mod proposal;
 pub mod sign_request;
+pub mod ufvk;
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};

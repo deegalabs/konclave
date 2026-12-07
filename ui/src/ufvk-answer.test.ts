@@ -1,0 +1,111 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import init, { DeviceKey, sealBody, sealTo } from './wasm-pkg/konclave_wasm.js'
+import { getUfvk, setCoordMode } from './helper'
+import { hexToBytes, bytesToHex } from './bytes'
+import { codeOf } from './source-scan'
+
+// #481, #642. The helper serves the viewing key sealed once the vault has a registered device, so
+// the browser's own extensions and any TLS-terminating proxy read ciphertext instead of the key that
+// decrypts every payslip. The shape is read in ONE place, in Rust (`konclave_seal::ufvk::read_answer`);
+// these tests drive it through `getUfvk`, the way the app asks, with hand-written answers.
+
+const KIND = 'konclave-ufvk-sealed'
+const PLAIN = { ufvk: 'uview1abc', birthday: 3_400_000 }
+
+beforeAll(async () => {
+  await init(readFileSync(fileURLToPath(new URL('./wasm-pkg/konclave_wasm_bg.wasm', import.meta.url))))
+})
+beforeEach(() => {
+  const m = new Map<string, string>()
+  ;(globalThis as unknown as { localStorage: Storage }).localStorage = {
+    get length() { return m.size },
+    clear: () => m.clear(),
+    getItem: (k: string) => (m.has(k) ? m.get(k)! : null),
+    key: (i: number) => Array.from(m.keys())[i] ?? null,
+    removeItem: (k: string) => { m.delete(k) },
+    setItem: (k: string, v: string) => { m.set(k, String(v)) },
+  }
+  setCoordMode('custom', 'https://coordinator.invalid')
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  delete (globalThis as unknown as { localStorage?: Storage }).localStorage
+})
+
+/** Make the coordinator answer `/api/vault/ufvk` with `body`. */
+function answers(body: unknown) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+  )
+}
+const device = () => DeviceKey.fromSecret(hexToBytes('07'.repeat(32)))
+/** An envelope built from the seal primitives, kind as given: never from the writer. */
+function sealed(kind: string, plain: unknown, to: DeviceKey) {
+  const bodyKey = new Uint8Array(32).fill(5)
+  const pub = to.publicBytes()
+  return {
+    kind,
+    body: bytesToHex(sealBody(bodyKey, new TextEncoder().encode(JSON.stringify(plain)))),
+    boxes: { [bytesToHex(pub)]: bytesToHex(sealTo(pub, bodyKey, pub)) },
+  }
+}
+
+describe('the viewing-key answer, read by getUfvk', () => {
+  it('a newer kind is logged and answers null, never read as absent without a trace', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    answers({ kind: 'konclave-ufvk-sealed-v2', body: 'zz', boxes: {} })
+    expect(await getUfvk('00', device())).toBeNull()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0]![0])).toMatch(/newer format/)
+    // Without a device it is the same: the clear kind decides.
+    expect(await getUfvk('00')).toBeNull()
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+
+  it('an absent answer and a refusal stay null without a log line', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    for (const body of [null, {}, { ufvk: '' }, { ufvk: 5 }, [], 'x']) {
+      answers(body)
+      expect(await getUfvk('00', device()), JSON.stringify(body)).toBeNull()
+    }
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('the plaintext of an unmigrated vault still reads, with or without a device', async () => {
+    answers(PLAIN)
+    expect(await getUfvk('00')).toEqual(PLAIN)
+    expect(await getUfvk('00', device())).toEqual(PLAIN)
+  })
+
+  it('a sealed answer with no device is refused', async () => {
+    answers(sealed(KIND, PLAIN, device()))
+    expect(await getUfvk('00')).toBeNull()
+  })
+
+  it('a sealed v1 answer opens to the same keys as the plaintext', async () => {
+    answers(sealed(KIND, PLAIN, device()))
+    expect(await getUfvk('00', device())).toEqual(PLAIN)
+    // Sealed to another device: no box for this one.
+    answers(sealed(KIND, PLAIN, DeviceKey.fromSecret(hexToBytes('08'.repeat(32)))))
+    expect(await getUfvk('00', device())).toBeNull()
+  })
+
+  it('a scan floor that is not a height is no floor, plain or sealed', async () => {
+    for (const bad of [-1, 1.5, '7', null]) {
+      answers({ ufvk: 'k', birthday: bad })
+      expect((await getUfvk('00'))?.birthday, `plain ${bad}`).toBeUndefined()
+      answers(sealed(KIND, { ufvk: 'k', birthday: bad }, device()))
+      expect((await getUfvk('00', device()))?.birthday, `sealed ${bad}`).toBeUndefined()
+    }
+    answers({ ufvk: 'k', birthday: 0 })
+    expect((await getUfvk('00'))?.birthday).toBe(0)
+  })
+
+  it('has no TypeScript copy of the shape: helper.ts asks the binding and names no kind or primitive', () => {
+    const src = codeOf('./helper.ts')
+    expect(src).toMatch(/readUfvkAnswer/)
+    expect(src).not.toMatch(/konclave-ufvk-sealed|openBody|sealBody|\.openEnvelope\(/)
+  })
+})

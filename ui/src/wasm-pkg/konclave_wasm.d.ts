@@ -118,6 +118,11 @@ export class DeviceKey {
      * whether a content hash is required.
      */
     readSignRequest(wire: string): SignRequestRead;
+    /**
+     * Read the viewing-key answer, opening it with this device if it is sealed: the one reader,
+     * `konclave_seal::ufvk::read_answer`.
+     */
+    readUfvkAnswer(wire: string): UfvkAnswerRead;
 }
 
 /**
@@ -245,6 +250,24 @@ export class TestVault {
     key_package(i: number): Uint8Array;
     constructor();
     pubkeys(): Uint8Array;
+}
+
+/**
+ * The viewing-key answer as this build read it, decided in `konclave_seal::ufvk::read_answer`:
+ * `kind` is "plain", "sealed", "update" or "refused"; `ufvk` and `birthday` are set for the
+ * first two, and `code` for a refusal ("no-device", "no-box", "tampered", "malformed").
+ */
+export class UfvkAnswerRead {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * A block height, which Rust has already checked is one (at most 2^53 - 1).
+     */
+    readonly birthday: number | undefined;
+    readonly code: string | undefined;
+    readonly kind: string;
+    readonly ufvk: string | undefined;
 }
 
 /**
@@ -407,6 +430,12 @@ export function readForSigning(pczt: Uint8Array, receivers: string[] | null | un
 export function readPayment(pczt: Uint8Array): string;
 
 /**
+ * Read the viewing-key answer with no device key: the plaintext of an unmigrated vault reads, a
+ * sealed answer is refused ("no-device") and a newer one is "update".
+ */
+export function readUfvkAnswerNoDevice(wire: string): UfvkAnswerRead;
+
+/**
  * Whether two names are one member's, by the rule votes are counted by.
  */
 export function sameMember(a: string, b: string): boolean;
@@ -507,6 +536,7 @@ export interface InitOutput {
     readonly __wbg_devicekey_free: (a: number, b: number) => void;
     readonly __wbg_dkgsession_free: (a: number, b: number) => void;
     readonly __wbg_signrequestread_free: (a: number, b: number) => void;
+    readonly __wbg_ufvkanswerread_free: (a: number, b: number) => void;
     readonly creationsession_addCertificate: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number, number];
     readonly creationsession_addMember: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly creationsession_addReveal: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -538,6 +568,7 @@ export interface InitOutput {
     readonly devicekey_openEnvelope: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly devicekey_publicBytes: (a: number) => [number, number];
     readonly devicekey_readSignRequest: (a: number, b: number, c: number) => [number, number, number];
+    readonly devicekey_readUfvkAnswer: (a: number, b: number, c: number) => number;
     readonly dkgsession_addRound1: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly dkgsession_addRound2: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly dkgsession_groupVk: (a: number) => [number, number];
@@ -555,6 +586,7 @@ export interface InitOutput {
     readonly maxSeats: () => number;
     readonly openBody: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly pkpDigestHex: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly readUfvkAnswerNoDevice: (a: number, b: number) => number;
     readonly sameMember: (a: number, b: number, c: number, d: number) => number;
     readonly sealBody: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly sealTo: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
@@ -566,6 +598,10 @@ export interface InitOutput {
     readonly signrequestread_sealed: (a: number) => number;
     readonly signrequestread_sighash: (a: number) => [number, number];
     readonly uaIsExactly: (a: number, b: number, c: number, d: number) => number;
+    readonly ufvkanswerread_birthday: (a: number) => [number, number];
+    readonly ufvkanswerread_code: (a: number) => [number, number];
+    readonly ufvkanswerread_kind: (a: number) => [number, number];
+    readonly ufvkanswerread_ufvk: (a: number) => [number, number];
     readonly vaultReceivers: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly verifyRedpallas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number];
     readonly verifyRoomSig: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
@@ -583,6 +619,7 @@ export interface InitOutput {
     readonly recoveryhelper_deltaRecipient: (a: number, b: number) => [number, number];
     readonly recoveryhelper_new: (a: number, b: number, c: number, d: number) => number;
     readonly recoveryhelper_sigma: (a: number) => [number, number, number, number];
+    readonly selftest: () => [number, number];
     readonly approvalDecision: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly checkViewingKey: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly describeOutputs: (a: number, b: number) => [number, number, number, number];
@@ -596,7 +633,6 @@ export interface InitOutput {
     readonly readPayment: (a: number, b: number) => [number, number, number, number];
     readonly uaReceiver: (a: number, b: number) => [number, number, number, number];
     readonly upgradeHeight: () => number;
-    readonly selftest: () => [number, number];
     readonly __wbg_coordinator_free: (a: number, b: number) => void;
     readonly __wbg_round1_free: (a: number, b: number) => void;
     readonly __wbg_testvault_free: (a: number, b: number) => void;
