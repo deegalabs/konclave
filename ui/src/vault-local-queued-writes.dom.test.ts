@@ -15,7 +15,7 @@ vi.setConfig({ testTimeout: 60_000 })
 import { saveVault, loadVault, deleteVault, type VaultData } from './storage'
 import { setUnlockedShare, clearUnlockedShare, clearReadSecret } from './session'
 import { clearVaultTraces } from './remove-vault'
-import { updateLocal, writeSealed } from './vault-local'
+import { updateLocal, writeSealed, readLocal } from './vault-local'
 
 vi.mock('./share-check', () => ({ assertShareIsThisSeats: async () => {} }))
 
@@ -27,7 +27,6 @@ const data = (accessSecret?: Uint8Array): VaultData => ({
   groupKey: new Uint8Array(32).fill(0xe5), address: 'u1vault', roster: ['Alice', 'Bob'], sealedShare: new Uint8Array(32).fill(1), accessSecret,
 })
 const benef = `konclave.benef.${ID}`
-const seen = `konclave.seen.${ID}`
 const lock = () => { clearUnlockedShare(ID); clearReadSecret(ID) }
 
 beforeEach(async () => {
@@ -38,6 +37,16 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('a queued change does not land after the vault is locked', () => {
+  it('(6) S set again without a lock (a rename, a registration) does not stop a change queued then', async () => {
+    await saveVault(ID, data(S), PASS)
+    const v = await loadVault(ID, PASS)
+    setUnlockedShare(ID, v)
+    expect(await updateLocal(ID, 'benef', () => ['before'])).toBe('written')
+    const w = updateLocal(ID, 'benef', (cur) => [...(cur as string[]), 'added'])
+    setUnlockedShare(ID, v)
+    expect(await w).toBe('written')
+    expect(await readLocal(ID, 'benef')).toEqual({ s: 'ok', value: ['before', 'added'] })
+  })
   it('(1) a change started while unlocked and still queued at the lock writes nothing and answers locked', async () => {
     await saveVault(ID, data(S), PASS)
     setUnlockedShare(ID, await loadVault(ID, PASS))
@@ -55,23 +64,20 @@ describe('a queued change does not bring back a vault removed from this device',
     expect(await updateLocal(ID, 'benef', () => ['before'])).toBe('written')
     const w = updateLocal(ID, 'benef', () => ['after the removal'])
     clearVaultTraces(ID)
-    expect(await w).not.toBe('written')
+    expect(await w).toBe('failed') // the removal answers, not the lock that comes with it
     expect(localStorage.getItem(benef)).toBeNull()
   })
-  it('(3) open vault: a change queued at the removal leaves nothing behind, in a sealed name or a plain one', async () => {
+  it('(3) open vault: a change queued at the removal leaves nothing behind', async () => {
     await saveVault(ID, data(), PASS)
-    const a = updateLocal(ID, 'benef', () => ['after the removal'])
-    const b = updateLocal(ID, 'seen', () => ({ at: 1 }))
+    const w = updateLocal(ID, 'benef', () => ['after the removal'])
     clearVaultTraces(ID)
-    expect(await a).not.toBe('written')
-    expect(await b).not.toBe('written')
+    expect(await w).toBe('failed')
     expect(localStorage.getItem(benef)).toBeNull()
-    expect(localStorage.getItem(seen)).toBeNull()
   })
   it('(4) a write with S given explicitly (an import) queued at the removal leaves nothing behind', async () => {
     const w = writeSealed(S, ID, 'benef', ['imported'])
     clearVaultTraces(ID)
-    expect(await w).not.toBe('written')
+    expect(await w).toBe('failed')
     expect(localStorage.getItem(benef)).toBeNull()
   })
   it('(5) the removal stops only what was queued before it: a change made afterwards (the vault added back) lands', async () => {

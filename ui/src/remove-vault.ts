@@ -36,7 +36,7 @@ export async function removeVaultFromDevice(id: string): Promise<boolean> {
  *  was not this browser's to delete: on the local bridge the orchestrator deletes it, and what the
  *  browser kept for that vault goes the same way as on the web. */
 export function clearVaultTraces(id: string): void {
-  vaultLocalForgotten(id) // first: a change still queued for this vault must not write it back after the clearing below
+  vaultLocalForgotten(id) // a change still queued for this vault does not write it back after the clearing below
   clearPayrollDraft(id)
   clearUnlockedShare(id)
   clearReadSecret(id)
