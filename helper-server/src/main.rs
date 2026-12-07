@@ -69,6 +69,18 @@ fn resp(status: u16, body: impl Into<String>) -> Resp {
     }
 }
 
+/// The body of a sealed viewing-key answer. A failure to serialise the envelope is a 500, like a
+/// failure to seal: falling back to the plaintext answer would turn the seal into a preference.
+fn sealed_answer(env: &impl serde::Serialize) -> Resp {
+    match serde_json::to_string(env) {
+        Ok(body) => resp(200, body),
+        Err(e) => resp(
+            500,
+            json!({ "error": format!("could not seal: {e}") }).to_string(),
+        ),
+    }
+}
+
 /// The vault's PUBLIC view for a response. Deliberately omits the UFVK and the account uuid: the
 /// UFVK decrypts the whole tx graph and the browser does not need it (the helper holds it). The
 /// browser only needs the address (to receive) and the id.
@@ -262,7 +274,7 @@ fn handle_request(
             payload.as_bytes(),
             &pubs,
         ) {
-            Ok(Some(env)) => resp(200, serde_json::to_string(&env).unwrap_or(payload)),
+            Ok(Some(env)) => sealed_answer(&env),
             Ok(None) => resp(200, payload),
             // A vault WITH devices whose seal fails must not fall back to plaintext: that would
             // turn the control into a preference an attacker can trigger by corrupting a pubkey.
@@ -3332,6 +3344,18 @@ use orchestrator::helper::set_read_key;
 
 #[cfg(test)]
 mod tests {
+    /// A sealed viewing-key answer that cannot be serialised is a 500, never the plaintext answer.
+    /// Not reachable with today's envelope; the arm is tested with a value serde_json refuses.
+    #[test]
+    fn a_sealed_answer_that_cannot_be_serialised_is_a_500_not_plaintext() {
+        let refused: std::collections::HashMap<(u8, u8), u8> = [((1, 2), 3)].into();
+        let r = sealed_answer(&refused);
+        assert_eq!(r.status, 500);
+        assert!(!r.body.contains("uview"), "no viewing key in the body");
+        let ok = sealed_answer(&serde_json::json!({ "kind": "k" }));
+        assert_eq!(ok.status, 200);
+        assert_eq!(ok.body, r#"{"kind":"k"}"#);
+    }
 
     /// A key a vault can have (#590), from `n`: the point `n·G`, or its negation when that one has
     /// the even y, so distinct small `n` give distinct keys. `0` is the identity, which is not one.
