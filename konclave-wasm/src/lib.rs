@@ -8558,10 +8558,18 @@ mod js_pczt {
 
     /// Whether this build opens a version of a sealed or stored format: "open", "newer" (made by a
     /// later Konclave) or "unknown". `family` is one of "sign-request", "ufvk-answer", "vault-export",
-    /// "vault-record", "local-store", "prf-wrap"; the list itself is `konclave_seal::formats`.
+    /// "vault-record", "local-store", "prf-wrap"; the list itself is `konclave_seal::formats`. The
+    /// version is taken as given: anything that is not a whole number in 0..=u32::MAX answers unknown.
     #[wasm_bindgen(js_name = formatSupport)]
-    pub fn format_support(family: &str, version: u32) -> String {
-        konclave_seal::formats::support_by_name(family, version).to_string()
+    pub fn format_support(family: &str, version: &JsValue) -> String {
+        konclave_seal::formats::support_by_number(family, version.as_f64()).to_string()
+    }
+
+    /// The versions a writer of a family emits today, from the same registry (empty for a family this
+    /// build does not have).
+    #[wasm_bindgen(js_name = formatProduces)]
+    pub fn format_produces(family: &str) -> Vec<u32> {
+        konclave_seal::formats::produced_by_name(family).to_vec()
     }
 
     /// Whether this viewing key is the vault's for this device: the check `readForSigning` makes

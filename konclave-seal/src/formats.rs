@@ -235,6 +235,25 @@ pub fn support_by_name(family: &str, version: u32) -> &'static str {
         .name()
 }
 
+/// The answer of [`support_by_name`] for a version as a caller outside Rust holds it: a number of
+/// unknown shape, or none. Anything that is not a whole number in `0..=u32::MAX` (a fraction, a
+/// negative, NaN, infinity, a number past `u32`, a string, nothing) is "unknown", never read as
+/// another version.
+pub fn support_by_number(family: &str, version: Option<f64>) -> &'static str {
+    match version {
+        Some(n) if n.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&n) => {
+            support_by_name(family, n as u32)
+        }
+        _ => Support::Unknown.name(),
+    }
+}
+
+/// The versions a writer of a family named by a caller outside Rust emits today; empty for a family
+/// this build does not have.
+pub fn produced_by_name(family: &str) -> &'static [u32] {
+    Family::from_name(family).map_or(&[], |f| spec(f).produced)
+}
+
 /// The refusal for a form made by a newer Konclave. Its code is `update`; it is never "tampered",
 /// "wrong passphrase" or "malformed".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -378,6 +397,34 @@ mod tests {
         ] {
             assert!(Family::from_name(n).is_some(), "{n}");
         }
+    }
+
+    #[test]
+    fn the_binding_answers_unknown_outside_the_version_range() {
+        let p = 2f64.powi(32);
+        for v in [
+            Some(p + 2.0),
+            Some(p + 1.0),
+            Some(-4_294_967_294.0),
+            Some(2.7),
+            Some(-1.0),
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+            Some(f64::NEG_INFINITY),
+            Some(1e20),
+            None,
+        ] {
+            assert_eq!(support_by_number("vault-export", v), "unknown", "{v:?}");
+        }
+        assert_eq!(support_by_number("vault-export", Some(2.0)), "open");
+        assert_eq!(support_by_number("vault-export", Some(3.0)), "newer");
+        assert_eq!(
+            support_by_number("vault-export", Some(f64::from(u32::MAX))),
+            "newer"
+        );
+        assert_eq!(produced_by_name("vault-export"), &[2]);
+        assert_eq!(produced_by_name("vault-record"), &[1]);
+        assert!(produced_by_name("no-such-family").is_empty());
     }
 
     #[test]
