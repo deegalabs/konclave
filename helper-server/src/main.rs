@@ -6409,6 +6409,18 @@ mod tests {
             "and the scan floor, or the rebuilt wallet sees nothing: {}",
             good.body
         );
+        // No device is registered here, so the route still writes the registry's version 0 of the
+        // answer: plaintext, with no `kind` (#642).
+        let j: serde_json::Value = serde_json::from_str(&good.body).unwrap();
+        assert!(j.get("kind").is_none(), "{}", good.body);
+        let v0 =
+            &konclave_seal::formats::spec(konclave_seal::formats::Family::UfvkAnswer).versions[0];
+        assert_eq!((v0.number, v0.kind), (0, None));
+        assert!(
+            konclave_seal::formats::spec(konclave_seal::formats::Family::UfvkAnswer)
+                .produced
+                .contains(&0)
+        );
 
         // The OPEN read still withholds it, so this adds a door rather than widening one.
         let public = handle(&st, &c, &Method::Get, "/api/vault?vault=ufvkset", b"");

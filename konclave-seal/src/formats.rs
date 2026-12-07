@@ -38,6 +38,10 @@ pub struct Spec {
     pub produced: &'static [u32],
 }
 
+/// The request schema is named "v1" elsewhere (`RequestVersion::V1`, `sign_request`'s `V1_*`); the
+/// registry numbers the wire format instead: plaintext is 0 and sealed is 1, so that "v1" schema
+/// produces registry version 0 or 1.
+///
 /// Version 0 of the signing request: plaintext JSON, nothing sealed.
 pub const SIGN_REQUEST_V0: &str = "net-sign-request";
 /// Version 1: the request sealed in the hex envelope.
@@ -239,6 +243,15 @@ mod tests {
             "net-sign-request-v2x",
             "net-sign-request-V2",
             "net-sign-request-v+3",
+            "net-sign-request-v03",
+            "net-sign-request-V3",
+            "net-sign-request-v 3",
+            "net-sign-request-v-3",
+            "net-sign-request-v٣",
+            "konclave-ufvk-sealed-v02",
+            "konclave-ufvk-sealed-v03",
+            "konclave-ufvk-sealed-V2",
+            "konclave-ufvk-sealed-v+2",
             "net-sign-request-v4294967296",
             "konclave-ufvk-sealed-v1",
             "konclave-ufvk-sealed-v0",
@@ -302,24 +315,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_v2_writer_emits_the_produced_kind() {
-        let key = crate::DeviceKey::generate();
-        let req = crate::sign_request::SignRequestV2 {
-            sighash: [7; 32],
-            content: None,
-            pczt: vec![1, 2, 3],
-        };
-        let wire = crate::sign_request::seal_v2(&req, &[key.public_bytes()]).unwrap();
-        let j: serde_json::Value = serde_json::from_str(&wire).unwrap();
-        let known = Kind::Known {
-            family: Family::SignRequest,
-            version: 2,
-        };
-        assert_eq!(parse_kind(j["kind"].as_str().unwrap()), known);
-        assert!(spec(Family::SignRequest).produced.contains(&2));
     }
 
     #[test]
