@@ -135,6 +135,17 @@ export async function stillInClear(id: string): Promise<VaultKeyName[]> {
     return inClear(getRaw(vaultKey(name, id))) || inClear(getRaw(unreadableKey(name, id)))
   })
 }
+/** How many times `id` was removed from this device in this page. A change captures it when it is made
+ *  and lands only while it is unchanged, so a change still queued at a removal does not write the vault's
+ *  data back. */
+const removals = new Map<string, number>()
+const removalsOf = (id: string): number => removals.get(id) ?? 0
+/** `id` was removed from this device: what is still queued for it does not land, and its key leaves the
+ *  session. Called from `remove-vault.ts` only, before it clears the storage. */
+export function vaultLocalForgotten(id: string): void {
+  removals.set(id, removalsOf(id) + 1)
+  vaultLocalLocked(id)
+}
 /** S left the session for `id`. */
 export function vaultLocalLocked(id: string): void {
   keys.delete(id)
@@ -235,7 +246,7 @@ function serialized<T>(k: string, run: () => Promise<T>): Promise<T> {
 /** The change itself. Runs INSIDE the key's chain: whatever has to be learned first (the key, whether the
  *  vault is protected) is learned there too, so two changes made in order cannot swap while one of them
  *  waits to find out. */
-async function change(key: CryptoKey | null, id: string, name: VaultKeyName, fn: (cur: unknown) => unknown): Promise<LocalWrite> {
+async function change(key: CryptoKey | null, id: string, name: VaultKeyName, fn: (cur: unknown) => unknown, stale: Stale): Promise<LocalWrite> {
   const k = vaultKey(name, id)
   for (let attempt = 0; attempt < 50; attempt++) {
     const before = getRaw(k)
@@ -248,16 +259,27 @@ async function change(key: CryptoKey | null, id: string, name: VaultKeyName, fn:
     const out = key ? await seal(key, id, name, text) : text
     try {
       if (getRaw(k) !== before) continue // another tab wrote meanwhile: read again, do not lose its change
+      const gone = stale() // checked in the same synchronous step as the write: nothing can lock or remove between them
+      if (gone) return gone
       localStorage.setItem(k, out)
       return 'written'
     } catch { return 'failed' }
   }
   return 'failed'
 }
+/** Why a queued change must not land any more, or null while it still may: the vault was removed from
+ *  this device since the change was made ('failed'), or the key the change seals with left the session
+ *  ('locked'). Decided when the change is made, read just before it writes. */
+type Stale = () => LocalWrite | null
+function staleAfter(id: string, keyP: Promise<CryptoKey> | null): Stale {
+  const at = removalsOf(id)
+  return () => (removalsOf(id) !== at ? 'failed' : keyP && keys.get(id) !== keyP ? 'locked' : null)
+}
 /** Change a value: `fn` gets the current one (undefined when absent). Writes only over ok or absent. */
 export async function updateLocal(id: string, name: VaultKeyName, fn: (cur: unknown) => unknown): Promise<LocalWrite> {
-  if (VAULT_KEYS[name].policy === 'plain') return serialized(vaultKey(name, id), () => change(null, id, name, fn))
+  if (VAULT_KEYS[name].policy === 'plain') { const stale = staleAfter(id, null); return serialized(vaultKey(name, id), () => change(null, id, name, fn, stale)) }
   const k = keys.get(id)
+  const stale = staleAfter(id, k ?? null)
   if (k && VAULT_KEYS[name].policy === 'ephemeral') {
     const cur = memory.get(vaultKey(name, id))
     const next = fn(cur === undefined ? undefined : (JSON.parse(cur) as unknown))
@@ -266,13 +288,14 @@ export async function updateLocal(id: string, name: VaultKeyName, fn: (cur: unkn
     return 'written'
   }
   return serialized(vaultKey(name, id), async () => {
-    if (k) return change(await k, id, name, fn)
-    return (await modeWithoutKey(id)) === 'plain' ? change(null, id, name, fn) : 'locked'
+    if (k) return change(await k, id, name, fn, stale)
+    return (await modeWithoutKey(id)) === 'plain' ? change(null, id, name, fn, stale) : 'locked'
   })
 }
 /** Write with S given explicitly (an import holds S before the session does). `null` = in the clear. */
 export async function writeSealed(s: Uint8Array | null, id: string, name: VaultKeyName, value: unknown): Promise<LocalWrite> {
-  return serialized(vaultKey(name, id), async () => change(s ? await deriveLocalKey(s) : null, id, name, () => value))
+  const stale = staleAfter(id, null) // S comes with the call, not from the session: only a removal stops it
+  return serialized(vaultKey(name, id), async () => change(s ? await deriveLocalKey(s) : null, id, name, () => value, stale))
 }
 
 /** The NEWEST copy of a value that would not open: the one still in place when a later bad value found
