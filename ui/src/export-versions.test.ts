@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { formatSupport } from './wasm-pkg/konclave_wasm.js'
+import { formatSupport, formatProduces } from './wasm-pkg/konclave_wasm.js'
 import { bytesToHex as hex } from './bytes'
 import { exportVault, importVault, listVaults, parseVaultExport, saveVault, deleteVault, type VaultData } from './storage'
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
@@ -104,6 +104,15 @@ describe('an export from a newer Konclave is reported as that (#642)', () => {
     expect((await listVaults()).map((v) => v.id)).not.toContain(ID)
   })
 
+  it('version 3 in the v1 shape (an object `vault`) is refused too, and writes no record', async () => {
+    await reset()
+    // Before the registry decided, anything that was not a 2 went to the v1 decoder: this one imported.
+    const f = { ...(await v1File()), version: 3 }
+    expect(() => parseVaultExport(JSON.stringify(f))).toThrowError(expect.objectContaining({ code: 'unsupported-version' }))
+    await expect(importVault(f as never, PASS)).rejects.toMatchObject({ code: 'unsupported-version' })
+    expect((await listVaults()).map((v) => v.id)).not.toContain(ID)
+  })
+
   it('the script says "made by a newer Konclave" for version 3, and not for a version it does not know at all', async () => {
     const f = { ...(await v2File({ iters: 210_000 })), version: 3 }
     expect(() => envelopeOf(f)).toThrowError(/made by a newer Konclave/)
@@ -118,12 +127,13 @@ describe('what the writers produce, read back by the registry (#642)', () => {
     await reset()
     await saveVault(ID, data, PASS)
     const out = await exportVault(ID, PASS)
-    expect(out.version).toBe(2)
+    // What the writer wrote is what the registry says this family produces, and it opens.
+    expect([...formatProduces('vault-export')]).toEqual([out.version])
     expect(formatSupport('vault-export', out.version)).toBe('open')
     expect(() => envelopeOf(JSON.parse(JSON.stringify(out)))).not.toThrow()
   })
 
-  it('importVault writes a record the registry reads as record version 1 (no `v` written)', async () => {
+  it('importVault writes a record of the version the registry says its family produces', async () => {
     await reset()
     await importVault(parseVaultExport(JSON.stringify(await v2File({ iters: 210_000 }))), PASS)
     const rec = await new Promise<Record<string, unknown>>((res, rej) => {
@@ -136,8 +146,8 @@ describe('what the writers produce, read back by the registry (#642)', () => {
       }
     })
     const v = rec.v === undefined ? 1 : (rec.v as number)
+    expect([...formatProduces('vault-record')]).toEqual([v])
     expect(formatSupport('vault-record', v)).toBe('open')
-    expect(rec.v).toBeUndefined()
   })
 })
 

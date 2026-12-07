@@ -14,8 +14,8 @@ import { parseServiceUrl, serviceUrlForDisplay } from '../service-url'
 import { isDesktop } from '../platform'
 import { HostNotice, HOST_NOTICE_ID } from '../HostNotice'
 import { ReleaseLine } from '../release-check'
-import { ensureWasm } from '../wasm-ready'
-import { readVaults, parseVaultExport, updateVaultMeta, type VaultExport, type VaultPublic } from '../storage'
+import { useExportPaste } from '../export-paste'
+import { readVaults, updateVaultMeta, type VaultPublic } from '../storage'
 import { removeVaultFromDevice } from '../remove-vault'
 import { RemoveVaultDialog, removeLabel } from '../remove-vault-dialog'
 import { storageErrorKey } from '../storage-errors'
@@ -257,7 +257,7 @@ export default function Vaults() {
   // target; the passphrase (stage B) is revealed only after the export validates (validate-then-unlock).
   const [importing, setImporting] = useState(false)
   const [impText, setImpText] = useState('')
-  const [impParsed, setImpParsed] = useState<VaultExport | null>(null)
+  const { parsed: impParsed, problem: impProblem, reading: impReading, read: readExport, reset: resetExport } = useExportPaste()
   const [dragOver, setDragOver] = useState(false)
   const [impPass, setImpPass] = useState('')
   const [impBusy, setImpBusy] = useState(false)
@@ -266,12 +266,7 @@ export default function Vaults() {
   // Re-validate on every change to the single field (paste, type, or a dropped/chosen file's text).
   function onImpText(txt: string) {
     setImpText(txt); setImpErr(null); setImpPass('')
-    const trimmed = txt.trim()
-    if (!trimmed) { setImpParsed(null); return }
-    // The parse asks the format registry, which lives in the WASM, so it waits for it to load.
-    void ensureWasm().then(() => {
-      try { setImpParsed(parseVaultExport(trimmed)) } catch { setImpParsed(null) }
-    }, () => setImpParsed(null))
+    readExport(txt)
   }
   function readFile(f: File | undefined | null) {
     if (!f) return
@@ -286,7 +281,7 @@ export default function Vaults() {
     e.target.value = '' // allow re-picking the same file
   }
   function resetImport() {
-    setImporting(false); setImpText(''); setImpParsed(null); setImpPass(''); setImpErr(null); setDragOver(false)
+    setImporting(false); setImpText(''); resetExport(); setImpPass(''); setImpErr(null); setDragOver(false)
   }
 
   async function doImport() {
@@ -439,7 +434,7 @@ export default function Vaults() {
             <span className="rd-door-t">{t('vaults.doorJoin')}</span>
             <span className="rd-door-d">{t('vaults.doorJoinSub')}</span>
           </button>
-          <button type="button" className="rd-door" onClick={() => { setImpText(''); setImpParsed(null); setImpPass(''); setImpErr(null); setImporting(true) }}>
+          <button type="button" className="rd-door" onClick={() => { setImpText(''); resetExport(); setImpPass(''); setImpErr(null); setImporting(true) }}>
             <span className="rd-door-ic" aria-hidden="true">↑</span>
             <span className="rd-door-t">{t('vaults.doorImport')}</span>
             <span className="rd-door-d">{t('vaults.doorImportSub')}</span>
@@ -752,7 +747,7 @@ export default function Vaults() {
                   <input type="file" accept=".json,.konclave,application/json" hidden onChange={onImportFile} />
                 </label>
               </div>
-              {impText.trim() && !impParsed && <div className="hint warn mt-xs">{t('import.notRecognized')}</div>}
+              {impText.trim() && !impParsed && !impReading && <div className="hint warn mt-xs">{t(impProblem ?? 'import.notRecognized')}</div>}
               {impErr && <div className="unlock-err" role="alert">{impErr}</div>}
               <div className="unlock-btns">
                 <button className="rd-enter" onClick={resetImport}>{t('common.cancel')}</button>
@@ -787,7 +782,7 @@ export default function Vaults() {
               <div className="hint dim mt-xs">{t('import.stillSealed')}</div>
               {impErr && <div className="unlock-err" role="alert">{impErr}</div>}
               <div className="unlock-btns">
-                <button className="rd-enter" onClick={() => { setImpParsed(null); setImpPass(''); setImpErr(null) }}>{t('common.back')}</button>
+                <button className="rd-enter" onClick={() => { resetExport(); setImpPass(''); setImpErr(null) }}>{t('common.back')}</button>
                 <button className="rd-enter primary" onClick={() => void doImport()} disabled={impBusy || !impPass}>
                   {impBusy ? t('import.importing') : t('import.btn')}
                 </button>

@@ -644,6 +644,7 @@ export const ptBR: Record<string, string> = {
   'import.errEmpty': 'Cole uma exportação ou escolha um arquivo primeiro.',
   'import.errPass': 'Digite a frase-senha do cofre.',
   'import.errGeneric': 'Não foi possível importar o cofre.',
+  'import.errWasm': 'O Konclave não terminou de carregar para ler este backup. Confira sua conexão e cole o backup de novo ou escolha o arquivo de novo.',
   'import.errFile': 'Não foi possível ler esse arquivo.',
   'settings.nameMismatch': 'Nome não confere.',
   'settings.removeFail': 'Não foi possível remover agora.',

@@ -43,6 +43,16 @@ describe('the WASM is initialised in one place', () => {
     ).toEqual([])
   })
 
+  it('no app file imports the test helper that loads the module from disk', () => {
+    // test-wasm.ts reads the .wasm with node:fs. It is exempt from the scan above only because it is a
+    // test helper, so the exemption holds only while nothing but tests import it.
+    const offenders = sources(SRC)
+      .filter((p) => !p.endsWith('test-wasm.ts'))
+      .filter((p) => /from\s+['"][^'"]*\/test-wasm['"]|import\(\s*['"][^'"]*\/test-wasm['"]/.test(codeAt(p)))
+      .map((p) => relative(SRC, p))
+    expect(offenders, `app code imports test-wasm: ${offenders.join(', ')}`).toEqual([])
+  })
+
   it('and the one call that exists uses the supported signature', () => {
     // wasm-bindgen deprecated the positional form. The glue still honours it and warns every single
     // load ("using deprecated parameters for the initialization function; pass a single object

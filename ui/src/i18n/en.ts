@@ -648,6 +648,7 @@ export const en: Record<string, string> = {
   'import.errEmpty': 'Paste an export or choose a file first.',
   'import.errPass': 'Enter the vault passphrase.',
   'import.errGeneric': 'Could not import the vault.',
+  'import.errWasm': 'Konclave could not finish loading to read this backup. Check your connection, then paste it again or choose the file again.',
   'import.errFile': 'Could not read that file.',
   'settings.nameMismatch': 'Name does not match.',
   'settings.removeFail': 'Could not remove right now.',
