@@ -124,8 +124,8 @@ mod tests {
         crate::hex::encode_lower(b)
     }
 
-    /// The writer's shape, built from the seal primitives the orchestrator calls (its own test,
-    /// `orchestrator/tests/sign_request_read_roundtrip.rs`, drives the real writer).
+    /// An independent copy of the writer's shape, built from the seal primitives, so the reader
+    /// tests do not depend on `seal_to_devices`.
     fn seal(kind: &str, plain: &[u8], to: &[&DeviceKey]) -> String {
         let key = crate::random_key();
         let boxes: BTreeMap<String, String> = to
@@ -266,7 +266,8 @@ mod tests {
 
     /// Fixed bytes, written once by the writer before it moved here (device secret `[1; 32]`,
     /// plaintext `fixture plaintext v1`) and never regenerated: the writer's output of today's
-    /// wire, read by the reader as it is now. A change to either end that moves the wire fails it.
+    /// wire. A reader that stops opening today's wire fails it; the writer's side is held by
+    /// `the_written_wire_has_the_v1_structure`.
     #[test]
     fn a_fixed_v1_envelope_opens() {
         let fixture = include_str!("../tests/fixtures/envelope_v1.json");
@@ -306,6 +307,39 @@ mod tests {
             v["boxes"].as_object().unwrap().keys().collect::<Vec<_>>(),
             [&p]
         );
+    }
+
+    /// The body key of a written envelope, as the device `d` recovers it from its own box.
+    fn body_key_of(env: &SealedEnvelope, d: &DeviceKey) -> [u8; 32] {
+        let bx = crate::hex::decode(&env.boxes[&hx(&d.public_bytes())]).unwrap();
+        crate::open_key_box(d, &bx).unwrap()
+    }
+
+    /// A fixed body key would still give different bodies (the nonce is random), so the keys
+    /// themselves are compared, as each device recovers them.
+    #[test]
+    fn each_sealing_draws_a_fresh_body_key() {
+        let (a, pa) = dev();
+        let one = seal_to_devices("k", b"same", std::slice::from_ref(&pa))
+            .unwrap()
+            .unwrap();
+        let two = seal_to_devices("k", b"same", std::slice::from_ref(&pa))
+            .unwrap()
+            .unwrap();
+        assert_ne!(body_key_of(&one, &a), body_key_of(&two, &a));
+        assert_ne!(one.body, two.body);
+    }
+
+    /// The box is `ephemeral_pub(32) || nonce || ciphertext`. Two boxes of one envelope carry the
+    /// same body key, so only a fresh ephemeral per box keeps them from sharing a key stream.
+    #[test]
+    fn each_box_of_an_envelope_has_its_own_ephemeral_key() {
+        let ((_a, pa), (_b, pb)) = (dev(), dev());
+        let env = seal_to_devices("k", b"x", &[pa.clone(), pb.clone()])
+            .unwrap()
+            .unwrap();
+        let eph = |p: &String| crate::hex::decode(&env.boxes[p]).unwrap()[..32].to_vec();
+        assert_ne!(eph(&pa), eph(&pb));
     }
 
     fn dev() -> (DeviceKey, String) {

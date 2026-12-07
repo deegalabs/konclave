@@ -723,7 +723,7 @@ mod tests {
         )
     }
 
-    /// The v1 hex envelope as `orchestrator::envelope::seal_to_devices` writes it.
+    /// The v1 hex envelope as [`crate::envelope::seal_to_devices`] writes it, built independently.
     fn v1_sealed(plain: &str, to: &[&DeviceKey]) -> String {
         let key = crate::random_key();
         let boxes: BTreeMap<String, String> = to

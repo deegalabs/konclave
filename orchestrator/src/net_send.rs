@@ -441,7 +441,7 @@ pub fn seal_request_wire_in(
         return serde_json::to_string(req).map_err(|e| format!("encode request: {e}"));
     }
     let plaintext = serde_json::to_string(req).map_err(|e| format!("encode request: {e}"))?;
-    // The hybrid envelope now lives in `orchestrator::envelope`, because sealing the viewing key
+    // The hybrid envelope now lives in `konclave_seal::envelope` (re-exported as `crate::envelope`), because sealing the viewing key
     // (#481) needs the identical shape and two copies of a wire format is the worst kind to have:
     // both ends must agree byte for byte, and a drift surfaces as "wrong key or tampering" with no
     // way to tell which end is wrong.

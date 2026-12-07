@@ -60,7 +60,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 #[test]
 fn the_key_box_is_made_in_konclave_seal_only() {
     let mut crates = vec![];
-    for e in std::fs::read_dir("..").unwrap() {
+    for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("..")).unwrap() {
         let p = e.unwrap().path();
         if p.join("Cargo.toml").is_file() && p.join("src").is_dir() {
             crates.push(p.join("src"));
@@ -78,7 +78,7 @@ fn the_key_box_is_made_in_konclave_seal_only() {
         walk(c, &mut files);
         for f in files {
             let name = f.to_string_lossy().to_string();
-            if name.contains("konclave-seal/src") || name.ends_with("_tests.rs") {
+            if name.contains("konclave-seal/src") {
                 continue;
             }
             let text = without_test_modules(&std::fs::read_to_string(&f).unwrap());
