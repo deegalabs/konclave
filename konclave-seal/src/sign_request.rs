@@ -286,11 +286,6 @@ fn read_v1(json: &[u8], sealed: bool) -> Result<Read, String> {
     })
 }
 
-#[derive(Deserialize)]
-struct KindOnly {
-    kind: String,
-}
-
 /// Why a message did not read as a signing request, for the log: a category the reader decides,
 /// never a piece of the error's text, which can carry material from the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -354,7 +349,8 @@ pub fn read_classified(device: &crate::DeviceKey, wire: &str) -> Result<Read, Re
         reason: Reject::NotARequest,
         message,
     };
-    let k: KindOnly = crate::envelope::from_object(wire.as_bytes(), "sign request").map_err(not)?;
+    let k: crate::envelope::KindOnly =
+        crate::envelope::from_object(wire.as_bytes(), "sign request").map_err(not)?;
     match k.kind.as_str() {
         KIND => open_v2(device, wire)
             .map(|r| Read {
