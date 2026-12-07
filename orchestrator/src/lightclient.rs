@@ -2669,4 +2669,74 @@ mod tests {
             assert_eq!(birthday(&obs, "main"), None);
         }
     }
+
+    // ---- the case table of a five-server list --------------------------------------------------
+    //
+    // Production lists five servers since 2026-12-07 (four, plus one from a third operator, last).
+    // A stopped server answers with a frozen height. These are the rows the Known limits entry
+    // states for five; they are limits, not wishes, and a change to the rules must change them on
+    // purpose. `row` and `live_ones` read any length.
+
+    fn five() -> Vec<String> {
+        s(&["n", "a", "z", "g", "f"])
+    }
+
+    #[test]
+    fn five_servers_three_stale_move_a_live_current_onto_a_stale_host() {
+        // Three frozen answers are the median of five, so the two live servers are the outliers.
+        for pattern in ["SSSLL", "LSSSL", "LLSSS", "SLSLS"] {
+            let obs = row(pattern);
+            let first_stale = pattern.find('S').unwrap();
+            for live in live_ones(pattern) {
+                let c = choose(&five(), live, &obs, "main");
+                assert_eq!(c.index, first_stale, "{pattern} from live {live}");
+                assert!(c.note.unwrap().contains("out of band"), "{pattern}");
+            }
+        }
+    }
+
+    #[test]
+    fn five_servers_two_stale_and_one_down_keep_a_stale_current() {
+        // Four answers, two frozen and two live: the median falls between them, nobody is in band,
+        // and the server in use is kept even when it is one that stopped.
+        for pattern in ["SSFLL", "SFSLL", "FSSLL", "SLFSL", "LLSSF"] {
+            let obs = row(pattern);
+            for (current, c) in pattern.char_indices().filter(|(_, c)| *c == 'S') {
+                assert_eq!(c, 'S');
+                let to = choose(&five(), current, &obs, "main");
+                assert_eq!(to.index, current, "{pattern} from stale {current}");
+                assert!(to.note.unwrap().contains("only 0 agree"), "{pattern}");
+            }
+        }
+    }
+
+    #[test]
+    fn five_servers_one_stale_and_two_down_keep_a_stale_current() {
+        // Three answers, two live: the live pair is in band, but two agreeing answers are fewer
+        // than MIN_AGREE, so a stale server in use that still answers is kept.
+        for pattern in ["SFFLL", "FSFLL", "LLFFS", "FLSLF"] {
+            let obs = row(pattern);
+            let current = pattern.find('S').unwrap();
+            let to = choose(&five(), current, &obs, "main");
+            assert_eq!(to.index, current, "{pattern} from stale {current}");
+            assert!(to.note.unwrap().contains("only 2 agree"), "{pattern}");
+        }
+    }
+
+    #[test]
+    fn five_servers_two_stale_with_the_rest_answering_leave_a_stale_current() {
+        // Three live answers are the median and agree, so a stale server in use is left for the
+        // first live one. Two stopped servers no longer hold the coordinator once three others answer.
+        for pattern in ["SSLLL", "LSSLL", "LLLSS", "SLSLL"] {
+            let obs = row(pattern);
+            let first_live = pattern.find('L').unwrap();
+            for (current, _) in pattern.char_indices().filter(|(_, c)| *c == 'S') {
+                let to = choose(&five(), current, &obs, "main");
+                assert_eq!(to.index, first_live, "{pattern} from stale {current}");
+            }
+            for live in live_ones(pattern) {
+                assert_eq!(choose(&five(), live, &obs, "main").index, live, "{pattern}");
+            }
+        }
+    }
 }
