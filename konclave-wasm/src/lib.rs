@@ -7999,14 +7999,6 @@ mod js_dkg {
                 // prefix alone; what follows can carry text from the wire and is never matched.
                 .map_err(|e| je(format!("[{}] {}", e.reason.code(), e.message)))
         }
-        /// Open a v1 hex envelope of `kind` (#481) addressed to this device and return its
-        /// plaintext: the one reader of that shape, in `konclave_seal::envelope`. Errors on another
-        /// kind, no box for this device, a wrong key or any tampering.
-        #[wasm_bindgen(js_name = openEnvelope)]
-        pub fn open_envelope(&self, kind: &str, wire: &str) -> Result<Vec<u8>, JsValue> {
-            seal::envelope::open_envelope(&self.inner, kind, wire).map_err(je)
-        }
-
         /// Read the viewing-key answer, opening it with this device if it is sealed: the one reader,
         /// `konclave_seal::ufvk::read_answer`.
         #[wasm_bindgen(js_name = readUfvkAnswer)]
@@ -8562,6 +8554,14 @@ mod js_pczt {
                 }
             },
         )
+    }
+
+    /// Whether this build opens a version of a sealed or stored format: "open", "newer" (made by a
+    /// later Konclave) or "unknown". `family` is one of "sign-request", "ufvk-answer", "vault-export",
+    /// "vault-record", "local-store", "prf-wrap"; the list itself is `konclave_seal::formats`.
+    #[wasm_bindgen(js_name = formatSupport)]
+    pub fn format_support(family: &str, version: u32) -> String {
+        konclave_seal::formats::support_by_name(family, version).to_string()
     }
 
     /// Whether this viewing key is the vault's for this device: the check `readForSigning` makes

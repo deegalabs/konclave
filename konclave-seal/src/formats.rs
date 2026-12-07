@@ -20,6 +20,21 @@ pub enum Family {
     PrfWrap,
 }
 
+impl Family {
+    /// The name a caller outside Rust asks by: one fixed word per family.
+    pub fn from_name(name: &str) -> Option<Family> {
+        Some(match name {
+            "sign-request" => Family::SignRequest,
+            "ufvk-answer" => Family::UfvkAnswer,
+            "vault-export" => Family::VaultExport,
+            "vault-record" => Family::VaultRecord,
+            "local-store" => Family::LocalStore,
+            "prf-wrap" => Family::PrfWrap,
+            _ => return None,
+        })
+    }
+}
+
 /// One version of a family: its number, the exact `kind` string that names it where the family
 /// carries a `kind`, and what it is.
 pub struct Version {
@@ -202,6 +217,24 @@ pub fn support(family: Family, version: u32) -> Support {
     }
 }
 
+impl Support {
+    pub fn name(self) -> &'static str {
+        match self {
+            Support::Open => "open",
+            Support::Newer => "newer",
+            Support::Unknown => "unknown",
+        }
+    }
+}
+
+/// The answer of [`support`] for a family named by a caller outside Rust: "open", "newer" or
+/// "unknown" (also for a family this build does not have).
+pub fn support_by_name(family: &str, version: u32) -> &'static str {
+    Family::from_name(family)
+        .map_or(Support::Unknown, |f| support(f, version))
+        .name()
+}
+
 /// The refusal for a form made by a newer Konclave. Its code is `update`; it is never "tampered",
 /// "wrong passphrase" or "malformed".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -321,6 +354,29 @@ mod tests {
                     assert_eq!(parse_kind(kind), want, "{kind}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_caller_outside_rust_asks_by_name() {
+        assert_eq!(support_by_name("vault-export", 1), "open");
+        assert_eq!(support_by_name("vault-export", 2), "open");
+        assert_eq!(support_by_name("vault-export", 3), "newer");
+        assert_eq!(support_by_name("vault-export", 0), "unknown");
+        assert_eq!(support_by_name("vault-record", 2), "newer");
+        assert_eq!(support_by_name("no-such-family", 1), "unknown");
+        for s in &ALL {
+            assert!(ALL.iter().filter(|o| o.family == s.family).count() == 1);
+        }
+        for n in [
+            "sign-request",
+            "ufvk-answer",
+            "vault-export",
+            "vault-record",
+            "local-store",
+            "prf-wrap",
+        ] {
+            assert!(Family::from_name(n).is_some(), "{n}");
         }
     }
 

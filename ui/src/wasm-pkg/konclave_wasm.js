@@ -584,27 +584,6 @@ export class DeviceKey {
         return v3;
     }
     /**
-     * Open a v1 hex envelope of `kind` (#481) addressed to this device and return its
-     * plaintext: the one reader of that shape, in `konclave_seal::envelope`. Errors on another
-     * kind, no box for this device, a wrong key or any tampering.
-     * @param {string} kind
-     * @param {string} wire
-     * @returns {Uint8Array}
-     */
-    openEnvelope(kind, wire) {
-        const ptr0 = passStringToWasm0(kind, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(wire, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        const len1 = WASM_VECTOR_LEN;
-        const ret = wasm.devicekey_openEnvelope(this.__wbg_ptr, ptr0, len0, ptr1, len1);
-        if (ret[3]) {
-            throw takeFromExternrefTable0(ret[2]);
-        }
-        var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-        return v3;
-    }
-    /**
      * @returns {Uint8Array}
      */
     publicBytes() {
@@ -1362,6 +1341,29 @@ export function extractRandomizers(pczt, group_vk) {
 export function feeFrom() {
     const ret = wasm.feeFrom();
     return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+}
+
+/**
+ * Whether this build opens a version of a sealed or stored format: "open", "newer" (made by a
+ * later Konclave) or "unknown". `family` is one of "sign-request", "ufvk-answer", "vault-export",
+ * "vault-record", "local-store", "prf-wrap"; the list itself is `konclave_seal::formats`.
+ * @param {string} family
+ * @param {number} version
+ * @returns {string}
+ */
+export function formatSupport(family, version) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(family, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.formatSupport(ptr0, len0, version);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
 }
 
 /**

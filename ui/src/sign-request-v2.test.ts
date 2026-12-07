@@ -44,17 +44,15 @@ describe('signing request, read in WASM', () => {
   })
 
   // Written by the coordinator's real v1 writer (orchestrator/tests/sign_request_read_roundtrip.rs).
-  it('reads a sealed v1 the coordinator wrote, and opens its envelope', () => {
+  it('reads a sealed v1 the coordinator wrote', () => {
     const v1 = JSON.parse(
       readFileSync(fileURLToPath(new URL('../../orchestrator/tests/fixtures/sign_request_v1_sealed.json', import.meta.url)), 'utf8'),
-    ) as { device_secret_hex: string; other_secret_hex: string; plaintext: string; wire: string }
+    ) as { device_secret_hex: string; other_secret_hex: string; wire: string }
     for (const s of [v1.device_secret_hex, v1.other_secret_hex]) {
       const r = key(s).readSignRequest(v1.wire)
       expect([bytesToHex(r.sighash), r.content, bytesToHex(r.pczt), r.sealed]).toEqual(['5a'.repeat(32), undefined, '01020304', true])
-      expect(new TextDecoder().decode(key(s).openEnvelope('net-sign-request-sealed', v1.wire))).toBe(v1.plaintext)
     }
     expect(() => key('44'.repeat(32)).readSignRequest(v1.wire)).toThrow(/no box/)
-    expect(() => key(v1.device_secret_hex).openEnvelope('konclave-ufvk-sealed', v1.wire)).toThrow(/kind/)
   })
 
   it('a plaintext v1 is read as never sealed, whatever it claims', () => {
