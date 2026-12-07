@@ -13,7 +13,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const KIND: &str = "net-sign-request-v2";
+pub use crate::formats::SIGN_REQUEST_V2 as KIND;
 /// The largest message the relay carries: `konclave-http` RELAY_MAX_DATA (not a dependency, cited).
 pub const RELAY_MAX_DATA: usize = 131_072;
 /// Most devices a request is sealed to (the app creates at most 16 seats; 32 is the coordinator's cap).
@@ -207,9 +207,9 @@ pub(crate) fn open_v2(device: &crate::DeviceKey, wire: &str) -> Result<SignReque
 }
 
 /// The v1 request's kind (`orchestrator::net_send::REQUEST_KIND`), unsealed or inside the envelope.
-pub const V1_KIND: &str = "net-sign-request";
+pub use crate::formats::SIGN_REQUEST_V0 as V1_KIND;
 /// The v1 request sealed in the hex envelope (`orchestrator::net_send::SEALED_REQUEST_KIND`).
-pub const V1_SEALED_KIND: &str = "net-sign-request-sealed";
+pub use crate::formats::SIGN_REQUEST_V1 as V1_SEALED_KIND;
 
 /// A signing request as the device reads it, whatever wire it came on.
 ///

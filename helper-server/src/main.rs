@@ -2330,7 +2330,7 @@ fn relays_from(raw: &str) -> Vec<String> {
 
 /// The `kind` a sealed viewing-key response carries, so a reader tells an envelope from the
 /// plaintext it replaced without guessing (#481).
-const SEALED_UFVK_KIND: &str = "konclave-ufvk-sealed";
+use konclave_seal::formats::UFVK_V1 as SEALED_UFVK_KIND;
 
 /// A vault registration, as the coordinator will act on it.
 struct Registration {
@@ -12921,6 +12921,16 @@ mod tests {
             assert_eq!(sealed.status, 200, "{}", sealed.body);
             assert!(sealed.body.contains("boxes"), "{}", sealed.body);
             assert!(!sealed.body.contains("uview"), "{}", sealed.body);
+            // The kind the route wrote is the registry's produced version of the answer family.
+            let j: serde_json::Value = serde_json::from_str(&sealed.body).unwrap();
+            let kind = j["kind"].as_str().unwrap();
+            assert_eq!(
+                konclave_seal::formats::parse_kind(kind),
+                konclave_seal::formats::Kind::Known {
+                    family: konclave_seal::formats::Family::UfvkAnswer,
+                    version: 1
+                }
+            );
 
             std::fs::remove_file(c.vaults_dir.join(&id).join("device-keys.json")).unwrap();
             let none = with(&st, &c, &Method::Get, &path, b"", Some(&token()));

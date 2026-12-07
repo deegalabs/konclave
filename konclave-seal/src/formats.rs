@@ -1,0 +1,330 @@
+//! The one registry of sealed-format versions (#642), built like `domains.rs`: one list, [`ALL`],
+//! and tests that walk it.
+//!
+//! A version names layout and algorithms together. It changes when an older reader would misread
+//! or mishandle the new form. Writers take their `kind` from the constants here; a reader that
+//! meets a newer version of a family it knows says so ([`UnsupportedFormat`], code `update`)
+//! instead of calling the blob tampered or malformed.
+//!
+//! The raw box and the raw body (`lib.rs`) carry no version of their own: their container's
+//! version says which primitive made them.
+
+/// A family of sealed or stored forms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Family {
+    SignRequest,
+    UfvkAnswer,
+    VaultExport,
+    VaultRecord,
+    LocalStore,
+    PrfWrap,
+}
+
+/// One version of a family: its number, the exact `kind` string that names it where the family
+/// carries a `kind`, and what it is.
+pub struct Version {
+    pub number: u32,
+    pub kind: Option<&'static str>,
+    pub doc: &'static str,
+}
+
+/// What a family opens, what its writers produce, and the prefix of its `kind` strings.
+pub struct Spec {
+    pub family: Family,
+    /// `kind` strings of a newer version are this prefix, then `-v`, then the number.
+    pub kind_prefix: Option<&'static str>,
+    pub versions: &'static [Version],
+    /// The versions a writer emits today (a family may have several writers).
+    pub produced: &'static [u32],
+}
+
+/// Version 0 of the signing request: plaintext JSON, nothing sealed.
+pub const SIGN_REQUEST_V0: &str = "net-sign-request";
+/// Version 1: the request sealed in the hex envelope.
+pub const SIGN_REQUEST_V1: &str = "net-sign-request-sealed";
+/// Version 2: the sealed request with a bound plaintext (#821).
+pub const SIGN_REQUEST_V2: &str = "net-sign-request-v2";
+/// Version 1 of the viewing-key answer: the hex envelope (version 0 is plaintext, with no kind).
+pub const UFVK_V1: &str = "konclave-ufvk-sealed";
+
+const fn v(number: u32, kind: Option<&'static str>, doc: &'static str) -> Version {
+    Version { number, kind, doc }
+}
+
+/// Every family.
+pub const ALL: [Spec; 6] = [
+    Spec {
+        family: Family::SignRequest,
+        kind_prefix: Some("net-sign-request"),
+        versions: &[
+            v(0, Some(SIGN_REQUEST_V0), "plaintext JSON request"),
+            v(
+                1,
+                Some(SIGN_REQUEST_V1),
+                "request sealed in the hex envelope",
+            ),
+            v(
+                2,
+                Some(SIGN_REQUEST_V2),
+                "sealed request, base64, bound plaintext",
+            ),
+        ],
+        produced: &[0, 1, 2],
+    },
+    Spec {
+        family: Family::UfvkAnswer,
+        kind_prefix: Some("konclave-ufvk-sealed"),
+        versions: &[
+            v(0, None, "plaintext JSON answer, no kind"),
+            v(1, Some(UFVK_V1), "answer sealed in the hex envelope"),
+        ],
+        // 0 is still written for a vault before protocol 3 with no device to seal to.
+        produced: &[0, 1],
+    },
+    Spec {
+        family: Family::VaultExport,
+        kind_prefix: None,
+        versions: &[
+            v(
+                1,
+                None,
+                "share and secret sealed, metadata in clear (read only)",
+            ),
+            v(2, None, "the whole payload under the passphrase"),
+        ],
+        produced: &[2],
+    },
+    Spec {
+        family: Family::VaultRecord,
+        kind_prefix: None,
+        versions: &[v(
+            1,
+            None,
+            "record sealed under the passphrase; `v` absent means 1",
+        )],
+        produced: &[1],
+    },
+    Spec {
+        family: Family::LocalStore,
+        kind_prefix: None,
+        versions: &[v(1, None, "`{v:1, iv, ct}` under a key from S")],
+        produced: &[1],
+    },
+    Spec {
+        family: Family::PrfWrap,
+        kind_prefix: None,
+        versions: &[v(1, None, "PRF-derived wrap; `v` absent means 1")],
+        produced: &[1],
+    },
+];
+
+/// The spec of one family.
+pub fn spec(family: Family) -> &'static Spec {
+    ALL.iter()
+        .find(|s| s.family == family)
+        .expect("every family is in ALL")
+}
+
+/// What a `kind` string says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Known {
+        family: Family,
+        version: u32,
+    },
+    /// A family we know, at a version above the ones we open.
+    Newer {
+        family: Family,
+    },
+    NotOurs,
+}
+
+/// Read a `kind` strictly: the legacy exact strings, or `<prefix>-v<N>` with `N` canonical decimal
+/// (no sign, no leading zero), at least 2 and fitting a `u32`. Anything else is not ours.
+pub fn parse_kind(kind: &str) -> Kind {
+    for s in &ALL {
+        if let Some(ver) = s.versions.iter().find(|x| x.kind == Some(kind)) {
+            return Kind::Known {
+                family: s.family,
+                version: ver.number,
+            };
+        }
+        let Some(prefix) = s.kind_prefix else {
+            continue;
+        };
+        let Some(digits) = kind.strip_prefix(prefix).and_then(|r| r.strip_prefix("-v")) else {
+            continue;
+        };
+        let canonical = !digits.is_empty()
+            && digits.bytes().all(|b| b.is_ascii_digit())
+            && !digits.starts_with('0');
+        match digits.parse::<u32>() {
+            Ok(n) if canonical && n >= 2 && n > highest(s) => {
+                return Kind::Newer { family: s.family }
+            }
+            _ => {}
+        }
+    }
+    Kind::NotOurs
+}
+
+fn highest(s: &Spec) -> u32 {
+    s.versions.iter().map(|x| x.number).max().unwrap_or(0)
+}
+
+/// Whether this build opens a version of a family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Support {
+    Open,
+    Newer,
+    Unknown,
+}
+
+pub fn support(family: Family, version: u32) -> Support {
+    let s = spec(family);
+    if s.versions.iter().any(|x| x.number == version) {
+        Support::Open
+    } else if version > highest(s) {
+        Support::Newer
+    } else {
+        Support::Unknown
+    }
+}
+
+/// The refusal for a form made by a newer Konclave. Its code is `update`; it is never "tampered",
+/// "wrong passphrase" or "malformed".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsupportedFormat;
+
+impl UnsupportedFormat {
+    pub const CODE: &'static str = "update";
+    pub const TEXT: &'static str =
+        "made by a newer version of Konclave; update Konclave to read it";
+}
+
+impl std::fmt::Display for UnsupportedFormat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(Self::TEXT)
+    }
+}
+
+impl std::error::Error for UnsupportedFormat {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_higher_version_of_a_known_kind_is_newer() {
+        let n = Kind::Newer {
+            family: Family::SignRequest,
+        };
+        assert_eq!(parse_kind("net-sign-request-v3"), n);
+        assert_eq!(parse_kind("net-sign-request-v4294967295"), n);
+        assert_eq!(
+            parse_kind("konclave-ufvk-sealed-v2"),
+            Kind::Newer {
+                family: Family::UfvkAnswer
+            }
+        );
+    }
+
+    #[test]
+    fn near_misses_are_not_ours() {
+        for k in [
+            "net-sign-request-v0",
+            "net-sign-request-v1",
+            "net-sign-request-v02",
+            "net-sign-request-v",
+            "net-sign-request-v2x",
+            "net-sign-request-V2",
+            "net-sign-request-v+3",
+            "net-sign-request-v4294967296",
+            "konclave-ufvk-sealed-v1",
+            "konclave-ufvk-sealed-v0",
+            "net-sign-response",
+            "",
+        ] {
+            assert_eq!(parse_kind(k), Kind::NotOurs, "{k}");
+        }
+    }
+
+    #[test]
+    fn the_legacy_strings_are_distinct_versions() {
+        let k = |f, version| Kind::Known { family: f, version };
+        assert_eq!(parse_kind("net-sign-request"), k(Family::SignRequest, 0));
+        assert_eq!(
+            parse_kind("net-sign-request-sealed"),
+            k(Family::SignRequest, 1)
+        );
+        assert_eq!(parse_kind("net-sign-request-v2"), k(Family::SignRequest, 2));
+        assert_eq!(parse_kind("konclave-ufvk-sealed"), k(Family::UfvkAnswer, 1));
+    }
+
+    #[test]
+    fn the_walk_of_all_is_written_by_hand() {
+        let want: [(Family, &[u32], &[u32]); 6] = [
+            (Family::SignRequest, &[0, 1, 2], &[0, 1, 2]),
+            (Family::UfvkAnswer, &[0, 1], &[0, 1]),
+            (Family::VaultExport, &[1, 2], &[2]),
+            (Family::VaultRecord, &[1], &[1]),
+            (Family::LocalStore, &[1], &[1]),
+            (Family::PrfWrap, &[1], &[1]),
+        ];
+        assert_eq!(ALL.len(), want.len());
+        for (family, opened, produced) in want {
+            let s = spec(family);
+            let got: Vec<u32> = s.versions.iter().map(|x| x.number).collect();
+            assert_eq!(got, opened, "{family:?}");
+            assert_eq!(s.produced, produced, "{family:?}");
+            let top = *opened.last().unwrap();
+            for ver in s.versions {
+                assert!(!ver.doc.is_empty(), "{family:?} {}", ver.number);
+                assert_eq!(support(family, ver.number), Support::Open);
+            }
+            assert!(s.produced.iter().all(|p| opened.contains(p)));
+            assert_eq!(support(family, top + 1), Support::Newer, "{family:?}");
+        }
+        assert_eq!(support(Family::VaultExport, 0), Support::Unknown);
+        assert_eq!(support(Family::VaultRecord, 0), Support::Unknown);
+    }
+
+    #[test]
+    fn a_kind_names_its_own_version_and_nothing_else() {
+        for s in &ALL {
+            for ver in s.versions {
+                if let Some(kind) = ver.kind {
+                    let want = Kind::Known {
+                        family: s.family,
+                        version: ver.number,
+                    };
+                    assert_eq!(parse_kind(kind), want, "{kind}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_v2_writer_emits_the_produced_kind() {
+        let key = crate::DeviceKey::generate();
+        let req = crate::sign_request::SignRequestV2 {
+            sighash: [7; 32],
+            content: None,
+            pczt: vec![1, 2, 3],
+        };
+        let wire = crate::sign_request::seal_v2(&req, &[key.public_bytes()]).unwrap();
+        let j: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        let known = Kind::Known {
+            family: Family::SignRequest,
+            version: 2,
+        };
+        assert_eq!(parse_kind(j["kind"].as_str().unwrap()), known);
+        assert!(spec(Family::SignRequest).produced.contains(&2));
+    }
+
+    #[test]
+    fn the_refusal_has_a_fixed_code_and_text() {
+        assert_eq!(UnsupportedFormat::CODE, "update");
+        assert_eq!(UnsupportedFormat.to_string(), UnsupportedFormat::TEXT);
+    }
+}
