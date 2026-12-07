@@ -853,7 +853,7 @@ mod tests {
         let (ks, ps) = devices(1);
         let outsider = DeviceKey::generate();
         let wire = seal_v2(&req_plain(), &ps).unwrap();
-        assert_eq!(read_classified(&ks[0], &wire).unwrap().sealed, true);
+        assert!(read_classified(&ks[0], &wire).unwrap().sealed);
         assert_eq!(reason(&outsider, &wire), Reject::NoBox);
         let mut v: serde_json::Value = serde_json::from_str(&wire).unwrap();
         let mut b = base64_dec(v["body"].as_str().unwrap());

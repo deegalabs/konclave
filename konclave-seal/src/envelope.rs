@@ -43,10 +43,7 @@ pub fn open_envelope(device: &crate::DeviceKey, kind: &str, wire: &str) -> Resul
         return Err(format!("envelope: kind {:?} is not {kind}", e.kind));
     }
     let mine = crate::hex::encode_lower(&device.public_bytes());
-    let bx = e
-        .boxes
-        .get(&mine)
-        .ok_or(ERR_NO_BOX)?;
+    let bx = e.boxes.get(&mine).ok_or(ERR_NO_BOX)?;
     let bx = crate::hex::decode(bx).ok_or("envelope: box is not hex")?;
     let body = crate::hex::decode(&e.body).ok_or("envelope: body is not hex")?;
     let key = crate::open_key_box(device, &bx)?;
