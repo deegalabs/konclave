@@ -174,11 +174,12 @@ export function VaultPassInput({ autoComplete, reveal, ...rest }: Omit<InputHTML
  *  coordinator that answers with another address on Add funds (A9). One component, so the markup
  *  cannot drift between them. The sign carries U+FE0E so phones draw it as text, in the warning's
  *  colour, not as an emoji. */
-export function BannerWarn({ id, className, live = 'alert', children }: { id?: string; className?: string; live?: 'alert' | 'status'; children: ReactNode }) {
+export function BannerWarn({ id, className, live = 'alert', children }: { id?: string; className?: string; live?: 'alert' | 'status' | 'off'; children: ReactNode }) {
   // `status` for a warning that is not urgent (a server that did not answer yet, #588): announced
-  // politely, without interrupting what the reader is doing.
+  // politely, without interrupting what the reader is doing. `off` for a warning repeated in a list
+  // (one per vault row), which would otherwise interrupt on every visit for news already given.
   return (
-    <div className={'banner-warn' + (className ? ` ${className}` : '')} role={live} id={id}>
+    <div className={'banner-warn' + (className ? ` ${className}` : '')} role={live === 'off' ? undefined : live} id={id}>
       <span className="ow-ic" aria-hidden="true">{'\u26A0\uFE0E'}</span>
       <span>{children}</span>
     </div>

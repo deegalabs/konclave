@@ -493,7 +493,7 @@ export default function Vaults() {
                 {v.secured === true && <TipButton id={`tip-${v.id}-secured`} className="rd-sectag safe" tip={t('vaults.securedHint')}>{t('vaults.securedBadge')}</TipButton>}
                 {v.secured === false && <TipButton id={`tip-${v.id}-secured`} className="rd-sectag open" tip={t('vaults.openHint')}><span aria-hidden="true">⚠ </span>{t('vaults.openBadge')}</TipButton>}
                 <h3>{v.name}</h3>
-                <SeatNotice vaultId={v.id} />
+                <SeatNotice vaultId={v.id} quiet />
                 {plainKey[v.id] && <PlainKeyNotice vaultId={v.id} onSealed={() => setPlainKey((m) => ({ ...m, [v.id]: false }))} />}
                 <div className="rd-avatars">
                   {avatars.slice(0, 4).map((_, i) => <Identicon key={i} seed={memberSeed(v.id, i)} />)}

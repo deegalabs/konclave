@@ -202,7 +202,7 @@ export const ptBR: Record<string, string> = {
   'registration.packageDiffers': 'No change',
   'registration.vaultClosed': 'A criação deste cofre ainda não terminou. Peça a um membro cujo aparelho terminou a criação para terminar o registro pela lista de cofres. Não deposite até lá.',
   'registration.vaultUnreadable': 'O coordenador não consegue ler os registros deste cofre agora. Nada foi alterado. Tente de novo mais tarde e avise os outros membros se continuar.',
-  'registration.seatNeedsProof': 'Este aparelho ainda não pôde ser adicionado ao cofre. Abra o cofre com sua senha e tente de novo. Se continuar, avise os outros membros.',
+  'registration.seatNeedsProof': 'Este aparelho ainda não pôde ser adicionado ao cofre. Abra o cofre com sua frase-senha e tente de novo. Se continuar, avise os outros membros.',
   'registration.seatBound': 'Outro aparelho está registrado no seu lugar neste cofre, e este não foi adicionado. Avise os outros membros antes de usar ou depositar neste cofre.',
   'registration.readKeyNeedsProof': 'Este cofre continua aberto, como estava: quem tiver o link lê os livros dele pelo coordenador. Nada foi alterado, e sua parte está guardada neste aparelho. Proteger exige criar um cofre novo e mover os fundos com um envio assinado.',
   'registration.readKeyPinned': 'A cópia do cofre neste aparelho não bate com o que os aparelhos dos outros membros combinaram, então os livros seguem fechados aqui. Avise os outros membros e não deposite neste cofre até falar com eles.',

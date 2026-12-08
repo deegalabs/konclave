@@ -118,7 +118,7 @@ describe('a refused seat registration is shown, not only logged', () => {
 
   it('the vault list shows it on each vault\'s row, and a click on it does not open the vault', () => {
     const list = codeOf('screens/Vaults.tsx')
-    expect(list).toMatch(/<SeatNotice vaultId=\{v\.id\} \/>/)
+    expect(list).toMatch(/<SeatNotice vaultId=\{v\.id\} quiet \/>/)
     expect(list).toMatch(/const CARD_OWN = '[^']*\[data-notice\]/)
   })
 
