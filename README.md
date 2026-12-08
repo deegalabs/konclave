@@ -217,7 +217,7 @@ not promise what we do not deliver.
 - **Enforced by the product (not the chain):** balance reservation and proposal expiry (72 hours)
   are application policy, not on-chain rules. We say so plainly. There is no quorum-by-value: the
   quorum is the one number fixed when the vault is created.
-- **ZIP 2005.** Vaults created with the current derivation are not recoverable under ZIP 2005 (quantum recoverability); whether and how to move to a recoverable derivation is open (#428).
+- **ZIP 2005.** Vaults created with the current derivation are not recoverable under ZIP 2005 (quantum recoverability). New vaults will use the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, once hybrid post-quantum sealing is in (#643) and the spend authorization for these keys is settled upstream. The derivation is decided, and no vault uses it yet. With it every member holds `qsk`, and ZIP 2005 notes that a quantum adversary may be able to steal the funds with only `qsk`; whether spends from these keys keep the threshold is not settled. Making an existing vault's funds recoverable will mean moving them to a vault created with that derivation; there is no automatic migration (#737).
 - **Who coordinates, and what that role is trusted with:** pure FROST does not define message
   transport, member identity, or who assembles the transaction, so *something* has to coordinate.
   Here that is the **hosted coordinator** (the helper): it builds and proves the transaction, hosts

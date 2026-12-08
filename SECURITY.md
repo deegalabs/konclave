@@ -150,4 +150,4 @@ What is fixed and what is open, by kind of attack:
   Konclave (`scripts/open-export.mjs`); importing it into other FROST tools does not exist yet
   (#214), and keeping the share in the operating system's keychain on the desktop is planned,
   not done.
-- **ZIP 2005.** Vaults created with the current derivation are not recoverable under ZIP 2005 (quantum recoverability); whether and how to move to a recoverable derivation is open (#428).
+- **ZIP 2005.** Vaults created with the current derivation are not recoverable under ZIP 2005 (quantum recoverability). New vaults will use the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, once hybrid post-quantum sealing is in (#643) and the spend authorization for these keys is settled upstream. The derivation is decided, and no vault uses it yet. With it every member holds `qsk`, and ZIP 2005 notes that a quantum adversary may be able to steal the funds with only `qsk`; whether spends from these keys keep the threshold is not settled. Making an existing vault's funds recoverable will mean moving them to a vault created with that derivation; there is no automatic migration (#737).
