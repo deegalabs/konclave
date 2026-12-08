@@ -26,7 +26,7 @@ vi.mock('./helper', async (orig) => ({
 
 const { unlockWith } = await import('./unlock')
 const { registerThisDevice } = await import('./device-registration')
-const { seatRefusal, noteSeatRegistered } = await import('./seat-registration')
+const { seatRefusal, noteSeatRegistered, noteSeatRefused, noteSeatUnreached } = await import('./seat-registration')
 const { setUnlockedShare, clearUnlockedShare } = await import('./session')
 const { SeatNotice } = await import('./SeatNotice')
 const { I18nProvider } = await import('./i18n')
@@ -181,9 +181,11 @@ describe('what a press on "Try again" leads to, read from its own answer (#588 r
     retryButton().focus()
     helper.next = [{ failure: { status: 409, code: 'seat-not-pinned' } }]
     await act(async () => { fireEvent.click(retryButton()); await settle() })
-    expect(status().textContent).toBe(en['registration.seatRefused'])
-    expect(status().textContent).not.toBe(en['registration.seatRetryDone'])
-    expect(document.activeElement).not.toBe(screen.getByRole('heading', { name: 'Vault' }))
+    // The shell words the code (Layout, seatCodeKey); the notice only says the press did not land.
+    expect(status().textContent).toBe(en['registration.seatRetryNotYet'])
+    expect(status().className).toBe('hint warn')
+    // The button went with the warning: focus lands on the line that says why, not on the page.
+    expect(document.activeElement).toBe(status())
   })
 
   it('the status line is the same node before and after a retry that lands', async () => {
@@ -236,6 +238,47 @@ describe('what a press on "Try again" leads to, read from its own answer (#588 r
     await act(async () => { fireEvent.click(retryButton()); await settle() })
     expect(seatRefusal(V)).toBe('registration.seatUnauthorized')
     expect(status().textContent).toBe(en['registration.seatUnauthorized'])
+  })
+
+  it('a warning that comes back later drops the last press\'s outcome', async () => {
+    quiet()
+    await unlock({ failure: null })
+    notice()
+    helper.next = [{ ok: true }]
+    await act(async () => { fireEvent.click(retryButton()); await settle(); await settle() })
+    expect(status().textContent).toBe(en['registration.seatRetryDone'])
+    act(() => noteSeatUnreached(V))
+    expect(warning()).not.toBeNull()
+    expect(status().textContent).toBe('')
+  })
+
+  it('a warning that changes cause is a new node, so a reader hears the new one', async () => {
+    quiet()
+    await unlock({ failure: null })
+    notice()
+    const first = warning()
+    act(() => noteSeatRefused(V, 'registration.seatTaken'))
+    expect(warning()!.textContent).toContain(en['registration.seatTaken'])
+    expect(warning()).not.toBe(first)
+  })
+
+  it('in a list a coded refusal after a press says the code\'s own sentence', async () => {
+    quiet()
+    await unlock3()
+    notice({ quiet: true })
+    helper.next = [{ failure: { status: 409, code: 'seat_needs_proof' } }]
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+    expect(status().textContent).toBe(en['registration.seatNeedsProof'])
+  })
+
+  it('on a vault screen a refusal that stays the same after a press is still said', async () => {
+    quiet()
+    await unlock({ failure: { status: 401, error: 'read key required' } })
+    notice()
+    expect(seatRefusal(V)).toBe('registration.seatUnauthorized')
+    helper.next = [{ failure: { status: 401, error: 'read key required' } }]
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+    expect(status().textContent).toBe(en['registration.seatRetryNotYet'])
   })
 
   it('an address check that throws during a retry is logged, and the press still ends', async () => {

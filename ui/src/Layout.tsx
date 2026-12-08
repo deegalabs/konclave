@@ -4,7 +4,7 @@ import { Mark, RevealButton } from './components'
 import { Identicon, memberSeed } from './avatar'
 import { useT } from './i18n'
 import { useSeatRefusalCode } from './seat-registration'
-import { coordinatorCode, refusalKey } from './conclude-registration'
+import { seatCodeKey } from './conclude-registration'
 import { isSelectionKey } from './shown-vault'
 import { getSelectedVault, getVault, health, isVaultUnlocked, setSelectedVault, type Vault } from './api'
 import { localLockNow, lockedNow } from './vault-readable'
@@ -44,7 +44,6 @@ export default function Layout() {
   // The refused seat of the selected vault, read live: a registration that runs after an unlock and
   // is refused shows here at once. A code this app does not know still says the seat was refused.
   const refusedCode = useSeatRefusalCode(getSelectedVault())
-  const knownCode = coordinatorCode(refusedCode)
   const nav = useNavigate()
   const loc = useLocation()
   const [vault, setVault] = useState<Vault | null>(null)
@@ -398,7 +397,7 @@ export default function Layout() {
             401 - and `unlockNonce` so they refetch the moment it opens. Outlet context rather than
             a new provider: this is one value going one level down. */}
         {refusedCode && (
-          <p className="unlock-err" role="alert">{t(knownCode ? refusalKey({ refused: 'coded', code: knownCode }) : 'registration.seatRefused')}</p>
+          <p className="unlock-err" role="alert">{t(seatCodeKey(refusedCode))}</p>
         )}
         {!decided && !locked && <p className="hint" role="status">{t('common.loading')}</p>}
         {decided && !locked && <Outlet context={{ locked: false, unlockNonce, live } satisfies VaultLockContext} />}

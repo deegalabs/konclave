@@ -1,3 +1,4 @@
+import { seatCodeKey } from './conclude-registration'
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import { act, cleanup, render, screen } from '@testing-library/react'
@@ -31,7 +32,14 @@ describe('the refused-seat hooks follow the store after the first render', () =>
     expect(layout).toMatch(/const refusedCode = useSeatRefusalCode\(getSelectedVault\(\)\)/)
     expect(layout).not.toMatch(/deviceRefusal\(/)
     // A code this app does not know is not an empty alert: it falls back to "the seat was refused".
-    expect(layout).toMatch(/const knownCode = coordinatorCode\(refusedCode\)/)
-    expect(layout).toMatch(/knownCode \? refusalKey\(\{ refused: 'coded', code: knownCode \}\) : 'registration\.seatRefused'/)
+    expect(layout).toMatch(/\{t\(seatCodeKey\(refusedCode\)\)\}/)
+    expect(layout).not.toMatch(/COORDINATOR_CODE_KEYS|refusalKey\(/)
+  })
+
+  it('a coded seat refusal has one wording: the code\'s own sentence, else the generic refusal', () => {
+    expect(seatCodeKey('seat_needs_proof')).toBe('registration.seatNeedsProof')
+    expect(seatCodeKey('vault_unreadable')).toBe('registration.vaultUnreadable')
+    expect(seatCodeKey('not-a-code')).toBe('registration.seatRefused')
+    expect(seatCodeKey(undefined)).toBe('registration.seatRefused')
   })
 })

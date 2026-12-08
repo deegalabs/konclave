@@ -1,48 +1,74 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { BannerWarn } from './components'
+import { seatCodeKey } from './conclude-registration'
 import { useT } from './i18n'
 import { focusHeading, routeHeading } from './route-heading'
 import { seatRefusal, seatRefusalCode, useSeatRefusal } from './seat-registration'
 import { retrySeatRegistration } from './unlock'
 
+type Said = { text: string; warn: boolean } | null
+
 /** This device's seat is not registered for `vaultId` (#821 refusals, #588 no answer), with a "Try
  *  again" that runs ONE registration per press. Reads the one store (`useSeatRefusal`): a retry that
  *  lands clears it there, and every reader of the store follows. The button sits outside the live
- *  region, so pressing it does not re-read the warning, and the outcome of a press is said in a
- *  status line that stays mounted from the press on, so a reader hears it even when the warning goes.
- *  `quiet` is for a list (one per vault row): the warning is not a live region there, and a press's
- *  outcome, a refusal included, is said in the status line instead. */
+ *  region, so pressing it does not re-read the warning, and the outcome of every press is said in a
+ *  status line that stays mounted, so a reader hears it even when the warning goes or stays the same.
+ *  A refusal with the coordinator's code is worded by the shell on the vault's own screens
+ *  (`Layout`), so here it is said only as "still not registered"; `quiet` is for the vault list, which
+ *  has no shell: the warning is not a live region there, and the status line says the code's own
+ *  sentence (`seatCodeKey`, the one wording). */
 export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null; quiet?: boolean }) {
   const t = useT()
   const key = useSeatRefusal(vaultId)
   const [busy, setBusy] = useState(false)
-  const [said, setSaid] = useState('')
+  const [said, setSaid] = useState<Said>(null)
+  // Reset while rendering, so another vault's sentence is never shown for a paint.
+  const [forVault, setForVault] = useState(vaultId)
+  const [lastKey, setLastKey] = useState(key)
+  if (forVault !== vaultId) { setForVault(vaultId); setSaid(null) }
+  if (lastKey !== key) {
+    setLastKey(key)
+    // A warning that comes back later is a new state: the last press's outcome no longer holds.
+    if (!lastKey && key && !busy) setSaid(null)
+  }
   const textId = useId()
   const wrap = useRef<HTMLDivElement>(null)
-  useEffect(() => { setSaid('') }, [vaultId])
+  const status = useRef<HTMLParagraphElement>(null)
+  // Whether focus was in the notice when the press began, so a button that goes away hands it on.
+  const focusHere = useRef(false)
+  useEffect(() => {
+    if (!focusHere.current || busy || !said) return
+    focusHere.current = false
+    const at = document.activeElement
+    if (!at || at === document.body) status.current?.focus()
+  }, [busy, said, key])
   if (!vaultId || (!key && !said && !busy)) return null
   const retry = async () => {
     if (busy) return
+    focusHere.current = !!wrap.current?.contains(document.activeElement)
     setBusy(true)
-    setSaid('')
+    setSaid(null)
     try {
       const r = await retrySeatRegistration(vaultId)
-      if (r === 'locked') { setSaid(t('registration.seatRetryLocked')); return }
-      // The press's own answer and the store decide together: a refusal that carries the
-      // coordinator's code is kept out of the banner (the shell owns it), and is still no success.
+      if (r === 'locked') { setSaid({ text: t('registration.seatRetryLocked'), warn: false }); return }
+      // The press's own answer and the whole store decide together: a refusal that carries the
+      // coordinator's code is kept out of the banner, and is still no success.
       const now = seatRefusal(vaultId)
       if (r === true && now === null) {
-        setSaid(t('registration.seatRetryDone'))
-        // The button is gone; move focus only if it was still on it (now on the body) or in the notice.
+        setSaid({ text: t('registration.seatRetryDone'), warn: false })
+        // The button goes; focus moves to the page heading only if it was still in the notice.
         const at = document.activeElement
         if (!at || at === document.body || wrap.current?.contains(at)) {
           const h = routeHeading()
-          if (h) focusHeading(h)
+          if (h) { focusHere.current = false; focusHeading(h) }
         }
-      } else if (seatRefusalCode(vaultId)) setSaid(t('registration.seatRefused'))
-      else if (now === null || now === 'registration.seatUnreached') setSaid(t('registration.seatRetryStill'))
-      else if (quiet) setSaid(t(now))
-      // Otherwise the refusal replaces the warning, which is announced; nothing more to say.
+        return
+      }
+      const code = seatRefusalCode(vaultId)
+      if (code !== undefined) setSaid({ text: t(quiet ? seatCodeKey(code) : 'registration.seatRetryNotYet'), warn: true })
+      else if (now === null || now === 'registration.seatUnreached') setSaid({ text: t('registration.seatRetryStill'), warn: false })
+      // On the vault list the warning is not live, so the line says the refusal itself.
+      else setSaid({ text: t(quiet ? now : 'registration.seatRetryNotYet'), warn: true })
     } finally {
       setBusy(false)
     }
@@ -59,7 +85,7 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
           </button>
         </>
       )}
-      <p role="status" className="hint">{said}</p>
+      <p ref={status} role="status" tabIndex={-1} className={said?.warn ? 'hint warn' : 'hint'}>{said?.text ?? ''}</p>
     </div>
   )
 }

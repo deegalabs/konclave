@@ -246,6 +246,7 @@ export const en: Record<string, string> = {
   'registration.seatRetrying': "Trying…",
   'registration.seatRetryLocked': "Unlock the vault with your passphrase, then try again.",
   'registration.seatRetryDone': "This device is now registered for your seat.",
+  'registration.seatRetryNotYet': "Tried again: this device is still not registered for your seat.",
   'registration.seatRetryStill': "The vault's server still did not give a usable answer. Try again in a moment.",
   'vaults.resumeBadge': 'No deposit address yet.',
   'vaults.resumeHint': 'This vault is not registered with the coordinator yet, so it has no address. Do not fund it until it does.',
