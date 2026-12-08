@@ -192,6 +192,20 @@ describe('the viewing key a backup carries', () => {
     h.derive.mockImplementationOnce(() => { throw new Error('NotThisVault') })
     expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'other', birthday: 7 } as never)).toBe(null)
   })
+  it('an older vault whose record’s group key is not the package’s carries no key, receivers or none', async () => {
+    // The derived receivers equal the recorded ones (the mock decodes 'ua-of-ee' to 'raw-ua-of-ee'), so
+    // only the group key decides each case.
+    h.derive.mockReturnValue(JSON.stringify({ external: 'raw-ua-of-ee', internal: 'raw-ua-of-dd', externalUa: 'ua-of-ee', internalUa: 'ua-of-dd' }))
+    const records = [{ id: V, cp: 2 }, { id: V, cp: 2, address: 'ua-of-ee' }, { id: V, cp: 2, changeReceiver: 'ua-of-dd' }]
+    const stored = { ...(share as object), ufvk: 'stored', birthday: 7 } as never
+    for (const r of records) { h.rec = r; expect(await checkedViewingKey(V, stored)).toEqual({ ufvk: 'stored', birthday: 7 }) }
+    h.groupKey.mockImplementation(() => { throw new Error('[vaultkey] not the package key') })
+    try {
+      for (const r of records) { h.rec = r; expect(await checkedViewingKey(V, stored)).toBe(null) }
+    } finally {
+      h.groupKey.mockImplementation(() => new Uint8Array(32))
+    }
+  })
   it('a recorded address that does not decode makes a backup without a key, never a throw', async () => {
     h.rec = { id: V, cp: 2, address: 'garbled', changeReceiver: 'ua-of-dd' }
     expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toBe(null)
@@ -257,11 +271,19 @@ describe('the backup key, further', () => {
   })
   it('has no copy of the fit rule: it asks the reading\u2019s own check, for every protocol', () => {
     const mine = codeAt(srcPath('vault-receivers.ts')).split('export async function checkedViewingKey')[1]?.split('export async function')[0] ?? ''
-    // The receivers are compared by the reading's check alone; `vaultReceivers` only proves the key
-    // is this vault's where there are no receivers to compare.
+    // The pair is compared by the reading's check alone, inside keyFits; an older vault's partial
+    // record is compared inside olderKeyFits, never here.
     expect(mine).not.toMatch(/uaIsExactly\(/)
     expect(mine.match(/vaultReceivers\(/g) ?? []).toHaveLength(1)
     expect(mine).not.toMatch(/return keys\b/)
+  })
+  it('the payment cannot reach the older vaults’ partial rule', () => {
+    const all = codeAt(srcPath('vault-receivers.ts'))
+    const payment = all.split('export async function vaultViewingKey')[1] ?? ''
+    expect(payment).toMatch(/\bkeyFits\(/)
+    expect(payment).not.toMatch(/\bolderKeyFits\b/)
+    expect(all.match(/\bolderKeyFits\b/g) ?? []).toHaveLength(2) // its definition and the backup's one call, no alias
+    expect(all).not.toMatch(/export\s+function\s+olderKeyFits/)
   })
   it('an unreadable part on an older vault gives no key, not a throw', async () => {
     h.rec = { id: V, cp: 2 }

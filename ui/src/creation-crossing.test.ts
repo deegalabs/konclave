@@ -92,6 +92,52 @@ describe('real wasm, real storage, stub only the answer', () => {
     expect(q.ufvk).not.toBe(U.K2)
     expect(c.complete).toBe(false)
   })
+  it('S6b an older vault with only its address recorded: a sealed key that does not derive it is not carried', async () => {
+    // Protocol 2, the receive address recorded, no change receiver: the payment gate has no pair, so
+    // the backup must still hold the key to the one receiver the record names.
+    await reset({ cp: 2, address: U.externalK })
+    const exp = await exportVault(GK, 'river stone maple lantern', U.K2, 5)
+    await importVault(exp, 'river stone maple lantern', { overwrite: true })
+    const r = await rec(); expect(r.address).toBe(U.externalK); expect(r.changeReceiver).toBeFalsy(); expect(r.cp).toBe(2)
+    expect((await loadVault(GK, 'river stone maple lantern')).ufvk).toBe(U.K2)
+    h.answer = null
+    const b = await buildVaultBackup(GK, 'river stone maple lantern', 'V'); const p = await openBackup(b)
+    expect(p.ufvk).not.toBe(U.K2)
+    expect(b.complete).toBe(false)
+    // nor is the coordinator's key taken in its place, even the right one
+    h.answer = { ufvk: U.K }
+    const d = await buildVaultBackup(GK, 'river stone maple lantern', 'V')
+    expect((await openBackup(d)).ufvk).not.toBe(U.K); expect(d.complete).toBe(false)
+    h.answer = null
+    // the key that does derive the address still goes
+    const good = await exportVault(GK, 'river stone maple lantern', U.K, 5)
+    await importVault(good, 'river stone maple lantern', { overwrite: true })
+    const c = await buildVaultBackup(GK, 'river stone maple lantern', 'V'); const q = await openBackup(c)
+    expect(q.ufvk).toBe(U.K); expect(c.complete).toBe(true)
+  })
+  it('S6c an older vault with only its change receiver recorded: a sealed key that does not derive it is not carried', async () => {
+    await reset({ cp: 2, address: '' })
+    const exp = await exportVault(GK, 'river stone maple lantern', U.K2, 5)
+    await importVault(exp, 'river stone maple lantern', { overwrite: true })
+    await recordChangeReceiver(GK, U.internalK)
+    const r = await rec(); expect(r.address).toBeFalsy(); expect(r.changeReceiver).toBe(U.internalK); expect(r.cp).toBe(2)
+    expect((await loadVault(GK, 'river stone maple lantern')).ufvk).toBe(U.K2)
+    h.answer = null
+    const b = await buildVaultBackup(GK, 'river stone maple lantern', 'V'); const p = await openBackup(b)
+    expect(p.ufvk).not.toBe(U.K2)
+    expect(b.complete).toBe(false)
+    // nor is the coordinator's key taken in its place, even the right one
+    h.answer = { ufvk: U.K }
+    const d = await buildVaultBackup(GK, 'river stone maple lantern', 'V')
+    expect((await openBackup(d)).ufvk).not.toBe(U.K); expect(d.complete).toBe(false)
+    h.answer = null
+    const good = await exportVault(GK, 'river stone maple lantern', U.K, 5)
+    await importVault(good, 'river stone maple lantern', { overwrite: true })
+    await recordChangeReceiver(GK, U.internalK)
+    expect((await rec()).changeReceiver).toBe(U.internalK)
+    const c = await buildVaultBackup(GK, 'river stone maple lantern', 'V'); const q = await openBackup(c)
+    expect(q.ufvk).toBe(U.K); expect(c.complete).toBe(true)
+  })
   it('S7 corrupted share: bundle not json', async () => {
     // The device cannot open such a share any more (#965, below), so what the two readers do with one
     // is shown on a loaded vault whose bundle was damaged in memory.

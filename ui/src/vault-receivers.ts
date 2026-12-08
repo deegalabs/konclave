@@ -107,9 +107,10 @@ export async function repairVaultReceivers(vaultId: string, passphrase: string, 
  * protocol, or a backup reported complete would carry another vault's key. The key this device sealed
  * comes first, then the one served. The scan floor never rises above what this device recorded.
  *
- * An older vault whose record holds no receivers has no receivers to check a key against: it carries
- * only the key this device sealed, and only when its `ak` is this vault's group key, never one served at this
- * click. A protocol-3 record holds them only once its receivers are verified, so one not yet verified
+ * An older vault whose record does not hold both receivers carries only the key this device sealed,
+ * never one served at this click, and only when that key derives each receiver the record does hold
+ * (`olderKeyFits`, which the payment never reaches); with none recorded, when its `ak` is this vault's
+ * group key. A protocol-3 record holds them only once its receivers are verified, so one not yet verified
  * (refused, or restored and not yet adopted) carries none until they are. A recorded address that
  * does not decode carries none either.
  */
@@ -125,22 +126,21 @@ export async function checkedViewingKey(vaultId: string, share: VaultLoaded): Pr
   const keys = await getUfvk(vaultId, device)
   const rec = (await listVaults()).find((v) => v.id === vaultId)
   let receivers: ReturnType<typeof ourReceiversFrom>
+  let recorded: Recorded
   try {
     receivers = ourReceiversFrom(rec, uaReceiver)
+    const external = addressText(rec?.address), internal = addressText(rec?.changeReceiver)
+    recorded = { external: external ? uaReceiver(external) : undefined, internal: internal ? uaReceiver(internal) : undefined }
   } catch {
     return null // a recorded address that does not decode: the backup goes without a key, and says so
   }
   const floor = share.birthday
   if (!receivers) {
     if ((rec?.cp ?? 0) >= 3 || !share.ufvk) return null
-    // Nothing to check the receivers against: at least the key must be this vault's (its `ak` is
-    // this package's group key), or another vault's key could ride in a backup called complete.
-    try {
-      vaultReceivers(share.ufvk, bundle.pubkeys)
-    } catch {
-      return null
-    }
-    return { ufvk: share.ufvk, birthday: floor }
+    // An older vault without both receivers: the key must still derive the one it records, and with
+    // none recorded at least be this vault's (its `ak` is this package's group key), or another key
+    // could ride in a backup called complete.
+    return olderKeyFits(share.ufvk, bundle, recorded) ? { ufvk: share.ufvk, birthday: floor } : null
   }
   const served = keys?.ufvk && keyFits(keys.ufvk, bundle, receivers) ? keys : null
   const lower = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.min(a, b))
@@ -148,13 +148,30 @@ export async function checkedViewingKey(vaultId: string, share: VaultLoaded): Pr
   return served ? { ...served, birthday: lower(floor, served.birthday) } : null
 }
 
+/** What an older record holds of the vault's receivers, raw hex, either one possibly absent. */
+type Recorded = { external?: string; internal?: string }
+
 /** The reading's own check of a viewing key (`checkViewingKey`, konclave-wasm `checked_fvk`): its
  *  `ak` is this device's group key and it derives the receivers this device recorded. The one fit
- *  rule, asked by the payment and by the backup. */
+ *  rule, asked by the payment and by the backup. Null receivers never fit. */
 function keyFits(ufvk: string, bundle: ReturnType<typeof deviceOf>['bundle'], receivers: ReturnType<typeof ourReceiversFrom>): boolean {
   try {
     checkViewingKey(ufvk, deviceGroupKey(bundle), receivers)
     return true
+  } catch {
+    return false
+  }
+}
+
+/** The same rule for the backup of an older vault whose record lacks the pair, and only for it: the
+ *  payment never reaches this. The record's group key must be the package's, and the key's own
+ *  receivers (`vaultReceivers`, which checks its `ak` too) must equal each receiver the record holds,
+ *  in its place; with none recorded it fits on the `ak` alone. */
+function olderKeyFits(ufvk: string, bundle: ReturnType<typeof deviceOf>['bundle'], recorded: Recorded): boolean {
+  try {
+    deviceGroupKey(bundle)
+    const derived: Derived = JSON.parse(vaultReceivers(ufvk, bundle.pubkeys))
+    return (!recorded.external || derived.external === recorded.external) && (!recorded.internal || derived.internal === recorded.internal)
   } catch {
     return false
   }
