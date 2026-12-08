@@ -1,0 +1,1 @@
+- **A backup of a vault created before protocol 3, made before this release, may carry a viewing key that is not the vault's.** The check (Security, above) runs when a backup is made, not when one is restored. Make a new backup of such a vault after updating.

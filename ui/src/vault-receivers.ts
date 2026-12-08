@@ -102,9 +102,16 @@ export async function repairVaultReceivers(vaultId: string, passphrase: string, 
 }
 
 /**
- * The viewing key for a backup. A protocol-3 vault's only when it derives what the record holds, or a
- * backup reported complete would rebuild a wallet that reads nothing: the one served, else the one this
- * device sealed. The scan floor never rises above what this device recorded. Older vaults keep their rule.
+ * The viewing key for a backup, by the one rule the payment uses (`keyFits`): a key goes only when
+ * the reading accepts it for this device's group key and the receivers the record holds, for every
+ * protocol, or a backup reported complete would carry another vault's key. The key this device sealed
+ * comes first, then the one served. The scan floor never rises above what this device recorded.
+ *
+ * An older vault whose record holds no receivers has no receivers to check a key against: it carries
+ * only the key this device sealed, and only when its `ak` is this vault's group key, never one served at this
+ * click. A protocol-3 record holds them only once its receivers are verified, so one not yet verified
+ * (refused, or restored and not yet adopted) carries none until they are. A recorded address that
+ * does not decode carries none either.
  */
 export async function checkedViewingKey(vaultId: string, share: VaultLoaded): Promise<Awaited<ReturnType<typeof getUfvk>>> {
   await ensureWasm()
@@ -117,23 +124,40 @@ export async function checkedViewingKey(vaultId: string, share: VaultLoaded): Pr
   const { bundle, device } = opened
   const keys = await getUfvk(vaultId, device)
   const rec = (await listVaults()).find((v) => v.id === vaultId)
-  if ((rec?.cp ?? 0) < 3) return keys
-  const address = addressText(rec?.address)
-  const change = addressText(rec?.changeReceiver)
-  const fits = (ufvk: string) => {
-    try {
-      const d: Derived = JSON.parse(vaultReceivers(ufvk, bundle.pubkeys))
-      return !!address && !!change && uaIsExactly(address, d.external) && uaIsExactly(change, d.internal)
-    } catch {
-      return false
-    }
+  let receivers: ReturnType<typeof ourReceiversFrom>
+  try {
+    receivers = ourReceiversFrom(rec, uaReceiver)
+  } catch {
+    return null // a recorded address that does not decode: the backup goes without a key, and says so
   }
   const floor = share.birthday
-  if (keys?.ufvk && fits(keys.ufvk)) {
-    const birthday = floor === undefined ? keys.birthday : keys.birthday === undefined ? floor : Math.min(floor, keys.birthday)
-    return { ...keys, birthday }
+  if (!receivers) {
+    if ((rec?.cp ?? 0) >= 3 || !share.ufvk) return null
+    // Nothing to check the receivers against: at least the key must be this vault's (its `ak` is
+    // this package's group key), or another vault's key could ride in a backup called complete.
+    try {
+      vaultReceivers(share.ufvk, bundle.pubkeys)
+    } catch {
+      return null
+    }
+    return { ufvk: share.ufvk, birthday: floor }
   }
-  return share.ufvk && fits(share.ufvk) ? { ufvk: share.ufvk, birthday: floor } : null
+  const served = keys?.ufvk && keyFits(keys.ufvk, bundle, receivers) ? keys : null
+  const lower = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.min(a, b))
+  if (share.ufvk && keyFits(share.ufvk, bundle, receivers)) return { ufvk: share.ufvk, birthday: lower(floor, served?.birthday) }
+  return served ? { ...served, birthday: lower(floor, served.birthday) } : null
+}
+
+/** The reading's own check of a viewing key (`checkViewingKey`, konclave-wasm `checked_fvk`): its
+ *  `ak` is this device's group key and it derives the receivers this device recorded. The one fit
+ *  rule, asked by the payment and by the backup. */
+function keyFits(ufvk: string, bundle: ReturnType<typeof deviceOf>['bundle'], receivers: ReturnType<typeof ourReceiversFrom>): boolean {
+  try {
+    checkViewingKey(ufvk, deviceGroupKey(bundle), receivers)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -163,14 +187,7 @@ export async function vaultViewingKey(vaultId: string, share: VaultLoaded): Prom
   const { bundle, device } = opened
   const rec = (await listVaults()).find((v) => v.id === vaultId)
   const receivers = ourReceiversFrom(rec, uaReceiver)
-  const fits = (ufvk: string) => {
-    try {
-      checkViewingKey(ufvk, deviceGroupKey(bundle), receivers)
-      return true
-    } catch {
-      return false
-    }
-  }
+  const fits = (ufvk: string) => keyFits(ufvk, bundle, receivers)
   const held = getUnlockedShare(vaultId)?.ufvk ?? share.ufvk
   if (held && fits(held)) return held
   const keys = await getUfvk(vaultId, device)
