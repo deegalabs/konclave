@@ -9,12 +9,12 @@ export const ASK_EVERY_MS = 5_000
  *  one here can hurry: a slow cadence, plus the poll's own refresh on focus and on returning to the tab. */
 export const ASK_NAMELESS_EVERY_MS = 60_000
 
-/** Who a proposing screen shows as the proposer (#591). Only DISPLAY: the name that is sent and the
- *  seat that signs it are read again by `createProposal` / `createPayroll` at send time, from the
- *  same `actingAs`. While it cannot say, the screen keeps Propose closed and says what is needed.
+/** Who a proposing or voting screen shows as acting (#591, #660). Only DISPLAY: the name that is sent
+ *  and the seat that signs it are read again by `createProposal` / `createPayroll` / `voteProposal`
+ *  at send time, from the same `actingAs` with the same `write` kind. While it cannot say, the screen keeps Propose closed and says what is needed.
  *  It asks again on its own (never two requests at once, never once it has a name), and `refresh`
  *  asks at once, for the moment the member unlocks here. */
-export function useProposer(vault: { id: string; roster_differs?: boolean; own_members?: string[] } | null) {
+export function useProposer(vault: { id: string; roster_differs?: boolean; own_members?: string[] } | null, write: 'propose' | 'vote' = 'propose') {
   const [acting, setActing] = useState<ActingAs | null>(null)
   const id = vault?.id
   // Which ask is the latest, and whether the latest has answered. A poll tick is skipped while an ask
@@ -27,13 +27,13 @@ export function useProposer(vault: { id: string; roster_differs?: boolean; own_m
     if (!id || (out.current && !force)) return
     const mine = ++gen.current
     out.current = true
-    void actingAs(id)
+    void actingAs(id, write)
       .then((a) => {
         if (mine !== gen.current) return
         setActing((prev) => (prev && prev.ok && a.ok && prev.name === a.name && prev.seat === a.seat ? prev : a))
       })
       .finally(() => { if (mine === gen.current) out.current = false })
-  }, [id])
+  }, [id, write])
   const ask = useCallback(() => start(false), [start])
   const refresh = useCallback(() => start(true), [start])
   useEffect(() => { ask() }, [ask])

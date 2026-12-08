@@ -49,6 +49,13 @@ describe('no screen chooses a proposer from the first member or myName (#591)', 
     }
   })
 
+  // #660: the vote reads the same hook, for a vote, and never the stored name.
+  it('the proposal screen votes through the one hook and never reads myName', () => {
+    const code = codeOf('screens/Proposal.tsx')
+    expect(code).toMatch(/\buseProposer\([^)]*'vote'\s*\)/)
+    expect(code).not.toMatch(/\bmyName\b/)
+  })
+
   it('both proposing screens ask actingAs, through the one hook', () => {
     for (const f of ['screens/NewPayment.tsx', 'screens/NewPayroll.tsx']) {
       expect(codeOf(f), f).toMatch(/\buseProposer\(/)

@@ -506,13 +506,17 @@ export async function writeProof(
 /** Who this device writes as in a vault, for a write that carries a name (#591). */
 export type ActingAs =
   | { ok: true; seat: number; name: string }
-  | { ok: false; why: 'locked' | 'list-unread' | 'no-seat-name' }
+  | { ok: false; why: ActingWhy }
+
+/** Why `actingAs` cannot name this device's seat. `no-record` is the local bridge only, for a vote. */
+export type ActingWhy = 'locked' | 'list-unread' | 'no-seat-name' | 'no-record'
 
 /** The sentence for each reason `actingAs` can refuse (the screens and `humanError` both read it). */
-export const ACTING_KEYS: Record<'locked' | 'list-unread' | 'no-seat-name', string> = {
+export const ACTING_KEYS: Record<ActingWhy, string> = {
   locked: 'payment.actingLocked',
   'list-unread': 'payment.actingListUnread',
   'no-seat-name': 'payment.actingNoSeatName',
+  'no-record': 'payment.actingNoRecord',
 }
 
 /** The ONE answer to "who does this device propose as in this vault": the name the coordinator
@@ -522,11 +526,14 @@ export const ACTING_KEYS: Record<'locked' | 'list-unread' | 'no-seat-name', stri
  *  Never another member's name. Not the first member, not `myName` (a label that can be stale), not
  *  this device's own roster, and not the `member N` placeholder: it reads the coordinator's SERVED
  *  list, raw, and a seat it cannot name is a refusal that says why. The local bridge signs no
- *  writes (ADR-0011, 2026-09-05) and keeps its behaviour, here and nowhere else. */
-export async function actingAs(vaultId: string): Promise<ActingAs> {
+ *  writes (ADR-0011, 2026-09-05) and keeps its behaviour, here and nowhere else: its own record's
+ *  name, else the first member for a proposal. A VOTE on the bridge takes only the record's name: a
+ *  device with no record of the vault holds no seat in it and votes for nobody (#119, #660). */
+export async function actingAs(vaultId: string, write: 'propose' | 'vote' = 'propose'): Promise<ActingAs> {
   if (!NET) {
     let mine: string | undefined
     try { mine = (await listVaults()).find((s) => s.id === vaultId)?.myName } catch { /* no record */ }
+    if (write === 'vote' && !(mine ?? '').trim()) return { ok: false, why: 'no-record' }
     const name = (mine ?? (await getVault())?.member_list?.[0]?.name ?? '').trim()
     return name ? { ok: true, seat: 0, name } : { ok: false, why: 'no-seat-name' }
   }
@@ -541,17 +548,18 @@ export async function actingAs(vaultId: string): Promise<ActingAs> {
   return name ? { ok: true, seat, name } : { ok: false, why: 'no-seat-name' }
 }
 
-/** The proof for a proposal under `who`'s name, or `null` when the device now holds another seat than
- *  the one the name was read for (the share changed between the two reads). Then nothing is sent: an
- *  unsigned proposal is accepted by a vault without signed actions, under a name this seat does not
- *  hold. `undefined` is "could not sign" as ever (`writeProof`), which is not this case. */
-async function proposeProof(vaultId: string, who: { seat: number; name: string }): Promise<{ proof: WriteProof | undefined } | null> {
+/** The proof for a proposal or a vote under `who`'s name, or `null` when the device now holds another
+ *  seat than the one the name was read for (the share changed between the two reads). Then nothing is
+ *  sent: an unsigned write is accepted by a vault without signed actions, under a name this seat does
+ *  not hold. `undefined` is "could not sign" as ever (`writeProof`), which is not this case. */
+async function seatProof(vaultId: string, who: { seat: number; name: string }, action: 'propose' | 'approve' | 'refuse', target: string): Promise<{ proof: WriteProof | undefined } | null> {
   const share = getUnlockedShare(vaultId)
   let held: number | undefined
   try { held = share ? decodeBundle(share).seat : undefined } catch { held = undefined }
   if (held !== who.seat) return null
-  return { proof: await writeProof(vaultId, 'propose', who.name) }
+  return { proof: await writeProof(vaultId, action, target) }
 }
+const proposeProof = (vaultId: string, who: { seat: number; name: string }) => seatProof(vaultId, who, 'propose', who.name)
 
 /** What a refused payment or payroll proposal reads as, from the coordinator's failure. ONE reading for
  *  both callers (#575): the second caller missing a branch is how a refusal ends up untranslated. */
@@ -699,7 +707,7 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   if (tooLarge) return tooLargeText(t, tooLarge)
   const refused = refusalFromError(error)
   if (refused) return t(refusalKey(refused, 'payment'))
-  // #591: this device could not say who it proposes as; the reason is the message.
+  // #591, #660: this device could not say whose name it proposes or votes under; the reason is the message.
   if (error === 'proposer unresolved' && detail && detail in ACTING_KEYS) return t(ACTING_KEYS[detail as keyof typeof ACTING_KEYS])
   if ((error ?? '').toLowerCase() === TOO_MANY_ACTIONS) return t('error.tooLarge')
   const e = (error ?? '').toLowerCase()
@@ -1254,28 +1262,33 @@ export function voteFailure(f: { status: number; error?: string; code?: string }
   return 'vote rejected'
 }
 
-/** Approve or refuse a proposal on behalf of `member`. */
+/** Approve or refuse a proposal as the seat this device holds in the shown vault (`actingAs`). */
 export async function voteProposal(
   shown: string | null,
   id: string,
-  member: string,
   approve: boolean,
 ): Promise<CreateResult> {
   // Before anything is signed or sent: the vault the screen showed, or no vote is cast.
   const sv = shownVault(shown)
   if (!sv.ok) return refusedVault(sv)
+  // The name a vote goes out under is the seat's served name, read now, by the same reader as a
+  // proposal (#591). Never the device's stored `myName`: after a rename on another device it is the
+  // old name, and the coordinator refuses it as not this seat's (#660).
+  const who = await actingAs(sv.id, 'vote')
+  if (!who.ok) return { ok: false, error: 'proposer unresolved', detail: who.why }
+  const member = who.name
   if (NET) {
     const vid = sv.id
-    // #288: sign the vote when this device holds its share unlocked. Absent (locked, or a vault
-    // whose share is not on this device) the vote goes unsigned, which the helper still accepts
-    // while the vault has no registered write key. So a member is never blocked by this arriving;
-    // they are blocked only if their vault HAS migrated and their device has not unlocked.
+    // #288, #660: the vote is signed by the seat `actingAs` read, which needs the share unlocked
+    // here (a locked device was refused above). `proof` is undefined only when this device cannot
+    // sign; the helper then still accepts it while the vault has no registered write key.
     // One signer for every governance write (#288): it ensures the WASM, signs, and returns
     // undefined only when this device genuinely cannot - locked, or holding no share for this
     // vault. The old version wrapped a bare `signGovernanceWrite` in a silent catch, so a WASM
     // module that had never been loaded looked exactly like a locked device.
-    const proof = await writeProof(vid, approve ? 'approve' : 'refuse', id)
-    const p = await netVote(vid, id, member, approve, proof)
+    const signed = await seatProof(vid, who, approve ? 'approve' : 'refuse', id)
+    if (!signed) return { ok: false, error: 'proposer unresolved', detail: 'locked' }
+    const p = await netVote(vid, id, member, approve, signed.proof)
     if (p) return { ok: true, proposal: mapNetProposal(p) }
     return { ok: false, error: voteFailure(lastHelperPostFailure()) }
   }
