@@ -314,9 +314,10 @@ pub mod ceremony {
         }
     }
 
-    /// A nonce that never produced a share (the ceremony was abandoned, or JS freed the handle) is
-    /// wiped the same way when the slot goes. A spent slot is already wiped; writing it again would
-    /// copy stale stack bytes into it, so it is left alone.
+    /// A nonce that never produced a share is wiped the same way when the slot is dropped. This is
+    /// a best effort: when JS frees the handle, the value can be moved out of its heap box before it
+    /// is dropped, and the box's own bytes are not reached. A spent slot is already wiped, so it is
+    /// left alone.
     impl Drop for NonceSlot {
         fn drop(&mut self) {
             if self.0.is_some() {
@@ -1301,11 +1302,13 @@ pub mod creation {
         certificates: BTreeMap<u16, share_sig::SeatProof>,
     }
 
-    /// The DKG secrets this device holds are wiped with volatile writes when the creation goes: the
-    /// round-1 and round-2 secret packages, the round-2 shares other seats sent it, and its own
-    /// serialized key package. frost-core's own `Zeroize` impls are plain stores
-    /// (ZcashFoundation/frost#1110), and the copies frost-core makes inside `part2` and `part3` are
-    /// out of this crate's reach. A spent `Option` is left alone, as in `NonceSlot`.
+    /// The DKG secrets this device holds are wiped with volatile writes when the creation is
+    /// dropped, which for the browser is when JS frees the `CreationSession`: the round-1 and
+    /// round-2 secret packages, the round-2 shares other seats sent it, and its own serialized key
+    /// package. Best effort, as in `NonceSlot`: the handle's own heap bytes are not reached, nor
+    /// the frost-core values this crate decodes along the way (the packages read in `part2` and
+    /// `add_round2`, the key package built in round 3), whose own `Zeroize` impls are plain stores
+    /// (ZcashFoundation/frost#1110). A spent `Option` is left alone.
     impl Drop for Creation {
         fn drop(&mut self) {
             if self.r1_secret.is_some() {
@@ -7630,10 +7633,10 @@ mod js_dkg {
         group_vk: Vec<u8>,
     }
 
-    /// Wiped with volatile writes when JS frees the session, as `creation::Creation` is: the secret
-    /// packages, the round-2 packages in both directions, and the serialized key package. The copies
-    /// frost-core makes inside `part2` and `part3`, and any bytes already handed to JS, are out of
-    /// this crate's reach.
+    /// Wiped with volatile writes when the session is dropped, as `creation::Creation` is: the
+    /// secret packages, the round-2 packages in both directions, and the serialized key package.
+    /// The same limits apply: the handle's own heap bytes, the frost-core values decoded in
+    /// `part2_wire` and `part3_wire`, and any bytes already handed to JS are not reached.
     impl Drop for DkgSession {
         fn drop(&mut self) {
             if self.r1_secret.is_some() {
