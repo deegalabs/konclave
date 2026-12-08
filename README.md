@@ -358,8 +358,8 @@ cargo run --manifest-path orchestrator/Cargo.toml --example simulate
 It prints the whole flow: the vault, authoritative address safety, propose → approve to quorum, a
 refusal, a private payroll (N beneficiaries), and the itemized ledger/CSV.
 
-Run the full app locally (browser via a local bridge; live balance/signing needs the Zcash
-Foundation engine binaries built per [`engine/versions.lock`](engine/versions.lock)):
+Run the full app locally (browser via a local bridge; live balance/signing needs the
+engine binaries built per [`engine/versions.lock`](engine/versions.lock)):
 
 ```sh
 pnpm install && pnpm -C ui run build

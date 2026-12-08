@@ -165,7 +165,7 @@ export const ptBR: Record<string, string> = {
   'intro.heroTitle': 'Um fundo coletivo que\nninguém move sozinho.',
   'intro.lead': 'O **Konclave** deixa um grupo cuidar de um fundo **junto** · criar o cofre, aprovar pagamentos por quórum e fazer uma folha privada · sem linha de comando, sem colar códigos, sem confiar em uma pessoa só.',
   'intro.cta': 'Ver meus cofres',
-  'intro.note': 'A criptografia é feita pelas ferramentas oficiais da **Zcash Foundation**. O Konclave é a camada humana por cima · a usabilidade, não a cripto.',
+  'intro.note': 'A criptografia é feita pelas ferramentas oficiais da Zcash: o FROST da **Zcash Foundation** e as bibliotecas da Zcash. O Konclave é a camada humana por cima · a usabilidade, não a cripto.',
 
   // Vaults
   'vaults.unlockWrong': 'Palavra incorreta. Tente de novo.',
@@ -397,7 +397,7 @@ export const ptBR: Record<string, string> = {
   'landing.navNet': 'Dispositivos',
   'landing.navSigner': 'Assinar',
   'landing.navProof': 'Prova',
-  'landing.heroTrust': 'Sobre as ferramentas oficiais da Zcash Foundation · sem telemetria',
+  'landing.heroTrust': 'Sobre as ferramentas oficiais da Zcash · sem telemetria',
   'landing.whyEyebrow': 'Por que Konclave',
   'landing.whyTitle': 'Custódia compartilhada e privacidade real, usável por um tesoureiro comum.',
   'landing.whyLead': 'As três coisas que, hoje, nenhuma outra ferramenta entrega ao mesmo tempo.',
@@ -406,7 +406,7 @@ export const ptBR: Record<string, string> = {
   'landing.pillar2Title': 'Privado de verdade',
   'landing.pillar2Desc': 'Valores e destinos **blindados na rede Zcash**. Nem a blockchain revela quanto o cofre tem ou pra quem pagou, ao contrário de um multisig comum.',
   'landing.pillar3Title': 'Um tesoureiro normal usa',
-  'landing.pillar3Desc': 'Sem terminal, sem colar hex, sem N máquinas. **Propor → aprovar → pago.** O Konclave é a camada humana sobre a criptografia da Foundation.',
+  'landing.pillar3Desc': 'Sem terminal, sem colar hex, sem N máquinas. **Propor → aprovar → pago.** O Konclave é a camada humana sobre a criptografia da Zcash.',
   'landing.cmpAlt': 'A alternativa',
   'landing.cmpCol1': 'Ninguém foge com o dinheiro',
   'landing.cmpCol2': 'Privacidade real',
@@ -433,12 +433,12 @@ export const ptBR: Record<string, string> = {
   'landing.step3Desc': 'As partes assinam sem se juntar; sai **uma transação blindada**. Por fora, ninguém vê; por dentro, quem propôs e quem aprovou fica registrado no livro.',
   'landing.trustEyebrow': 'Confiança, sem exagero',
   'landing.trustTitle': 'Construído para o momento pós-susto do Orchard.',
-  'landing.trustDesc': 'O Konclave é honesto sobre o que é **garantia de protocolo** (a criptografia da Zcash Foundation) e o que é **trava de produto** (reserva de saldo, expiração de proposta). O bug de confiança do Orchard foi encontrado com o Opus 4.8. O Konclave é construído com o mesmo modelo. Uma ferramenta de custódia compartilhada para reconstruir confiança com transparência, não com promessa.',
+  'landing.trustDesc': 'O Konclave é honesto sobre o que é **garantia de protocolo** (a criptografia da Zcash e o FROST da Zcash Foundation) e o que é **trava de produto** (reserva de saldo, expiração de proposta). O bug de confiança do Orchard foi encontrado com o Opus 4.8. O Konclave é construído com o mesmo modelo. Uma ferramenta de custódia compartilhada para reconstruir confiança com transparência, não com promessa.',
   'landing.finalTitle': 'Cuidem do fundo juntos.',
   'landing.finalDesc': 'Crie um cofre coletivo em minutos: a chave nasce distribuída, e a parte de cada membro fica selada no aparelho desse membro. Ela só sai dentro do backup criptografado que o membro exporta.',
   'landing.finalCtaCreate': 'Criar um cofre',
   'landing.finalCtaWhy': 'Por que Konclave',
-  'landing.footer1': '**Konclave**: o cofre que decide em conjunto · local-first, sem telemetria · a criptografia é da **Zcash Foundation**; o Konclave é a camada de usabilidade por cima.',
+  'landing.footer1': '**Konclave**: o cofre que decide em conjunto · local-first, sem telemetria · a criptografia é da **Zcash** e da **Zcash Foundation**; o Konclave é a camada de usabilidade por cima.',
   'landing.footer2': 'ZecHub Hackathon 3.0 · trilhas FROST + Contabilidade · licença dupla Apache-2.0 / MIT.',
 
   // Landing · roadmap (where it's going)
