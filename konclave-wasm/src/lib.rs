@@ -257,6 +257,7 @@ pub mod ceremony {
     use frost::round2::SignatureShare;
     use frost::{Identifier, SigningPackage, VerifyingKey};
     use rerandomized::RandomizedParams;
+    use zeroize::Zeroize;
 
     type E = String;
     fn e<T: core::fmt::Display>(x: T) -> E {
@@ -295,8 +296,10 @@ pub mod ceremony {
             NonceSlot(Some(nonces))
         }
 
-        /// Run `sign` with the nonce and, only if it returns a share, drop the nonce (frost-core
-        /// zeroizes `SigningNonces` on drop).
+        /// Run `sign` with the nonce and, only if it returns a share, wipe the nonce. The slot is
+        /// wiped with the zeroize crate's `Option` impl, which overwrites the slot's bytes with
+        /// volatile writes, so the wipe does not rest on frost-core's own `Nonce::zeroize` (a plain
+        /// store, ZcashFoundation/frost#1110). Copies made while signing are not covered.
         fn sign_once(
             &mut self,
             sign: impl FnOnce(&SigningNonces) -> Result<SignatureShare, E>,
@@ -306,8 +309,20 @@ pub mod ceremony {
                 .as_ref()
                 .ok_or_else(|| NONCE_ALREADY_USED.to_string())?;
             let share = sign(nonces)?;
-            self.0 = None;
+            self.0.zeroize();
             Ok(share.serialize())
+        }
+    }
+
+    /// A nonce that never produced a share is wiped the same way when the slot is dropped. This is
+    /// a best effort: when JS frees the handle, the value can be moved out of its heap box before it
+    /// is dropped, and the box's own bytes are not reached. A spent slot is already wiped, so it is
+    /// left alone.
+    impl Drop for NonceSlot {
+        fn drop(&mut self) {
+            if self.0.is_some() {
+                self.0.zeroize();
+            }
         }
     }
 
@@ -1187,6 +1202,7 @@ pub mod creation {
     use frost::keys::dkg::{part1, part2, round1, round2};
     use frost::Identifier;
     use seal::share_sig;
+    use zeroize::{Zeroize, Zeroizing};
 
     type E = String;
     fn e<T: core::fmt::Display>(x: T) -> E {
@@ -1284,6 +1300,28 @@ pub mod creation {
         group_vk: Vec<u8>,
         /// One certificate per seat, set once, and the bundle is built only from this.
         certificates: BTreeMap<u16, share_sig::SeatProof>,
+    }
+
+    /// The DKG secrets this device holds are wiped with volatile writes when the creation is
+    /// dropped, which for the browser is when JS frees the `CreationSession`: the round-1 and
+    /// round-2 secret packages, the round-2 shares other seats sent it, and its own serialized key
+    /// package. Best effort, as in `NonceSlot`: the handle's own heap bytes are not reached, nor
+    /// the frost-core values this crate decodes along the way (the packages read in `part2` and
+    /// `add_round2`, the key package built in round 3), whose own `Zeroize` impls are plain stores
+    /// (ZcashFoundation/frost#1110). The round-1 coefficients are wiped by the zeroize crate's `Vec`
+    /// impl, whose volatile overwrite of the whole buffer holds for the exact version
+    /// `Cargo.toml` pins. A spent `Option` is left alone.
+    impl Drop for Creation {
+        fn drop(&mut self) {
+            if self.r1_secret.is_some() {
+                self.r1_secret.zeroize();
+            }
+            if self.r2_secret.is_some() {
+                self.r2_secret.zeroize();
+            }
+            self.r2_in.values_mut().for_each(Zeroize::zeroize);
+            self.key_package.zeroize();
+        }
     }
 
     /// What a seat's certificate came to.
@@ -1587,7 +1625,8 @@ pub mod creation {
                     continue;
                 }
                 let pkg = outgoing.get(&id(*seat)?).ok_or("missing round-2 package")?;
-                let bytes = pkg.serialize().map_err(e)?;
+                // The serialized package is the other seat's secret share: wiped once sealed.
+                let bytes = Zeroizing::new(pkg.serialize().map_err(e)?);
                 out.push((
                     *seat,
                     seal::seal(&m.enc_pub, &bytes, &aad("r2", self.my_seat, *seat))?,
@@ -1607,7 +1646,13 @@ pub mod creation {
             {
                 return Err("round 2 box from an unknown or repeated seat".into());
             }
-            let opened = seal::open(&self.device, sealed, &aad("r2", from, self.my_seat))?;
+            // The opened box is this seat's share of the sender's polynomial: wiped if it is refused
+            // below, and moved (not copied) into `r2_in` if it is kept.
+            let mut opened = Zeroizing::new(seal::open(
+                &self.device,
+                sealed,
+                &aad("r2", from, self.my_seat),
+            )?);
             let pkg = round2::Package::deserialize(&opened).map_err(e)?;
             // The share must be the sender's polynomial at this seat, per the commitment it revealed;
             // a box that is not is refused before it is kept, so it cannot take the sender's place.
@@ -1619,7 +1664,7 @@ pub mod creation {
             frost::keys::SecretShare::new(id(self.my_seat)?, *pkg.signing_share(), commitment)
                 .verify()
                 .map_err(|_| "round 2 share does not match its sender's commitment")?;
-            self.r2_in.insert(from, opened);
+            self.r2_in.insert(from, core::mem::take(&mut *opened));
             if self.r2_in.len() < self.n as usize - 1 {
                 return Ok(false);
             }
@@ -1628,7 +1673,8 @@ pub mod creation {
             // `part3_wire` is what puts this path under `tests/dkg_even_y.rs`. This only hands it
             // the revealed round-1 packages and the opened round-2 boxes, by seat.
             let mut r1 = Vec::new();
-            let mut r2 = Vec::new();
+            // Copies of the opened boxes, wiped when this call returns, whatever it returns.
+            let mut r2 = Zeroizing::new(Vec::new());
             for (seat, m) in &self.members {
                 if *seat == self.my_seat {
                     continue;
@@ -7567,6 +7613,7 @@ mod js_dkg {
     use super::seal;
     use frost::keys::dkg::{round1, round2};
     use wasm_bindgen::prelude::*;
+    use zeroize::Zeroize;
 
     fn je(e: impl core::fmt::Display) -> JsValue {
         JsValue::from_str(&e.to_string())
@@ -7586,6 +7633,26 @@ mod js_dkg {
         key_package: Vec<u8>,
         pubkeys: Vec<u8>,
         group_vk: Vec<u8>,
+    }
+
+    /// Wiped with volatile writes when the session is dropped, as `creation::Creation` is: the
+    /// secret packages, the round-2 packages in both directions, and the serialized key package.
+    /// The same limits apply: the handle's own heap bytes, the frost-core values decoded in
+    /// `part2_wire` and `part3_wire`, and any bytes already handed to JS are not reached, and the
+    /// round-1 coefficients rest on the same pinned zeroize version.
+    impl Drop for DkgSession {
+        fn drop(&mut self) {
+            if self.r1_secret.is_some() {
+                self.r1_secret.zeroize();
+            }
+            if self.r2_secret.is_some() {
+                self.r2_secret.zeroize();
+            }
+            for (_, pkg) in self.r2_in.iter_mut().chain(self.r2_out.iter_mut()) {
+                pkg.zeroize();
+            }
+            self.key_package.zeroize();
+        }
     }
 
     #[wasm_bindgen]
