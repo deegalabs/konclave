@@ -71,6 +71,14 @@ export function coordinatorCode(code: string | undefined): CoordinatorCode | nul
   return code !== undefined && Object.hasOwn(COORDINATOR_CODE_KEYS, code) ? (code as CoordinatorCode) : null
 }
 
+/** The sentence for a seat registration the coordinator refused with `code` (#821, #588): the code's own
+ *  sentence when it is one we know, else the generic refusal. The ONE wording of a coded seat refusal,
+ *  read by the shell (`Layout`) and by the vault list's notice (`SeatNotice`, `quiet`). */
+export function seatCodeKey(code: string | undefined): string {
+  const known = coordinatorCode(code)
+  return known ? refusalKey({ refused: 'coded', code: known }) : 'registration.seatRefused'
+}
+
 /** The dictionary key that says a refusal to the member: one wording per cause, for every screen. */
 export function refusalKey(r: Exclude<Concluded, { address: string }>): string {
   switch (r.refused) {
