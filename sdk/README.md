@@ -18,9 +18,9 @@ TypeScript classes and functions instead of raw wasm-bindgen glue.
 ## Honest positioning
 
 Konclave does **not** reimplement the cryptography. The primitives are the Zcash Foundation's
-`reddsa` / `frost` (rerandomized redpallas, Orchard-compatible) and the `orchard` crate,
-compiled to WebAssembly. This SDK is the human and integration layer on top: a surface a wallet
-can call. All credit for the crypto belongs to the Zcash Foundation. This package is a roadmap
+`reddsa` / `frost` (rerandomized redpallas, Orchard-compatible) and the zcash org's `orchard`
+crate, compiled to WebAssembly. This SDK is the human and integration layer on top: a surface a wallet
+can call. All credit for the crypto belongs to the Zcash Foundation and the zcash developers. This package is a roadmap
 of what the primitive can do, and it states plainly what it does and does not deliver (see
 "Honest limits" at the end).
 
@@ -351,8 +351,8 @@ All class and function signatures come straight from `konclave-wasm`; see
 ## Honest limits
 
 - This SDK signs; it does not build, prove, or broadcast. Constructing the PCZT, proving it, and
-  broadcasting the final transaction are the wallet's job (Konclave does this with the Zcash
-  Foundation's `zcash-devtool` / `konclave-signer` outside the browser). What the SDK now covers is
+  broadcasting the final transaction are the wallet's job (Konclave does this with the zcash
+  org's `zcash-devtool` and its own `konclave-signer` outside the browser). What the SDK now covers is
   the full FROST signing surface for a real Orchard spend: read the sighash and randomizers from a
   proven PCZT (`pcztSighash`, `extractRandomizers`), sign under each spend's alpha
   (`participantRound2WithRandomizer` + `aggregateWithRandomizer` / `verifyWithRandomizer`), and

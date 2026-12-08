@@ -13,7 +13,7 @@ flowchart TB
   A["Member devices: Alice, Bob, Carol. The share stays sealed on the device"]
   UI["Layer 3, UI (Vite + React): Dashboard, Payment, Payroll, Proposal, Ledger, /net, /signer"]
   Orch["Layer 2, Orchestrator (Rust): state machine, validation, store (SQLCipher), sealed custody, FROST-to-PCZT bridge"]
-  Eng["Layer 1, Engine (Zcash Foundation): frostd, frost-client, zcash-sign, zcash-devtool, librustzcash"]
+  Eng["Layer 1, Engine (official Zcash tools): frostd, frost-client, zcash-sign, zcash-devtool, librustzcash"]
   Relay["Blind relay (loopback and hosted)"]
   Chain["Zcash mainnet (shielded)"]
 

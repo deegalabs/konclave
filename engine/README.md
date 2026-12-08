@@ -1,6 +1,7 @@
 # engine/: Layer 1 (official tools)
 
-**Zcash Foundation** tools that Konclave **orchestrates but does not reimplement**
+Official Zcash tools (the **Zcash Foundation**'s FROST tools and the zcash org's
+`zcash-devtool`) that Konclave **orchestrates but does not reimplement**
 (Path 1). No cryptography of ours lives here.
 
 - **We do not version the compiled binaries** in git (see `.gitignore`); we version the

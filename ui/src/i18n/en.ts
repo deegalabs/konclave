@@ -165,7 +165,7 @@ export const en: Record<string, string> = {
   'intro.heroTitle': 'A collective fund that\nno one moves alone.',
   'intro.lead': '**Konclave** lets a group look after a fund **together** · create the vault, approve payments by quorum and run a private payroll · no command line, no pasting codes, no trusting a single person.',
   'intro.cta': 'See my vaults',
-  'intro.note': 'The cryptography is done by the official **Zcash Foundation** tools. Konclave is the human layer on top · the usability, not the crypto.',
+  'intro.note': 'The cryptography is done by the official Zcash tools: the **Zcash Foundation**’s FROST and the Zcash libraries. Konclave is the human layer on top · the usability, not the crypto.',
 
   // Vaults
   'vaults.unlockWrong': 'Wrong word. Try again.',
@@ -397,7 +397,7 @@ export const en: Record<string, string> = {
   'landing.navNet': 'Devices',
   'landing.navSigner': 'Sign',
   'landing.navProof': 'Proof',
-  'landing.heroTrust': 'Built on the official Zcash Foundation tools · no telemetry',
+  'landing.heroTrust': 'Built on the official Zcash tools · no telemetry',
   'landing.whyEyebrow': 'Why Konclave',
   'landing.whyTitle': 'Shared custody and real privacy, usable by an ordinary treasurer.',
   'landing.whyLead': 'The three things that, today, no other tool delivers at the same time.',
@@ -406,7 +406,7 @@ export const en: Record<string, string> = {
   'landing.pillar2Title': 'Truly private',
   'landing.pillar2Desc': 'Amounts and destinations **shielded on the Zcash network**. Not even the blockchain reveals how much the vault holds or who it paid, unlike an ordinary multisig.',
   'landing.pillar3Title': 'An ordinary treasurer uses it',
-  'landing.pillar3Desc': 'No terminal, no pasting hex, no N machines. **Propose → approve → paid.** Konclave is the human layer over the Foundation’s cryptography.',
+  'landing.pillar3Desc': 'No terminal, no pasting hex, no N machines. **Propose → approve → paid.** Konclave is the human layer over Zcash’s cryptography.',
   'landing.cmpAlt': 'The alternative',
   'landing.cmpCol1': 'No one runs off with the money',
   'landing.cmpCol2': 'Real privacy',
@@ -433,12 +433,12 @@ export const en: Record<string, string> = {
   'landing.step3Desc': 'The shares sign without ever meeting; one **shielded transaction** goes out. Outside, no one sees; inside, who proposed and who approved is recorded in the ledger.',
   'landing.trustEyebrow': 'Trust, without overstatement',
   'landing.trustTitle': 'Built for the moment after the Orchard scare.',
-  'landing.trustDesc': 'Konclave is honest about what is a **protocol guarantee** (the Zcash Foundation’s cryptography) and what is a **product lock** (balance reservation, proposal expiry). The Orchard confidence bug was found with Opus 4.8. Konclave is built with the same model. A shared-custody tool to rebuild trust with transparency, not with a promise.',
+  'landing.trustDesc': 'Konclave is honest about what is a **protocol guarantee** (the cryptography of Zcash and of the Zcash Foundation’s FROST) and what is a **product lock** (balance reservation, proposal expiry). The Orchard confidence bug was found with Opus 4.8. Konclave is built with the same model. A shared-custody tool to rebuild trust with transparency, not with a promise.',
   'landing.finalTitle': 'Look after the fund together.',
   'landing.finalDesc': 'Create a collective vault in minutes: the key is born distributed, and each member’s part is kept sealed on that member’s device. It leaves only inside the encrypted backup the member exports.',
   'landing.finalCtaCreate': 'Create a vault',
   'landing.finalCtaWhy': 'Why Konclave',
-  'landing.footer1': '**Konclave**: the vault that decides together · local-first, no telemetry · the cryptography is the **Zcash Foundation’s**; Konclave is the usability layer on top.',
+  'landing.footer1': '**Konclave**: the vault that decides together · local-first, no telemetry · the cryptography is **Zcash**’s and the **Zcash Foundation**’s; Konclave is the usability layer on top.',
   'landing.footer2': 'ZecHub Hackathon 3.0 · FROST + Accounting tracks · dual Apache-2.0 / MIT license.',
 
   // Landing · roadmap (where it's going)

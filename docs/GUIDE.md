@@ -8,7 +8,9 @@
 **Konclave** is a local-first app that lets a group create and operate a **collective,
 private, single-person-proof fund vault** on Zcash using **threshold signatures (FROST)**.
 Two equally weighted faces: **quorum-approved payment** and **private payroll**. The
-cryptography is the Zcash Foundation's; Konclave is the **human layer** on top.
+signing and transaction cryptography is the Zcash ecosystem's own: the Zcash Foundation's FROST
+tools, and the Zcash libraries and tools that build and prove transactions. Konclave is the
+**human layer** on top.
 
 **Design rule:** *hide the cryptography, expose the trust.* You never see "FROST", "DKG",
 or "SIGHASH" - you see *vault, members, approval, payment*.
@@ -37,8 +39,9 @@ or "SIGHASH" - you see *vault, members, approval, payment*.
   Layer 2 · ORCHESTRATOR  Rust: proposal state machine · validation (ZIP-317, addresses) ·
      │                    payroll · sealed key custody · SQLite/SQLCipher store · FROST↔PCZT bridge
      │  structured I/O (never "screen-scraping" a CLI)
-  Layer 1 · ENGINE        official Zcash Foundation tools (crypto is NOT reimplemented):
-                          frostd · frost-client · zcash-sign · zcash-devtool · librustzcash
+  Layer 1 · ENGINE        official Zcash tools (crypto is NOT reimplemented):
+                          Zcash Foundation: frostd · frost-client · zcash-sign
+                          zcash (GitHub org): zcash-devtool · librustzcash
 ```
 
 Each layer has a clear job. The orchestrator never reimplements cryptography - it wraps the
