@@ -39,6 +39,7 @@ const DRAFT = draftKey('v')
 
 const B = 'u1' + 'b'.repeat(76)
 const C = 'u1' + 'c'.repeat(76)
+const D = 'u1' + 'd'.repeat(76)
 const SAVED = 'u1' + 's'.repeat(76)
 
 const mount = async () => {
@@ -139,5 +140,23 @@ describe('payroll: a new recipient on a row does not inherit the previous payee\
     setVal(c, 0, '0.1')
     const sent = await submit()
     expect(sent[0]).toMatchObject({ address: C, label: 'Ana', memo: 'typed note' })
+  })
+
+  it('an address changed while the save is on its way loses the memo written for it', async () => {
+    let answer: (v: unknown) => void = () => {}
+    addBeneficiary.mockImplementation(() => new Promise((r) => { answer = r }))
+    const { container: c } = await mount()
+    typeAddr(c, 0, C)
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(dict['rec.saveSuggest']!) }))
+    fireEvent.change(screen.getByPlaceholderText(dict['rec.saveNamePlaceholder']!), { target: { value: 'Ana' } })
+    fireEvent.click(screen.getByRole('button', { name: dict['rec.saveUse'] }))
+    // The row moves to another address before the save answers, and a memo is written for it.
+    clearRow(c, 0)
+    typeAddr(c, 0, D)
+    const memo = lines(c)[0]!.querySelector<HTMLInputElement>('input.plr-memo')!
+    fireEvent.change(memo, { target: { value: 'for D' } })
+    answer({ ok: true, beneficiary: { id: 'n', name: 'Ana', address: C, memo: '' } })
+    await waitFor(() => expect(lines(c)[0]!.textContent).toContain('Ana'))
+    expect(memoOf(c, 0)).toBe('')
   })
 })
