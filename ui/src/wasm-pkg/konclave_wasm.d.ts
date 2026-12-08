@@ -365,12 +365,6 @@ export function injectSigs(pczt: Uint8Array, sighash: Uint8Array, sigs: Uint8Arr
 export function maxSeats(): number;
 
 /**
- * Decrypt the shared body of a sealed request, with the 32-byte key this device recovered from
- * its own box (`DeviceKey.open`). A wrong key or any tampering is an error.
- */
-export function openBody(key: Uint8Array, sealed: Uint8Array): Uint8Array;
-
-/**
  * Participant device, round 1 (JS): from the local key-package bytes.
  */
 export function participantRound1(kp_bytes: Uint8Array): Round1;
@@ -591,7 +585,6 @@ export interface InitOutput {
     readonly dkgsession_round2Recipient: (a: number, b: number) => [number, number];
     readonly identifierBytes: (a: number) => [number, number, number, number];
     readonly maxSeats: () => number;
-    readonly openBody: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly pkpDigestHex: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly readUfvkAnswerNoDevice: (a: number, b: number) => number;
     readonly sameMember: (a: number, b: number, c: number, d: number) => number;
