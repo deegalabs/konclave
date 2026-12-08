@@ -83,14 +83,14 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
   const live = quiet ? 'off' : key === 'registration.seatUnreached' ? 'status' : 'alert'
   return (
     <div ref={wrap} data-notice="">
-      {key && (
-        <>
-          <BannerWarn key={key} id={textId} live={live}>{t(key)}</BannerWarn>
-          <button type="button" className="btn ghost sm-btn" aria-describedby={textId}
-            aria-disabled={busy || undefined} onClick={() => void retry()}>
-            {busy ? t('registration.seatRetrying') : t('registration.seatRetry')}
-          </button>
-        </>
+      {key && <BannerWarn key={key} id={textId} live={live}>{t(key)}</BannerWarn>}
+      {/* Kept while the press runs even if the warning goes mid-press (a coded refusal is recorded
+          before the press ends), so focus is not dropped to the body until the outcome is said. */}
+      {(key || busy) && (
+        <button type="button" className="btn ghost sm-btn" aria-describedby={key ? textId : undefined}
+          aria-disabled={busy || undefined} onClick={() => void retry()}>
+          {busy ? t('registration.seatRetrying') : t('registration.seatRetry')}
+        </button>
       )}
       <p ref={status} role="status" tabIndex={-1} className={said?.warn ? 'hint warn' : 'hint'}>{said?.text ?? ''}</p>
     </div>

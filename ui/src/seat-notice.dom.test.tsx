@@ -279,6 +279,23 @@ describe('what a press on "Try again" leads to, read from its own answer (#588 r
     expect(document.activeElement).toBe(reason)
   })
 
+  it('a warning that goes mid-press keeps the focused button until the press is said', async () => {
+    quiet()
+    await unlock3()
+    notice()
+    const button = retryButton()
+    button.focus()
+    helper.next = [{ failure: { status: 409, code: 'seat_needs_proof' } }]
+    let done!: Promise<void>
+    act(() => { fireEvent.click(button); done = settle() })
+    // The coded refusal lands before the press ends: the banner goes, the button must not.
+    act(() => noteSeatRefused(V, 'registration.seatRefused', 'seat_needs_proof'))
+    expect(button.isConnected).toBe(true)
+    expect(document.activeElement).toBe(button)
+    await act(async () => { await done; await settle() })
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
   it('a warning that changes cause is a new node, so a reader hears the new one', async () => {
     quiet()
     await unlock({ failure: null })
