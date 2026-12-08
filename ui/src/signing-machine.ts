@@ -330,8 +330,8 @@ export class SigningMachine {
     return this.coordinator ?? (this.started ? null : this.d.coordinatorTag())
   }
 
-  /** Free the round-1 handle (drops the nonces, which frost-core zeroizes on drop). Safe to call
-   *  twice and with nothing held. */
+  /** Free the round-1 handle. Its nonces, if no share used them, are wiped by the module when the
+   *  handle goes (`NonceSlot` in konclave-wasm). Safe to call twice and with nothing held. */
   dropRound1(): void {
     this.round1?.free()
     this.round1 = null

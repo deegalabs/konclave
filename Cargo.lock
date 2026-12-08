@@ -2983,6 +2983,7 @@ dependencies = [
  "zcash_note_encryption",
  "zcash_primitives",
  "zcash_protocol",
+ "zeroize",
 ]
 
 [[package]]

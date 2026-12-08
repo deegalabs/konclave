@@ -24,6 +24,9 @@ orchard = { version = "0.16.0", default-features = false, features = ["unstable-
 # ADR-0011 D1: the device signs governance writes with an Ed25519 key derived from its share.
 # The secret half never leaves WASM; only the public half is registered.
 ed25519-dalek = { version = "2", default-features = false, features = ["zeroize"] }
+# Wipes the signing nonces and the DKG secrets this crate holds with volatile writes, rather than
+# relying on frost-core's own `Zeroize` impls, which are plain stores (ZcashFoundation/frost#1110).
+zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
 # ZIP-244 sig_digest recompute (proven wasm-clean: wasm-sighash-probe)
 blake2b_simd = "1"
 # PCZT parse + FROST signature injection (the FROST<->PCZT bridge, ported from konclave-signer).

@@ -248,9 +248,10 @@ not promise what we do not deliver.
   ([`docs/NATIVE-STORAGE-BRIDGE.md`](docs/NATIVE-STORAGE-BRIDGE.md)). The local build, which creates
   vaults by DKG, seals it with XChaCha20-Poly1305 under a key derived from the vault passphrase
   with Argon2id, never stored, and unseals it only to ephemeral `0600` files during signing (in
-  tmpfs where the system has one); the local bridge is guarded against CSRF/DNS-rebinding; secret
-  material is zeroized in memory; destinations are validated with an authoritative `zcash_address`
-  decode before any send. See [`SECURITY.md`](SECURITY.md).
+  tmpfs where the system has one); the local bridge is guarded against CSRF/DNS-rebinding; the
+  sealing key and the share it unseals are zeroized in memory when the code is done with them, as a
+  best effort that does not reach copies made by the compiler or by the engine binaries it runs;
+  destinations are validated with an authoritative `zcash_address` decode before any send. See [`SECURITY.md`](SECURITY.md).
 - **Read access is gated, not just the spend (#388, live):** a Konclave vault's on-chain data is
   shielded, but the hosted coordinator holds its viewing key and used to answer reads to anyone who
   had the public vault id. Now every member holds a per-vault secret **S** (minted at the DKG, sent to
