@@ -49,8 +49,9 @@ describe('the device opens and reads through one module each (#821)', () => {
   })
 
   // The raw body opener is not in the binding at all: a device opens a request's body only inside
-  // `readSignRequest`, in Rust. Read from the committed module's declarations, so an export that
-  // comes back fails here whatever the caller calls it.
+  // `readSignRequest`, in Rust. Read from the committed module's declarations, so the export coming
+  // back under its own name fails here, however a caller reaches it. A wrapper exported under another
+  // name is not caught by this; review is the guard for that.
   it('the binding exports no raw body opener', () => {
     const dts = readFileSync(new URL('./wasm-pkg/konclave_wasm.d.ts', import.meta.url), 'utf8')
     expect(dts).not.toMatch(/\bopenBody\b/)
