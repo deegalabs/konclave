@@ -25,7 +25,9 @@ vi.mock('./fee-estimate', async (orig) => ({
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
   health: async () => true,
-  actingAs: async () => ({ ok: true, seat: 1, name: 'Ana' }),
+  // Late on purpose: the proposer arrives after the field is filled, as on a slow CI runner (#1210),
+  // so an assertion made before it is known fails every run, not now and then.
+  actingAs: () => new Promise((r) => setTimeout(() => r({ ok: true, seat: 1, name: 'Ana' }), 50)),
   getVault: async () => ({ id: 'v', name: 'Vault', threshold: 2, total: 2, member_list: [] }),
   getBeneficiaries: async () => benefs.list,
   getProposals: async () => [],
@@ -40,6 +42,9 @@ const { default: NewPayment } = await import('./screens/NewPayment')
 
 const mount = () => render(<MemoryRouter><I18nProvider><ToastProvider><NewPayment /></ToastProvider></I18nProvider></MemoryRouter>)
 const propose = () => screen.getByRole('button', { name: en('payment.proposeBtn') }) as HTMLButtonElement
+// Propose needs the proposer, which the mount reads asynchronously. A closed button is only evidence
+// about the address once the proposer is known; otherwise it is closed for the wrong reason.
+const proposerKnown = () => waitFor(() => expect(document.querySelector('.ctx-as b')?.textContent).toBe('Ana'))
 const fill = async (addr: string) => {
   const to = await screen.findByRole('combobox')
   fireEvent.change(to, { target: { value: addr } })
@@ -69,6 +74,7 @@ describe('an address the vault cannot pay closes Propose and says why (#294)', (
     await fill(ZS)
     expect(screen.getByText(en('payment.toSapling'))).toBeTruthy()
     expect(document.querySelector('.rcb .hint')).toBeNull() // said once, by the field's refusal
+    await proposerKnown()
     expect(propose().disabled).toBe(true)
     expect(propose().getAttribute('aria-describedby')).toContain('pay-to-refused')
   })
@@ -78,7 +84,8 @@ describe('an address the vault cannot pay closes Propose and says why (#294)', (
     await fill(T1)
     expect(screen.getByText(en('rec.publicWarn'))).toBeTruthy()
     expect(screen.queryByText(en('payment.toTransparent'))).toBeNull()
-    expect(propose().disabled).toBe(false)
+    // Propose also waits on the proposer, the vault and the open proposals the mount reads (#1210).
+    await waitFor(() => expect(propose().disabled).toBe(false))
   })
 
   it('a saved payee whose address is no address: Propose stays closed', async () => {
@@ -90,6 +97,7 @@ describe('an address the vault cannot pay closes Propose and says why (#294)', (
     fireEvent.click(await screen.findByText('Old Bia'))
     fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '0.01' } })
     expect(screen.getByText(en('payment.toUnknown'))).toBeTruthy()
+    await proposerKnown()
     expect(propose().disabled).toBe(true)
   })
 
