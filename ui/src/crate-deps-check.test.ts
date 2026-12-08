@@ -39,6 +39,9 @@ describe('the crates that hold or touch the share carry no network client', () =
     expect(denied('konclave-seal', parseTree(tree), deny)).toEqual(['konclave-seal: depends on konclave-http, which is not from crates.io and not in "paths"'])
     const git = `${CLEAN}\nfoo v0.1.0 (https://github.com/x/foo#abc123)|default`
     expect(denied('konclave-seal', parseTree(git), deny)).toEqual(['konclave-seal: depends on foo, which is not from crates.io and not in "paths"'])
+    // cargo prints a path proc-macro as `name v (proc-macro) (/path)`: only a bare ` (proc-macro)` is exempt.
+    const pm = `${CLEAN}\npm v0.1.0 (proc-macro) (/repo/pm)|`
+    expect(denied('konclave-seal', parseTree(pm), deny)).toEqual(['konclave-seal: depends on pm, which is not from crates.io and not in "paths"'])
   })
 
   it.each(['reqwest', 'ureq', 'hyper', 'tungstenite', 'web-sys'])('a graph with %s is refused', (crate) => {

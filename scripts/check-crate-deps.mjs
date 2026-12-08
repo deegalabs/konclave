@@ -41,7 +41,8 @@ export function readDeny(file = DENY_FILE) {
     throw new Error(`${file}: "features" must map a crate name to a non-empty list of feature names`)
   }
   const paths = d.paths
-  if (typeof paths !== 'object' || paths === null || !d.guarded.every((g) => Array.isArray(paths[g]) && paths[g].every((s) => typeof s === 'string'))) {
+  if (typeof paths !== 'object' || paths === null || Object.keys(paths).some((k) => !d.guarded.includes(k))
+    || !d.guarded.every((g) => Array.isArray(paths[g]) && paths[g].every((s) => typeof s === 'string' && s !== ''))) {
     throw new Error(`${file}: "paths" must list, for every guarded crate, the non-crates.io packages it may depend on`)
   }
   return { guarded: d.guarded, paths, crates: d.crates, features: d.features }
