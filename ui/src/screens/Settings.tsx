@@ -13,7 +13,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { Seal } from '../components'
 import { PageHeader, PageFooter } from '../page'
 import { useT, useTr } from '../i18n'
-import { loadPrfWrap, savePrfWrap, clearPrfWrap } from '../prf-store'
+import { hasPrfWrap, savePrfWrap, clearPrfWrap } from '../prf-store'
 import { enrolPrf } from '../prf-wrap'
 import { DENIAL_COPY } from '../prf-denial-copy'
 import { readSecretFor } from '../session'
@@ -181,7 +181,7 @@ export default function Settings() {
   // enrolment, and never blocking it: the shortcut is per device by design, so a synced passkey is
   // the case it does not rely on, and the member is owed that sentence before they do.
   const [pkSynced, setPkSynced] = useState(false)
-  useEffect(() => { setHasPasskey(!!(shownId && loadPrfWrap(shownId))) }, [shownId])
+  useEffect(() => { setHasPasskey(!!(shownId && hasPrfWrap(shownId))) }, [shownId])
   // Offered only when this device can actually do it: a vault selected, `S` in the session, and a
   // browser with WebAuthn. Advertising a control that cannot work is worse than not offering it.
   const canEnrol = !!shownId && !!readSecretFor(shownId) && typeof navigator !== 'undefined' && !!navigator.credentials
@@ -202,7 +202,7 @@ export default function Settings() {
       // nothing. What it must NOT do is fail namelessly: #538 was two days of guessing because
       // this screen said the same sentence whichever of them had happened.
       if (typeof r === 'string') { setPkErr(t(DENIAL_COPY[r])); return }
-      savePrfWrap(id, r)
+      await savePrfWrap(id, r)
       setHasPasskey(true)
       // Only a BE we read as SET earns the notice. Null (nothing readable) is unknown, not a reason
       // to alarm anyone, and the always-shown access note below already says the rule.

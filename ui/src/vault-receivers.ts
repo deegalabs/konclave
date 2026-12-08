@@ -54,7 +54,7 @@ export async function adoptVaultReceivers(vaultId: string, share: VaultLoaded): 
   return { state: 'verified', address: kept }
 }
 
-export type RepairVerdict = ReceiversVerdict | { state: 'notConfirmed' } | { state: 'wrongPassphrase' } | { state: 'wrongSeat' } | { state: 'damaged' } | { state: 'unreadable' }
+export type RepairVerdict = ReceiversVerdict | { state: 'notConfirmed' } | { state: 'wrongPassphrase' } | { state: 'wrongSeat' } | { state: 'damaged' } | { state: 'newer' } | { state: 'unreadable' }
 
 // As the alphabet reads it: spacing, and the letters it maps onto its digits, do not change a code.
 const code = (text: string) => text.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0')
@@ -77,6 +77,7 @@ export async function repairVaultReceivers(vaultId: string, passphrase: string, 
     const f = failureOf(e)
     if (f.notThisSeat) return { state: 'wrongSeat' }
     if (f.damaged) return { state: 'damaged' }
+    if (f.newer) return { state: 'newer' }
     return { state: 'wrongPassphrase' }
   }
   await ensureWasm()

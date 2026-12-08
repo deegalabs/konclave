@@ -31,7 +31,7 @@ function deps(over: Partial<PasskeyUnlockDeps> = {}) {
   const calls: string[] = []
   return {
     calls,
-    loadPrfWrap: () => WRAP,
+    readPrfWrap: async () => ({ s: 'ok' as const, wrap: WRAP }),
     openPrf: async () => new Uint8Array(32).fill(7),
     setReadSecret: (id: string) => { calls.push(`setReadSecret:${id}`) },
     markVaultUnlocked: (id: string) => { calls.push(`markVaultUnlocked:${id}`) },
@@ -57,7 +57,7 @@ describe('opening a vault with the passkey', () => {
   })
 
   it('does not claim a refusal when this device simply has no wrap', async () => {
-    const d = deps({ loadPrfWrap: () => null })
+    const d = deps({ readPrfWrap: async () => ({ s: 'absent' as const }) })
     expect(await unlockWithPasskeyUsing(d, 'V', 'konclave.xyz', {} as never)).toBe('no-wrap')
   })
 

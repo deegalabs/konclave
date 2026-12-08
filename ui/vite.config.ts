@@ -161,5 +161,7 @@ export default defineConfig({
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     // Strips the comments of every source once per run for the scans (src/test-setup/strip-cache.ts, #957).
     globalSetup: ['src/test-setup/strip-cache.ts'],
+    // The WASM is initialised in every test file, as the app does before any reader runs (#1205).
+    setupFiles: ['src/test-setup/wasm-loaded.ts'],
   },
 })

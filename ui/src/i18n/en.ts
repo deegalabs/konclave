@@ -76,6 +76,7 @@ export const en: Record<string, string> = {
   'error.invalidAmount': 'Invalid amount. Use a ZEC number greater than zero.',
   'error.noVault': 'No vault on this device yet.',
   'error.storageLocked': 'Unlock this vault on this device to change its saved people.',
+  'error.storageNewer': 'The saved people of this vault were saved by a newer version of Konclave. Update Konclave to open or change them. Nothing was changed.',
   'error.storageUnreadable': 'The saved people of this vault could not be opened on this device. They were kept aside, not deleted.',
   'error.storageFailed': 'This browser could not save the change (storage full or blocked). Try again.',
   'toast.peopleNotSaved': 'The vault was restored, but its saved people could not be saved on this device. Keep the backup file: it still carries them.',
@@ -265,6 +266,7 @@ export const en: Record<string, string> = {
   'vaults.plainKeyBusy': 'Encrypting…',
   'vaults.openFailed': 'This vault did not open on this device, and your passphrase may be right. Try again. If this continues, open a backup of it in another browser profile, and keep this copy until that works.',
   'vaults.openWrongSeat': 'The copy saved on this device does not belong to this seat of the vault, so it was not opened. Restore this seat from its own backup.',
+  'vaults.openNewer': 'This vault was saved on this device by a newer version of Konclave. Update Konclave to open it. Nothing was changed.',
   'vaults.openDamaged': 'This vault\'s record on this device is damaged, so it did not open. Nothing was changed. Open a backup of it in another browser profile, and keep this copy until that works.',
   'vaults.plainKeyWrong': 'That passphrase did not open this vault. Nothing changed.',
   'dashboard.evictionBanner': "This browser has not promised to keep your key share, so it can be deleted without warning.",
@@ -589,6 +591,7 @@ export const en: Record<string, string> = {
   'vaults.passkeyBusy': 'Waiting for this device…',
   // Quiet on purpose, and it names the way in rather than the failure. The old behaviour said
   // nothing at all, which on a locked dialog reads as broken rather than as "use your passphrase".
+  'lock.passkeyNewer': 'This shortcut was saved by a newer version of Konclave \u00b7 update Konclave, or use your passphrase below.',
   'lock.passkeyMiss': 'That did not open it this time. Your passphrase below still does.',
   // The one that is permanent AND fixable, so it names the fix. Reaching it means the
   // authenticator answered and its key no longer matches the one this wrap was sealed with.
@@ -1567,6 +1570,7 @@ export const en: Record<string, string> = {
   'storage.err.wrongPassphrase': 'Wrong passphrase for this backup. Nothing was imported.',
   'storage.err.wrongPassphraseSaved': 'Wrong passphrase for the vault saved on this device.',
   'storage.err.notAnExport': 'This file is not a Konclave vault backup.',
+  'storage.err.newerFormat': 'This vault was saved on this device by a newer version of Konclave. Update Konclave and try again.',
   'storage.err.corrupt': 'This backup is incomplete or damaged. Nothing was imported. Use another copy of the file.',
   'storage.err.unsupportedVersion': 'This backup is from a newer version. Update Konclave and try again.',
   'storage.err.alreadyExists': 'This vault is already on this device. Open it from the list.',

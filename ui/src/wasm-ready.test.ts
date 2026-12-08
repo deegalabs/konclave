@@ -17,7 +17,8 @@ const SRC = fileURLToPath(new URL('.', import.meta.url))
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name)
-    if (statSync(p).isDirectory()) { sources(p, out); continue }
+    // test-setup/ is test infrastructure, like the *.test.ts files: it may load the module from disk.
+    if (statSync(p).isDirectory()) { if (name !== 'test-setup') sources(p, out); continue }
     if (/\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name)) out.push(p)
   }
   return out

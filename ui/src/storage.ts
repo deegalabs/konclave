@@ -19,6 +19,7 @@ import { CREATION_PROTOCOL } from './creation-protocol'
 import { assertShareIsThisSeats } from './share-check'
 import { ensureWasm } from './wasm-ready'
 import { formatSupport } from './wasm-pkg/konclave_wasm.js'
+import { localChecker, localSupport, localVersion, type LocalSupport } from './local-formats'
 
 const DB_NAME = 'konclave'
 const STORE = 'vaults'
@@ -202,6 +203,9 @@ export interface VaultLoaded {
 // records.
 interface VaultRecord {
   id: string
+  /** The record's format version, asked of the registry (#1205). Absent on every record written
+   *  before it carried one, which the registry's rule reads as version 1. */
+  v?: number
   name?: string
   governance?: Governance
   myName?: string
@@ -418,6 +422,7 @@ async function openUfvk(key: CryptoKey, record: VaultRecord): Promise<string | u
  * Returns whether it wrote.
  */
 async function updateRecord(id: string, change: (rec: VaultRecord) => VaultRecord | undefined): Promise<boolean> {
+  const opens = await localChecker('vault-record')
   const db = await openDb()
   try {
     const tx = db.transaction(STORE, 'readwrite')
@@ -425,7 +430,8 @@ async function updateRecord(id: string, change: (rec: VaultRecord) => VaultRecor
     const get = store.get(id) as IDBRequest<VaultRecord | undefined>
     let wrote = false
     get.onsuccess = () => {
-      const next = get.result && change(get.result)
+      // A record this build does not open (a newer build's, above all) is never rewritten from here.
+      const next = get.result && opens(get.result.v) === 'open' && change(get.result)
       if (next) {
         store.put(next)
         wrote = true
@@ -535,6 +541,7 @@ export async function saveVault(id: string, data: VaultData, passphrase: string)
 
   const record: VaultRecord = {
     id,
+    v: await localVersion('vault-record'),
     name: data.name,
     governance: data.governance,
     myName: data.myName,
@@ -595,6 +602,11 @@ export async function loadVault(id: string, passphrase: string): Promise<VaultLo
 
   const record = await readRecord(id)
   if (!record) throw storageError('no-vault', 'No saved vault with that id on this device')
+  // Before the passphrase is tried: a newer build's record would otherwise fail to open and read as
+  // a wrong passphrase, and the member would be sent to type it again.
+  const support = await localSupport('vault-record', record.v)
+  if (support === 'newer') throw storageError('newer-format', 'This vault was saved by a newer Konclave - update Konclave')
+  if (support !== 'open') throw storageError('corrupt', 'The saved vault is in a format this Konclave does not know')
 
   // What this record was sealed with. Absent on records written before the parameter travelled
   // with the ciphertext (#435), and those are all at the legacy count by definition.
@@ -1190,7 +1202,7 @@ export async function importVault(
   }
 
   const record: VaultRecord = {
-    id: d.id, name: d.name, governance: d.governance, myName: d.myName, creatorName: d.creatorName,
+    id: d.id, v: await localVersion('vault-record'), name: d.name, governance: d.governance, myName: d.myName, creatorName: d.creatorName,
     groupKey: hex(d.groupKey), address: d.address, roster: d.roster, createdAt: d.createdAt,
     salt, iv, cipher, secretIv, secretCipher, kdfIters: PBKDF2_ITERS,
     // Whatever viewing key the export carried comes across with it, sealed (#599): an import that
@@ -1258,12 +1270,19 @@ export async function readVaults(): Promise<VaultPublic[]> {
 }
 
 async function vaultsIn(db: IDBDatabase): Promise<VaultPublic[]> {
+  // A record this build does not open (#1205: a newer build's, or a version none wrote) is counted as
+  // protected: where a newer format keeps its sealed secret is not known here, and reading it as open would
+  // let the lists of a protected vault be written in the clear. If the WASM cannot load, the record's own
+  // sealed secret is the only sign left, as before the registry.
+  let opens: ((v: unknown) => LocalSupport) | null = null
+  try { opens = await localChecker('vault-record') } catch { /* no WASM: the sealed secret decides, as before */ }
+  const secured = (r: VaultRecord) => !!r.secretCipher || (opens !== null && opens(r.v) !== 'open')
   try {
     const tx = db.transaction(STORE, 'readonly')
     const records = await reqDone(tx.objectStore(STORE).getAll() as IDBRequest<VaultRecord[]>)
     await txDone(tx)
     return records
-      .map((r) => ({ id: r.id, name: r.name, governance: r.governance, myName: r.myName, creatorName: r.creatorName, groupKey: r.groupKey, address: r.address, roster: r.roster, createdAt: r.createdAt, secured: !!r.secretCipher, plainViewingKey: typeof r.ufvk === 'string', changeReceiver: r.changeReceiver, pending: r.pending, threshold: r.threshold, total: r.total, cp: r.cp, allSaved: r.allSaved, pinBundle: r.pinBundle, abandoned: r.abandoned, codeCompared: r.codeCompared, receiversState: r.receiversState, viewingFingerprint: r.viewingFingerprint, servedFingerprint: r.servedFingerprint, coordinator: r.coordinator }))
+      .map((r) => ({ id: r.id, name: r.name, governance: r.governance, myName: r.myName, creatorName: r.creatorName, groupKey: r.groupKey, address: r.address, roster: r.roster, createdAt: r.createdAt, secured: secured(r), plainViewingKey: typeof r.ufvk === 'string', changeReceiver: r.changeReceiver, pending: r.pending, threshold: r.threshold, total: r.total, cp: r.cp, allSaved: r.allSaved, pinBundle: r.pinBundle, abandoned: r.abandoned, codeCompared: r.codeCompared, receiversState: r.receiversState, viewingFingerprint: r.viewingFingerprint, servedFingerprint: r.servedFingerprint, coordinator: r.coordinator }))
       .sort((a, b) => b.createdAt - a.createdAt)
   } finally {
     db.close()
