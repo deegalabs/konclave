@@ -558,6 +558,7 @@ export default function NewPayroll() {
                     <RecipientCombobox
                       compact
                       vaultId={draftVault ?? vaultRef?.id ?? null}
+                      isOwn={isOwn}
                       invalid={!!issue}
                       describedBy={note ? `plr-issue-${i}` : undefined}
                       benefs={benefs}

@@ -89,6 +89,9 @@ describe('the vault\'s own address is refused before a proposal, by the gate\'s 
     expect(await screen.findByText(en('payment.toOwnVault'))).toBeTruthy()
     expect(propose().disabled).toBe(true)
     expect(propose().getAttribute('aria-describedby')).toContain('pay-to-refused')
+    // The recipient field does not call it a good destination, or offer to save it, beside the refusal.
+    expect(screen.queryByText(en('rec.shieldedOk'))).toBeNull()
+    expect(screen.queryByText(en('rec.saveSuggest'))).toBeNull()
   })
 
   it('Pay: another address opens Propose', async () => {
@@ -96,6 +99,7 @@ describe('the vault\'s own address is refused before a proposal, by the gate\'s 
     await fill(PAYEE)
     await waitFor(() => expect(propose().disabled).toBe(false))
     expect(screen.queryByText(en('payment.toOwnVault'))).toBeNull()
+    expect(screen.getByText(en('rec.shieldedOk'))).toBeTruthy()
   })
 
   it('Payroll: a line to the vault\'s own address is flagged on the line and closes submit', async () => {
@@ -103,6 +107,7 @@ describe('the vault\'s own address is refused before a proposal, by the gate\'s 
     await fill(OWN, '0.0000')
     expect(await screen.findByText(en('payroll.cellOwnVault'))).toBeTruthy()
     expect(submit().disabled).toBe(true)
+    expect(screen.queryByText(en('rec.shieldedOk'))).toBeNull()
   })
 
   it('Payroll: a line to another address is not flagged', async () => {

@@ -249,6 +249,7 @@ export default function NewPayment() {
           <label className="field mt0"><span>{t('payment.to')}</span>
             <RecipientCombobox
               vaultId={shownId ?? vaultRef?.id ?? null}
+              isOwn={isOwn}
               benefs={benefs}
               address={to}
               name={toName}
