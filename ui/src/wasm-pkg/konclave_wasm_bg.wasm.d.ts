@@ -52,7 +52,6 @@ export const dkgsession_round2Package: (a: number, b: number) => [number, number
 export const dkgsession_round2Recipient: (a: number, b: number) => [number, number];
 export const identifierBytes: (a: number) => [number, number, number, number];
 export const maxSeats: () => number;
-export const openBody: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const pkpDigestHex: (a: number, b: number, c: number, d: number) => [number, number, number, number];
 export const readUfvkAnswerNoDevice: (a: number, b: number) => number;
 export const sameMember: (a: number, b: number, c: number, d: number) => number;

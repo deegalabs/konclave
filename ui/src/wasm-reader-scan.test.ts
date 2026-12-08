@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readdirSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { codeAt } from './source-scan'
@@ -19,15 +19,17 @@ function files(dir: string): string[] {
 }
 const all = files(SRC).map((p) => ({ rel: relative(SRC, p), text: codeAt(p) }))
 
-// What opens a sealed package through the WASM binding: the free function `openBody`, and a CALL of
+// What opens a sealed package through the WASM binding: a CALL of
 // `.open` or `.openEnvelope` on anything, whatever the variable is called (`DeviceKey.open(sealed,
 // aad)`): `x.open(`, `x?.open(`, `x.open?.(`, `x.open.call/apply/bind`, and the bracketed name. The
 // app's two other `.open(` calls are named one by one in ALLOWED_OPEN (each a whole expression, not a
 // suffix) and removed before the test, so a new call fails until someone decides it is not an opener.
 // What a name scan cannot see: an alias (`const f = k.open`), a destructuring (`{ open } = k`) or
 // `Reflect.apply`. The app reads `.open` as a plain field and destructures `open` from its own hooks,
-// so matching those would flag code that opens nothing. Taking the opener out of the binding's
-// exports would close it for good; until then, review is the guard for those forms.
+// so matching those would flag code that opens nothing. The raw body opener `openBody` is out of the
+// binding's exports (the test below reads the committed declarations), so no form reaches it; for
+// `DeviceKey.open`, which the SDK's DKG still needs, review is the guard for those forms. The name
+// `openBody` stays in OPENERS so a reintroduced export is caught at its call site too.
 export const OPENERS = /\bopenBody\b|\.open(?:Envelope)?\s*(?:\?\.\s*)?(?:\(|\.\s*(?:call|apply|bind)\b)|\[\s*['"`](?:open|openBody|openEnvelope)['"`]\s*\]/
 export const ALLOWED_OPEN = /(?<![\w$.])indexedDB\.open\s*\(|(?<![\w$.])owner\.current\.open\s*\(/g
 export const opens = (text: string) => OPENERS.test(text.replace(ALLOWED_OPEN, ''))
@@ -44,6 +46,15 @@ describe('the device opens and reads through one module each (#821)', () => {
   // `readUfvkAnswer`, so nothing in the app opens a raw envelope or a sealed package.
   it('nothing in the app calls the WASM opener', () => {
     expect(all.filter((f) => opens(f.text)).map((f) => f.rel)).toEqual([])
+  })
+
+  // The raw body opener is not in the binding at all: a device opens a request's body only inside
+  // `readSignRequest`, in Rust. Read from the committed module's declarations, so the export coming
+  // back under its own name fails here, however a caller reaches it. A wrapper exported under another
+  // name is not caught by this; review is the guard for that.
+  it('the binding exports no raw body opener', () => {
+    const dts = readFileSync(new URL('./wasm-pkg/konclave_wasm.d.ts', import.meta.url), 'utf8')
+    expect(dts).not.toMatch(/\bopenBody\b/)
   })
 
   it('only helper.ts reads the viewing-key answer', () => {
