@@ -19,7 +19,7 @@ import { CREATION_PROTOCOL } from './creation-protocol'
 import { assertShareIsThisSeats } from './share-check'
 import { ensureWasm } from './wasm-ready'
 import { formatSupport } from './wasm-pkg/konclave_wasm.js'
-import { localSupport, localSupportReady, localVersion } from './local-formats'
+import { localChecker, localSupport, localVersion, type LocalSupport } from './local-formats'
 
 const DB_NAME = 'konclave'
 const STORE = 'vaults'
@@ -422,7 +422,7 @@ async function openUfvk(key: CryptoKey, record: VaultRecord): Promise<string | u
  * Returns whether it wrote.
  */
 async function updateRecord(id: string, change: (rec: VaultRecord) => VaultRecord | undefined): Promise<boolean> {
-  await ensureWasm()
+  const opens = await localChecker('vault-record')
   const db = await openDb()
   try {
     const tx = db.transaction(STORE, 'readwrite')
@@ -431,7 +431,7 @@ async function updateRecord(id: string, change: (rec: VaultRecord) => VaultRecor
     let wrote = false
     get.onsuccess = () => {
       // A record this build does not open (a newer build's, above all) is never rewritten from here.
-      const next = get.result && localSupportReady('vault-record', get.result.v) === 'open' && change(get.result)
+      const next = get.result && opens(get.result.v) === 'open' && change(get.result)
       if (next) {
         store.put(next)
         wrote = true
@@ -1274,9 +1274,9 @@ async function vaultsIn(db: IDBDatabase): Promise<VaultPublic[]> {
   // protected: where a newer format keeps its sealed secret is not known here, and reading it as open would
   // let the lists of a protected vault be written in the clear. If the WASM cannot load, the record's own
   // sealed secret is the only sign left, as before the registry.
-  let ready = true
-  try { await ensureWasm() } catch { ready = false }
-  const secured = (r: VaultRecord) => !!r.secretCipher || (ready && localSupportReady('vault-record', r.v) !== 'open')
+  let opens: ((v: unknown) => LocalSupport) | null = null
+  try { opens = await localChecker('vault-record') } catch { /* no WASM: the sealed secret decides, as before */ }
+  const secured = (r: VaultRecord) => !!r.secretCipher || (opens !== null && opens(r.v) !== 'open')
   try {
     const tx = db.transaction(STORE, 'readonly')
     const records = await reqDone(tx.objectStore(STORE).getAll() as IDBRequest<VaultRecord[]>)

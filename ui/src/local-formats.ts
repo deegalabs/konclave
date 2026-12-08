@@ -15,13 +15,24 @@ export type LocalSupport = 'open' | 'newer' | 'unknown'
 /** Whether this build opens version `v` of `family`. A missing `v` is version 1: the record and the wrap
  *  were written without one before they carried a version (the registry's note for both families). */
 export async function localSupport(family: LocalFamily, v: unknown): Promise<LocalSupport> {
-  await ensureWasm()
-  return localSupportReady(family, v)
+  return (await localChecker(family))(v)
 }
 
-/** The same answer, for a caller that cannot await (inside an IndexedDB transaction) and has already
- *  awaited `ensureWasm()`. */
-export function localSupportReady(family: LocalFamily, v: unknown): LocalSupport {
+/** The same answer as a synchronous function, for a caller that cannot await at the moment it asks
+ *  (inside an IndexedDB transaction). Loading the WASM is part of getting it, so no caller can ask
+ *  the registry before it is loaded: the tests load it for every file, and would not notice (#483). */
+export async function localChecker(family: LocalFamily): Promise<(v: unknown) => LocalSupport> {
+  await ensureWasm()
+  return (v) => check(family, v)
+}
+
+/** The answer when the WASM is already loaded, `null` when it is not yet. For a synchronous caller
+ *  that has a fallback of its own (whether to show the passkey button while a screen first renders). */
+export function localSupportIfLoaded(family: LocalFamily, v: unknown): LocalSupport | null {
+  try { return check(family, v) } catch { return null }
+}
+
+function check(family: LocalFamily, v: unknown): LocalSupport {
   const s = formatSupport(family, v === undefined ? 1 : v)
   return s === 'open' || s === 'newer' ? s : 'unknown'
 }

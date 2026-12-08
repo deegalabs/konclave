@@ -190,6 +190,15 @@ describe('the passkey wrap', () => {
     expect(await unlockWithPasskeyUsing(deps(opened), ID, 'konclave.xyz', {} as never)).toBe('unlocked')
   })
 
+  it('the button is shown exactly when the read finds a wrap to use or one to update for', async () => {
+    const { credentialId: _c, ...partial } = WRAP
+    const cases: unknown[] = [WRAP, { v: 1, ...WRAP }, { v: 2 }, { v: 2, ...WRAP }, { v: 0, ...WRAP }, { v: '1', ...WRAP }, { v: 1, ...partial }, partial, { v: null, ...WRAP }]
+    for (const c of cases) {
+      book.set(prfKey(ID), JSON.stringify(c))
+      expect(hasPrfWrap(ID), JSON.stringify(c)).toBe((await readPrfWrap(ID)).s !== 'absent')
+    }
+  })
+
   it('nothing stored, or not an object, is absent', async () => {
     expect(hasPrfWrap(ID)).toBe(false)
     expect(await readPrfWrap(ID)).toEqual({ s: 'absent' })
@@ -216,16 +225,19 @@ describe('the three readers ask the registry, and keep no version table of their
     // The tests load the WASM for every file (test-setup/wasm-loaded.ts), so a caller that forgot
     // ensureWasm() would pass here and fail in the browser (#483). This scan is what holds it.
     const lf = read('local-formats.ts')
-    for (const fn of ['localSupport', 'localVersion']) {
+    for (const fn of ['localChecker', 'localVersion']) {
       const body = lf.slice(lf.indexOf(`function ${fn}(`)).split('\n}')[0]!
       expect(body, fn).toMatch(/await ensureWasm\(\)/)
     }
+    // localSupport goes through localChecker; the only unloaded-safe answer catches the failure.
+    expect(lf.slice(lf.indexOf('function localSupport(')).split('\n}')[0]).toMatch(/await localChecker\(/)
+    expect(lf.slice(lf.indexOf('function localSupportIfLoaded(')).split('\n}')[0]).toMatch(/try \{[^}]*check\(/)
+    // The registry call itself is private to this file: nothing else can reach it without the load.
+    expect(lf).not.toMatch(/export\s+(async\s+)?function\s+check\b/)
     for (const f of ['vault-local.ts', 'prf-store.ts', 'storage.ts']) {
       const code = read(f)
-      // #1204's backup family (vault-export) is asked directly in storage.ts; these three are not.
-      expect(code, f).not.toMatch(/\bformat(Support|Produces)\(\s*['"`](vault-record|local-store|prf-wrap)/)
-      // The sync answer is only for a caller that has already loaded the WASM, or survives its absence.
-      if (/localSupportReady\(/.test(code)) expect(code, f).toMatch(/ensureWasm\(\)|try \{[^}]*localSupportReady\(/)
+      // #1204's backup family is asked directly in storage.ts, always by its literal name; nothing else is.
+      for (const m of code.matchAll(/\bformat(?:Support|Produces)\(\s*([^,)]*)/g)) expect(m[1], f).toBe("'vault-export'")
     }
   })
 

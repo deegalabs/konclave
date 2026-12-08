@@ -12,7 +12,7 @@
 
 import type { PrfWrap } from './prf-wrap'
 import { vaultKey } from './vault-local'
-import { localSupport, localSupportReady, localVersion, type LocalSupport } from './local-formats'
+import { localSupport, localSupportIfLoaded, localVersion } from './local-formats'
 
 export const prfKey = (vaultId: string) => vaultKey('prf', vaultId)
 const KEY = prfKey
@@ -37,8 +37,7 @@ export function hasPrfWrap(vaultId: string): boolean {
   if (!o) return false
   // The same answer readPrfWrap gives, without awaiting: the registry when the WASM is already loaded
   // (it is, once any vault has been read), the four fields otherwise.
-  let support: LocalSupport | null = null
-  try { support = localSupportReady('prf-wrap', o.v) } catch { /* WASM not loaded yet */ }
+  const support = localSupportIfLoaded('prf-wrap', o.v)
   if (support === 'newer') return true
   if (support === 'unknown') return false
   return hasFields(o)
