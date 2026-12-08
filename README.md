@@ -16,8 +16,9 @@
 
 Started for **ZecHub Hackathon 3.0** in mid-2026, and built as a product since.
 
-The cryptography is the Zcash Foundation's; Konclave is the **human layer** on top. A FROST
-signature looks, on-chain, like an ordinary single-signer transaction, so a group gets
+The signing and transaction cryptography is the Zcash ecosystem's own: the Zcash Foundation's FROST
+tools, and the Zcash libraries and tools that build and prove transactions. Konclave is the
+**human layer** on top. A FROST signature looks, on-chain, like an ordinary single-signer transaction, so a group gets
 **collective control, privacy, and an internal audit trail** in one: a combination no transparent
 multisig (for example on an EVM chain) can offer.
 
@@ -165,8 +166,9 @@ Three layers, each with a clear job:
   Layer 2 · ORCHESTRATOR  Rust: proposal state machine · validation (ZIP-317, addresses) ·
      │                    payroll · sealed key custody · SQLite store · the FROST↔PCZT bridge
      │  structured I/O (never "screen-scraping" a CLI)
-  Layer 1 · ENGINE        the official Zcash Foundation tools (crypto is NOT reimplemented):
-                          frostd · frost-client · zcash-sign · zcash-devtool · librustzcash
+  Layer 1 · ENGINE        the official Zcash tools (crypto is NOT reimplemented):
+                          Zcash Foundation: frostd · frost-client · zcash-sign
+                          zcash (GitHub org): zcash-devtool · librustzcash
 ```
 
 ## The step beyond: multi-device FROST in the browser
@@ -208,7 +210,7 @@ We distinguish **what the cryptography guarantees** from **what the product enfo
 not promise what we do not deliver.
 
 - **Guaranteed by the cryptography:** a quorum signature is required to spend: fewer than `t` shares can neither sign nor rebuild the key, and creating a vault by DKG never computes the whole key anywhere.
-- **Guaranteed by how the app is built (product, not protocol):** your share stays sealed on your device and leaves only inside the encrypted backup you export, for as long as the app you load is the one we published; nothing yet lets you check that (#605).
+- **Guaranteed by how the app is built (product, not protocol):** your share stays sealed on your device and leaves only inside the encrypted backup you export, for as long as the app you load is the one we published. Since 0.22.0 anyone with Node 22 or later and a copy of this repository can check, from outside the app, that the web app the site serves is a published release, file by file (`node scripts/verify-web.mjs`, [docs/VERIFY-WEB.md](docs/VERIFY-WEB.md)). That is detection, for whoever runs it, at that moment: it does not stop a compromised host, does not prove what another member received, and an installed app does not yet refuse an update that is not a release (#605).
 - **Guaranteed by how the services are built (product, not protocol):** the relay carries sealed or
   public ceremony messages and, once every member's device has registered its public device key, never who a
   payment pays, though it sees member names and the quorum while a vault is created; the
@@ -398,7 +400,7 @@ does not offer the download yet). CI gates the whole repo on every push
 (fmt + clippy `-D warnings` + tests across the Rust workspace crates, a wasm browser build, and the UI lint/test/build). What is shipped, dry-run, or
 roadmap is in the honest ladder above and tracked in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-## Built on the Zcash Foundation's tools
+## Built on Zcash's open-source tools
 
 Konclave does **not** reimplement cryptography. It stands on
 [frost-tools](https://github.com/ZcashFoundation/frost-tools) (`frostd`, `frost-client`,
