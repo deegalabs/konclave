@@ -198,6 +198,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      # #1078: the crates that hold or touch the share (konclave-seal, konclave-wasm) carry no network
+      # or HTTP client, on any target and with every feature on. It reads the resolved graph from
+      # Cargo.lock, so it runs on every PR, before the build; the list is scripts/signing-crates.deny.json.
+      - name: The signing crates carry no network client
+        run: node scripts/check-crate-deps.mjs
       # The compiler the module is built with is pinned in konclave-wasm/rust-toolchain.toml, apart
       # from the stable toolchain above (which only installs wasm-pack).
       - name: Install the pinned compiler for the module

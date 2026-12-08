@@ -1,0 +1,51 @@
+{
+  "_comment": "Crates and crate features that give code a network or HTTP channel. scripts/check-crate-deps.mjs fails if any of them is in the resolved normal dependency graph of a crate in `guarded`, on any target and with every feature on. The check and its test both read this file, so the list exists once. Adding a crate to `guarded` or removing a name from either list is a review, see .github/CODEOWNERS.",
+  "guarded": ["konclave-seal", "konclave-wasm"],
+  "crates": [
+    "async-std",
+    "async-tungstenite",
+    "attohttpc",
+    "curl",
+    "curl-sys",
+    "ehttp",
+    "gloo-net",
+    "h2",
+    "h3",
+    "hickory-resolver",
+    "http-client",
+    "hyper",
+    "hyper-util",
+    "isahc",
+    "native-tls",
+    "openssl",
+    "openssl-sys",
+    "quinn",
+    "reqwest",
+    "rustls",
+    "smol",
+    "socket2",
+    "surf",
+    "tiny_http",
+    "tokio-tungstenite",
+    "trust-dns-resolver",
+    "tungstenite",
+    "ureq",
+    "websocket",
+    "ws"
+  ],
+  "features": {
+    "mio": ["net"],
+    "tokio": ["net"],
+    "web-sys": [
+      "EventSource",
+      "Request",
+      "RequestInit",
+      "Response",
+      "RtcDataChannel",
+      "RtcPeerConnection",
+      "WebSocket",
+      "WebTransport",
+      "XmlHttpRequest"
+    ]
+  }
+}
