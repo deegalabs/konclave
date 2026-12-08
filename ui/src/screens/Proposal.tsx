@@ -67,7 +67,7 @@ export default function Proposal() {
   // The name THIS device votes under: the seat's served name, from the one reader a proposal uses
   // (#591), never the stored `myName`, which keeps the old name after a rename on another device
   // (#660). A device may only ever cast its OWN vote (never another member's).
-  const { acting, name: me } = useProposer(voteVault ? { id: voteVault } : null)
+  const { acting, name: me } = useProposer(voteVault ? { id: voteVault } : null, 'vote')
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState<null | 'dry' | 'real'>(null)
   const [dryOk, setDryOk] = useState<string | null>(null)

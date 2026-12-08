@@ -506,13 +506,17 @@ export async function writeProof(
 /** Who this device writes as in a vault, for a write that carries a name (#591). */
 export type ActingAs =
   | { ok: true; seat: number; name: string }
-  | { ok: false; why: 'locked' | 'list-unread' | 'no-seat-name' }
+  | { ok: false; why: ActingWhy }
+
+/** Why `actingAs` cannot name this device's seat. `no-record` is the local bridge only, for a vote. */
+export type ActingWhy = 'locked' | 'list-unread' | 'no-seat-name' | 'no-record'
 
 /** The sentence for each reason `actingAs` can refuse (the screens and `humanError` both read it). */
-export const ACTING_KEYS: Record<'locked' | 'list-unread' | 'no-seat-name', string> = {
+export const ACTING_KEYS: Record<ActingWhy, string> = {
   locked: 'payment.actingLocked',
   'list-unread': 'payment.actingListUnread',
   'no-seat-name': 'payment.actingNoSeatName',
+  'no-record': 'payment.actingNoRecord',
 }
 
 /** The ONE answer to "who does this device propose as in this vault": the name the coordinator
@@ -522,11 +526,14 @@ export const ACTING_KEYS: Record<'locked' | 'list-unread' | 'no-seat-name', stri
  *  Never another member's name. Not the first member, not `myName` (a label that can be stale), not
  *  this device's own roster, and not the `member N` placeholder: it reads the coordinator's SERVED
  *  list, raw, and a seat it cannot name is a refusal that says why. The local bridge signs no
- *  writes (ADR-0011, 2026-09-05) and keeps its behaviour, here and nowhere else. */
-export async function actingAs(vaultId: string): Promise<ActingAs> {
+ *  writes (ADR-0011, 2026-09-05) and keeps its behaviour, here and nowhere else: its own record's
+ *  name, else the first member for a proposal. A VOTE on the bridge takes only the record's name: a
+ *  device with no record of the vault holds no seat in it and votes for nobody (#119, #660). */
+export async function actingAs(vaultId: string, write: 'propose' | 'vote' = 'propose'): Promise<ActingAs> {
   if (!NET) {
     let mine: string | undefined
     try { mine = (await listVaults()).find((s) => s.id === vaultId)?.myName } catch { /* no record */ }
+    if (write === 'vote' && !(mine ?? '').trim()) return { ok: false, why: 'no-record' }
     const name = (mine ?? (await getVault())?.member_list?.[0]?.name ?? '').trim()
     return name ? { ok: true, seat: 0, name } : { ok: false, why: 'no-seat-name' }
   }
@@ -1255,7 +1262,7 @@ export function voteFailure(f: { status: number; error?: string; code?: string }
   return 'vote rejected'
 }
 
-/** Approve or refuse a proposal on behalf of `member`. */
+/** Approve or refuse a proposal as the seat this device holds in the shown vault (`actingAs`). */
 export async function voteProposal(
   shown: string | null,
   id: string,
@@ -1267,15 +1274,14 @@ export async function voteProposal(
   // The name a vote goes out under is the seat's served name, read now, by the same reader as a
   // proposal (#591). Never the device's stored `myName`: after a rename on another device it is the
   // old name, and the coordinator refuses it as not this seat's (#660).
-  const who = await actingAs(sv.id)
+  const who = await actingAs(sv.id, 'vote')
   if (!who.ok) return { ok: false, error: 'proposer unresolved', detail: who.why }
   const member = who.name
   if (NET) {
     const vid = sv.id
-    // #288: sign the vote when this device holds its share unlocked. Absent (locked, or a vault
-    // whose share is not on this device) the vote goes unsigned, which the helper still accepts
-    // while the vault has no registered write key. So a member is never blocked by this arriving;
-    // they are blocked only if their vault HAS migrated and their device has not unlocked.
+    // #288, #660: the vote is signed by the seat `actingAs` read, which needs the share unlocked
+    // here (a locked device was refused above). `proof` is undefined only when this device cannot
+    // sign; the helper then still accepts it while the vault has no registered write key.
     // One signer for every governance write (#288): it ensures the WASM, signs, and returns
     // undefined only when this device genuinely cannot - locked, or holding no share for this
     // vault. The old version wrapped a bare `signGovernanceWrite` in a silent catch, so a WASM

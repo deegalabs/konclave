@@ -19,7 +19,13 @@ vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
   if (String(url).includes('/api/vault')) return new Response(JSON.stringify({ vault: { id: 'v', member_list: bridgeMembers } }), { status: 200 })
   return new Response('{}', { status: 404 })
 })
-const { createProposal, createPayroll, actingAs, IS_NET } = await import('./api')
+// The device's own vault records. Empty by default: the bridge proposes as before with no record.
+let records: { id: string; myName?: string }[] = []
+vi.mock('./storage', async (orig) => ({
+  ...(await orig<typeof import('./storage')>()),
+  listVaults: async () => records,
+}))
+const { createProposal, createPayroll, actingAs, voteProposal, IS_NET } = await import('./api')
 let bridgeMembers: { name: string }[] = [{ name: 'Ana' }, { name: 'Bia' }]
 
 describe('the local bridge path is unchanged (#591)', () => {
@@ -66,5 +72,23 @@ describe('the local bridge path is unchanged (#591)', () => {
     bridgeMembers = []
     expect(await actingAs('v')).toEqual({ ok: false, why: 'no-seat-name' })
     bridgeMembers = [{ name: 'Ana' }, { name: 'Bia' }]
+  })
+
+  // #119, #660: a vote on the bridge is cast only under this device's own record. A device with no
+  // record of the vault holds no seat in it: it votes for nobody, never as the first member.
+  it('a vote with no record of the vault is refused and nothing is sent', async () => {
+    records = []
+    expect(await actingAs('v', 'vote')).toEqual({ ok: false, why: 'no-record' })
+    const before = posts.length
+    expect(await voteProposal('v', 'p1', true)).toMatchObject({ ok: false, error: 'proposer unresolved', detail: 'no-record' })
+    expect(posts.length).toBe(before)
+  })
+  it('a vote with a record goes out under the record\'s name, not the first member', async () => {
+    records = [{ id: 'v', myName: 'Bia' }]
+    postUrls.length = 0
+    expect(await voteProposal('v', 'p1', false)).toMatchObject({ ok: true })
+    expect(posts.at(-1)).toEqual({ member: 'Bia' })
+    expect(postUrls.at(-1)).toContain('/api/proposals/p1/refuse')
+    records = []
   })
 })
