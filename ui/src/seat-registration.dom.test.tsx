@@ -116,6 +116,12 @@ describe('a refused seat registration is shown, not only logged', () => {
     expect(codeOf('SeatNotice.tsx')).toMatch(/const key = useSeatRefusal\(vaultId\)/)
   })
 
+  it('the vault list shows it on each vault\'s row, and a click on it does not open the vault', () => {
+    const list = codeOf('screens/Vaults.tsx')
+    expect(list).toMatch(/<SeatNotice vaultId=\{v\.id\} \/>/)
+    expect(list).toMatch(/const CARD_OWN = '[^']*\[data-notice\]/)
+  })
+
   it('in both languages, naming what the member cannot do', () => {
     for (const k of ['registration.seatTaken', 'registration.seatRefused', 'registration.seatUnauthorized', 'registration.seatUnreached']) {
       expect(en[k], k).toMatch(/sign payments or vote/)

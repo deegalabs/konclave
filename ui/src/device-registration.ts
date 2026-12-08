@@ -33,7 +33,6 @@ import { deriveReadKey } from './vault-secret'
 import * as wasm from './wasm-pkg/konclave_wasm.js'
 import { devicePubHex, deviceWriteKeyHex } from './device-key'
 import type { VaultLoaded } from './storage'
-import { getUnlockedShare } from './session'
 
 /**
  * The height from which THIS build accepts the lower network fee (ZIP 2009), read from the era table
@@ -141,13 +140,4 @@ export async function registerThisDevice(vaultId: string, share: VaultLoaded): P
     noteSeatUnreached(vaultId)
     return false
   }
-}
-
-/** "Try again" on the notice: one registration per press, with the share this session holds. The
- *  same `registerThisDevice` the unlock runs, so a retry records its outcome where the unlock does.
- *  `locked` when the share is not in this session (a passkey unlock opens the books, not the share). */
-export async function retrySeatRegistration(vaultId: string): Promise<boolean | { refused: string } | 'locked'> {
-  const share = getUnlockedShare(vaultId)
-  if (!share) return 'locked'
-  return registerThisDevice(vaultId, share)
 }

@@ -34,6 +34,7 @@ import { Identicon, memberSeed } from '../avatar'
 import { Dialog, Letterhead, activateOnKey } from '../components'
 import PasskeyButton from '../PasskeyButton'
 import PlainKeyNotice from '../PlainKeyNotice'
+import { SeatNotice } from '../SeatNotice'
 import ReadState from '../ReadState'
 import { lastReadFailure, type ReadFailureInfo } from '../read-failure'
 import { holdsPlainViewingKey } from '../plain-key'
@@ -51,7 +52,7 @@ type Row = { v: Vault; src: Src; recordName?: string }
 
 /** What a click on the card belongs to instead of the card: its controls, its tips, its notices, and a
  *  badge's own words (`[data-tip]`), so a tap beside the veil on the amount is not a tap on the vault. */
-const CARD_OWN = 'button, a, input, select, textarea, [role="tooltip"], [data-tip], [role="note"]'
+const CARD_OWN = 'button, a, input, select, textarea, [role="tooltip"], [data-tip], [role="note"], [data-notice]'
 
 export default function Vaults() {
   const t = useT()
@@ -492,6 +493,7 @@ export default function Vaults() {
                 {v.secured === true && <TipButton id={`tip-${v.id}-secured`} className="rd-sectag safe" tip={t('vaults.securedHint')}>{t('vaults.securedBadge')}</TipButton>}
                 {v.secured === false && <TipButton id={`tip-${v.id}-secured`} className="rd-sectag open" tip={t('vaults.openHint')}><span aria-hidden="true">⚠ </span>{t('vaults.openBadge')}</TipButton>}
                 <h3>{v.name}</h3>
+                <SeatNotice vaultId={v.id} />
                 {plainKey[v.id] && <PlainKeyNotice vaultId={v.id} onSealed={() => setPlainKey((m) => ({ ...m, [v.id]: false }))} />}
                 <div className="rd-avatars">
                   {avatars.slice(0, 4).map((_, i) => <Identicon key={i} seed={memberSeed(v.id, i)} />)}

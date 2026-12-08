@@ -16,6 +16,8 @@ vi.mock('./signing', () => ({ decodeBundle: () => ({ keyPackage: {}, seat: 2 }) 
 vi.mock('./device-key', () => ({ devicePubHex: () => 'aa', deviceWriteKeyHex: () => 'bb' }))
 vi.mock('./vault-secret', () => ({ deriveReadKey: async () => new Uint8Array([1]) }))
 vi.mock('./wasm-pkg/konclave_wasm.js', () => ({ seatCertificateFromBundle: () => 'cert' }))
+const adopt = vi.hoisted(() => ({ calls: 0 }))
+vi.mock('./vault-receivers', () => ({ adoptVaultReceivers: async () => { adopt.calls++; return { state: 'verified' } } }))
 vi.mock('./helper', async (orig) => ({
   ...(await orig<typeof import('./helper')>()),
   registerReadKeyResult: async () => ({ ok: true }),
@@ -28,7 +30,10 @@ const { seatRefusal, noteSeatRegistered } = await import('./seat-registration')
 const { setUnlockedShare, clearUnlockedShare } = await import('./session')
 const { SeatNotice } = await import('./SeatNotice')
 const { I18nProvider } = await import('./i18n')
-const notice = () => render(<I18nProvider><SeatNotice vaultId={V} /></I18nProvider>)
+const notice = () => render(<I18nProvider><main><h1>Vault</h1><SeatNotice vaultId={V} /></main></I18nProvider>)
+const warning = () => document.querySelector('.banner-warn') as HTMLElement | null
+const status = () => document.querySelector('p[role="status"]') as HTMLElement
+const retryButton = () => screen.getByRole('button', { name: en['registration.seatRetry'] })
 
 const V = 'cd'.repeat(32)
 const share = { groupKey: new Uint8Array([3]) } as never
@@ -47,7 +52,7 @@ const unlock = async (answer: Answer) => {
   await settle()
 }
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); noteSeatRegistered(V); clearUnlockedShare(V); helper.calls = 0; helper.next = [] })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); noteSeatRegistered(V); clearUnlockedShare(V); helper.calls = 0; helper.next = []; adopt.calls = 0 })
 
 describe('a registration that did not land after an unlock is shown, with a way to try again', () => {
   const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -61,8 +66,15 @@ describe('a registration that did not land after an unlock is shown, with a way 
     await unlock(answer)
     expect(seatRefusal(V)).toBe(key)
     notice()
-    expect(screen.getByRole('alert').textContent).toContain(en[key])
-    expect(screen.getByRole('button', { name: en['registration.seatRetry'] })).toBeTruthy()
+    expect(warning()!.textContent).toContain(en[key])
+    // A server that did not answer is not urgent: announced politely. A refusal interrupts.
+    expect(warning()!.getAttribute('role')).toBe(key === 'registration.seatUnreached' ? 'status' : 'alert')
+    // The button is outside the live region, so pressing it does not re-read the warning, and it
+    // is described by the warning's text.
+    expect(warning()!.contains(retryButton())).toBe(false)
+    expect(retryButton().getAttribute('aria-describedby')).toBe(warning()!.id)
+    // A click on the notice belongs to it, not to the vault card it may sit in.
+    expect(warning()!.closest('[data-notice]')).toBeTruthy()
   })
 
   it('a retry that lands clears the notice, one registration per press', async () => {
@@ -72,14 +84,22 @@ describe('a registration that did not land after an unlock is shown, with a way 
     const before = helper.calls
     let land!: (v: unknown) => void
     helper.next = [new Promise((r) => { land = r })]
-    fireEvent.click(screen.getByRole('button', { name: en['registration.seatRetry'] }))
+    retryButton().focus()
+    fireEvent.click(retryButton())
     const busy = await screen.findByRole('button', { name: en['registration.seatRetrying'] }) as HTMLButtonElement
-    expect(busy.disabled).toBe(true)
+    // Not `disabled`: a disabled button drops the focus it holds to the page.
+    expect(busy.disabled).toBe(false)
+    expect(busy.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(busy)
     fireEvent.click(busy)
     await act(async () => { land({ ok: true }); await settle() })
     expect(helper.calls - before).toBe(1)
     expect(seatRefusal(V)).toBeNull()
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(warning()).toBeNull()
+    // The outcome is said in a status line that stayed mounted, and focus goes to the heading
+    // rather than falling to the page when the button goes away.
+    expect(status().textContent).toBe(en['registration.seatRetryDone'])
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Vault' }))
   })
 
   it('a retry that does not land keeps the notice and the button', async () => {
@@ -87,9 +107,14 @@ describe('a registration that did not land after an unlock is shown, with a way 
     await unlock({ failure: null })
     notice()
     helper.next = [{ failure: null }]
+    const before = helper.calls
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['registration.seatRetry'] })); await settle() })
+    await act(async () => { await settle(); await settle() })
+    // One press, one registration: a failed retry does not run again by itself.
+    expect(helper.calls - before).toBe(1)
     expect(seatRefusal(V)).toBe('registration.seatUnreached')
-    expect(screen.getByRole('button', { name: en['registration.seatRetry'] })).toBeTruthy()
+    expect(retryButton()).toBeTruthy()
+    expect(status().textContent).toBe(en['registration.seatRetryStill'])
   })
 
   it('without the share in this session, the retry asks for the passphrase instead', async () => {
@@ -100,7 +125,30 @@ describe('a registration that did not land after an unlock is shown, with a way 
     const before = helper.calls
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['registration.seatRetry'] })); await settle() })
     expect(helper.calls).toBe(before)
-    expect(screen.getByRole('alert').textContent).toContain(en['registration.seatRetryLocked'])
+    expect(status().textContent).toBe(en['registration.seatRetryLocked'])
+    // Once the share is back in the session, the same button registers: the locked answer is not
+    // kept past the press that got it.
+    setUnlockedShare(V, share)
+    helper.next = [{ ok: true }]
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+    expect(helper.calls).toBe(before + 1)
+    expect(seatRefusal(V)).toBeNull()
+  })
+
+  it('a retry that lands on a protocol-3 vault also checks its address, as the unlock does', async () => {
+    quiet()
+    const share3 = { cp: 3, groupKey: new Uint8Array([3]) } as never
+    helper.next = [{ failure: null }]
+    const d = deps() as unknown as { loadVault: () => Promise<unknown> }
+    d.loadVault = vi.fn(async () => share3)
+    await unlockWith(d as never, V, 'net', 'pass')
+    await settle()
+    expect(seatRefusal(V)).toBe('registration.seatUnreached')
+    notice()
+    helper.next = [{ ok: true }]
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+    expect(seatRefusal(V)).toBeNull()
+    expect(adopt.calls).toBe(1)
   })
 
   it('the unlock resolves before the registration does', async () => {
