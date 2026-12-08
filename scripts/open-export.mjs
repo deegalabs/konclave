@@ -80,7 +80,8 @@ export function envelopeOf(bundle) {
   // A newer version is said as that. This script cannot load the app's registry of formats (it must
   // open a backup with nothing else), so the list below is its own, and ui/src/export-versions.test.ts
   // holds it to the registry: the two must open the same versions.
-  if (Number.isInteger(bundle.version) && bundle.version > 2) {
+  // Above the registry's range (a u32) a version is unknown, not newer, as formatSupport says.
+  if (Number.isInteger(bundle.version) && bundle.version > 2 && bundle.version <= 0xffffffff) {
     throw new Refusal(`This export was made by a newer Konclave (export version ${bundle.version}); this tool reads v1 and v2. Use a newer copy of this tool, or open the export with an up-to-date Konclave.`)
   }
   const v1 = bundle.version === 1

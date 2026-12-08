@@ -119,6 +119,14 @@ describe('an export from a newer Konclave is reported as that (#642)', () => {
     for (const odd of [0, 1.5, '2', null]) {
       expect(() => envelopeOf({ ...f, version: odd })).toThrowError(/Unsupported export version/)
     }
+    // Outside the registry's range (a u32) a version is unknown to the registry, so the script does not
+    // call it newer either.
+    for (const big of [2 ** 32, Number.MAX_SAFE_INTEGER]) {
+      expect(formatSupport('vault-export', big)).toBe('unknown')
+      expect(() => envelopeOf({ ...f, version: big })).toThrowError(/Unsupported export version/)
+    }
+    expect(formatSupport('vault-export', 2 ** 32 - 1)).toBe('newer')
+    expect(() => envelopeOf({ ...f, version: 2 ** 32 - 1 })).toThrowError(/made by a newer Konclave/)
   })
 })
 
