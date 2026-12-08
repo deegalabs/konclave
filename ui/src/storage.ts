@@ -995,7 +995,7 @@ async function decodeV2(b: VaultExportV2, passphrase: string): Promise<DecodedIm
   }
   return {
     id, name: p.name, governance: p.governance, myName: p.myName, creatorName: p.creatorName,
-    groupKey: unhex(p.groupKey), address: addressText(p.address), roster: p.roster, createdAt: p.createdAt || Date.now(),
+    groupKey: unhex(p.groupKey), address: addressText(p.address), roster: p.roster, createdAt: importedCreatedAt(p.createdAt),
     share, accessSecret: p.accessSecret ? unhex(p.accessSecret) : undefined,
     peopleUnreadable: typeof p.peopleUnreadable === 'string' ? p.peopleUnreadable : undefined,
     beneficiaries: p.beneficiaries ?? undefined, // a list, or what an older tab exported (writeBeneficiaries reads it)
@@ -1070,7 +1070,7 @@ async function decodeV1(b: VaultExportV1, passphrase: string): Promise<DecodedIm
     // edit the file can change it, and the record's address is the one the screens show for deposits
     // over the coordinator's (A9). An empty one is filled by the coordinator's first answer, the same
     // first-answer trust as a record made before the address was kept (#501).
-    groupKey: unhex(groupKeyText), address: '', roster: v.roster, createdAt: v.createdAt || Date.now(),
+    groupKey: unhex(groupKeyText), address: '', roster: v.roster, createdAt: importedCreatedAt(v.createdAt),
     share: new Uint8Array(shareBuf), accessSecret,
     // Not the payee book either: in v1 it is cleartext, so an edited file could put an address of
     // its own under a payee's name. A member who restores an old backup adds payees again.
@@ -1197,6 +1197,9 @@ export async function importVault(
     // Whatever viewing key the export carried comes across with it, sealed (#599): an import that
     // decoded it and dropped it would restore the seat and quietly lose the vault (#214). The scan
     // floor is the same bargain (#480): decoding it and dropping it restores a wallet that starts at now.
+    // The floor is kept as the backup gives it, not bounded here: a backup this app makes is bounded
+    // when it is made (`exportVault`), and the next backup made from this record is bounded again. A
+    // backup made before that check is the known limit the release notes name (make a new backup).
     ...(d.ufvk ? await sealUfvk(key, d.ufvk) : {}),
     ...(d.birthday !== undefined ? { birthday: d.birthday } : {}),
     ...(d.changeReceiver ? { changeReceiver: d.changeReceiver } : {}),
@@ -1321,6 +1324,16 @@ export async function recordChangeReceiver(id: string, receiver: unknown): Promi
  * scan time. A record with no usable creation time has no ceiling: the floor passes, with a warning.
  * The wasm must be ready (`ensureWasm`).
  */
+// A backup's creation time bounds the scan floor its restore may keep (`boundedFloor`), so it is read
+// as a time: a missing, non-numeric or future one (more than a day past this device's clock) becomes 0,
+// which bounds nothing and says so, instead of "now", which would pass as a real creation time. How
+// early is too early is decided once, in the module (`floorCeiling` answers -1 before Orchard).
+function importedCreatedAt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= Date.now() + 86_400_000
+    ? value
+    : 0
+}
+
 function boundedFloor(id: string, birthday: number | undefined, createdAt: number): number | undefined {
   if (birthday === undefined) return undefined
   const ceiling = floorCeiling(createdAt)

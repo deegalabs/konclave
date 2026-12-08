@@ -282,6 +282,14 @@ export function examine(payload, v1 = false) {
 const yes = (v) => (v ? '  yes' : '  NO')
 
 /** The report, one string per block the program prints. */
+/** The creation time beside the scan floor: the app bounds the floor by it, so a reader comparing the
+ *  two can see a floor that sits after the vault was made. */
+export function createdText(createdAt) {
+  return typeof createdAt === 'number' && Number.isFinite(createdAt) && createdAt > 0
+    ? `vault created ${new Date(createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+    : 'no creation time recorded'
+}
+
 export function reportLines(bundle, env, v1, payload, showSecrets = false) {
   const { share, quorum, problems } = examine(payload, v1)
   const lines = []
@@ -307,7 +315,7 @@ export function reportLines(bundle, env, v1, payload, showSecrets = false) {
     the vault's address         ${v1 ? '  from the coordinator on first use' : yes(payload.address)}
     the viewing key (#447)      ${yes(payload.ufvk)}
     the scan floor (#480)       ${yes(payload.birthday !== undefined)}${
-  payload.birthday !== undefined ? `   (block ${payload.birthday})` : ''
+  payload.birthday !== undefined ? `   (block ${payload.birthday}, ${createdText(payload.createdAt)})` : ''
 }
     the read secret (#388)      ${yes(payload.accessSecret)}
 `)

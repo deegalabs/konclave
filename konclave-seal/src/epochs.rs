@@ -311,6 +311,23 @@ pub struct HeightBounds {
 /// record stamped 0, or a damaged one) has no ceiling to give.
 pub const FLOOR_EPOCH_UNIX: i64 = 1_653_955_200;
 
+/// The NU5 activation height on mainnet, where Orchard begins. No vault has a note below it, so a
+/// ceiling that would land below it bounds nothing ([`Table::floor_ceiling`] gives `None`).
+const NU5_HEIGHT: u32 = 1_687_104;
+
+/// The fixed part of the margin a creation time is moved back by before it becomes a ceiling, in
+/// seconds: two days, so a device clock set up to a day ahead, plus any time-zone error, still
+/// lands below the real height (the lowest tolerance over every block measured since the NU7
+/// anchor is 47.9 h).
+const CEILING_MARGIN_S: i64 = 48 * 3_600;
+
+/// The growing part of the same margin: one second per this many since the anchor (1%), so a
+/// sustained drift of the chain from its nominal spacing below 1% does not lift the ceiling above
+/// the real height. The same rate as [`SLACK_GROWTH`] uses for the window, kept apart on purpose:
+/// this margin starts two days wide because a ceiling that lands too high hides notes, while a
+/// window that is too wide only accepts more.
+const CEILING_DRIFT: i64 = 100;
+
 /// The margin, in blocks at the anchor's spacing, a clock's estimate is widened by: this many, plus
 /// one per [`SLACK_GROWTH`] blocks since the anchor (the chain drifts from its nominal spacing).
 const SLACK_BLOCKS: u32 = 144;
@@ -468,7 +485,11 @@ impl Table {
 
     /// The height a clock reading corresponds to, walking the rows from the anchor at each row's own
     /// spacing. Monotonic in `t`: every spacing is positive. Before the anchor it extends backwards
-    /// at the anchor row's spacing (callers decide what a clock before the anchor means).
+    /// at the anchor row's spacing (callers decide what a clock before the anchor means). That
+    /// backward branch is right for the window ([`Table::height_bounds`]), where the faster spacing
+    /// keeps `lo` low; it is NOT what [`Table::floor_ceiling`] uses, which walks back through every
+    /// row at the row's own spacing ([`Table::height_back`]). Do not unify the two: counting back at
+    /// the slower spacing here would raise `lo` just after an anchor.
     pub fn height_at(&self, t: i64) -> u32 {
         let a = self.anchor;
         let mut spacing = self.anchor_epoch().spacing_s.max(1);
@@ -503,18 +524,64 @@ impl Table {
         spacing * i64::from(SLACK_BLOCKS + since.div_ceil(SLACK_GROWTH))
     }
 
+    /// The height a clock reading BEFORE the anchor corresponds to, counted back from the anchor
+    /// through every row at that row's own spacing, and below the first row at the first row's
+    /// spacing (as [`Table::epoch_of`] reads below the table). Rounds the count of blocks up, so it
+    /// errs low. Every row before the mainnet anchor came at 75 s or slower (measured from NU5 to the
+    /// anchor: 75.32 to 75.37 s on average), so it lands at or below the real height.
+    fn height_back(&self, t: i64) -> u32 {
+        let (mut h, mut at) = (i64::from(self.anchor.height), self.anchor.unix);
+        loop {
+            // The row holding the blocks just below `h`.
+            let below = u32::try_from((h - 1).max(0)).unwrap_or(0);
+            let row = self.epoch_of(below);
+            let spacing = row.spacing_s.max(1);
+            let start = i64::from(row.activation_height);
+            if start < h {
+                let reaches = at - (h - start) * spacing;
+                if t < reaches {
+                    h = start;
+                    at = reaches;
+                    continue;
+                }
+            }
+            // Inside this row, or below the first row: count back at this row's spacing.
+            let back = (at - t + spacing - 1) / spacing;
+            return h.saturating_sub(back).clamp(0, i64::from(u32::MAX)) as u32;
+        }
+    }
+
+    /// How far back [`Table::floor_ceiling`] moves a creation time, in seconds: the window's
+    /// [`Table::slack`], or two days plus 1% of the time since the anchor, whichever is larger (the
+    /// second always is today; the first guards a smaller constant later). Divides before it
+    /// multiplies and rounds up, so a far-future time cannot overflow.
+    fn ceiling_margin(&self, created_unix: i64) -> i64 {
+        let since = created_unix.saturating_sub(self.anchor.unix).max(0);
+        let drift = since / CEILING_DRIFT + i64::from(since % CEILING_DRIFT != 0);
+        self.slack(created_unix)
+            .max(CEILING_MARGIN_S.saturating_add(drift))
+    }
+
     /// The highest scan floor a vault first recorded at `created_unix` (the device's own clock when
-    /// it saved the record) may carry: `height_at(created_unix - slack)`. A vault has no note below
-    /// the height of its creation, so a floor above this would make a restored wallet scan past the
-    /// vault's own notes and show nothing, while a floor below it only costs scan time. So it errs
-    /// low: before the anchor it counts back at the anchor row's 25 s while the chain ran at 75 s,
-    /// which lands below the real height, never above. `None` for a time before Orchard
-    /// ([`FLOOR_EPOCH_UNIX`]): a record with no usable creation time, which bounds nothing.
+    /// it saved the record) may carry. A vault has no note below the height of its creation, so a
+    /// floor above this would make a restored wallet scan past the vault's own notes and show
+    /// nothing, while a floor below it only costs scan time. So it errs low: the creation time is
+    /// moved back by [`Table::ceiling_margin`] (a clock up to about two days ahead, a drift below
+    /// 1%), then turned into a height forward from the anchor at each row's spacing, or back from it
+    /// through every row at that row's spacing ([`Table::height_back`]). `None` for a time before
+    /// Orchard ([`FLOOR_EPOCH_UNIX`]), or one whose ceiling lands below NU5: a record with no usable
+    /// creation time, which bounds nothing.
     pub fn floor_ceiling(&self, created_unix: i64) -> Option<u32> {
         if created_unix < FLOOR_EPOCH_UNIX {
             return None;
         }
-        Some(self.height_at(created_unix - self.slack(created_unix)))
+        let t = created_unix.saturating_sub(self.ceiling_margin(created_unix));
+        let c = if t < self.anchor.unix {
+            self.height_back(t)
+        } else {
+            self.height_at(t)
+        };
+        (c >= NU5_HEIGHT).then_some(c)
     }
 
     /// The heights a transaction built now may honestly sit at, from the DEVICE's clock alone:
@@ -968,36 +1035,149 @@ mod tests {
         }
     }
 
+    /// Block heights and header times read from the chain (api.blockchair.com raw blocks, 2026-12-08,
+    /// the anchor also from three lightwalletd servers): from before NU6.3 to the measured tip, with
+    /// the stretch just after NU7 where the difficulty change left the chain up to 191 blocks behind
+    /// 25 s, the lowest margin of the whole range.
+    const MEASURED: [(u32, i64); 15] = [
+        (3_400_000, 1_783_127_340),
+        (3_428_143, 1_785_247_643),
+        (3_450_000, 1_786_894_060),
+        (3_475_000, 1_788_778_632),
+        (3_500_000, 1_790_662_825),
+        (3_525_000, 1_792_546_164),
+        (NU7_HEIGHT, 1_793_932_442),
+        (3_543_800, 1_793_946_312),
+        (3_544_000, 1_793_951_372),
+        (3_544_500, 1_793_964_102),
+        (3_545_000, 1_793_976_572),
+        (3_546_000, 1_794_002_108),
+        (3_547_000, 1_794_026_502),
+        (3_590_000, 1_795_101_932),
+        (3_635_269, 1_796_233_973),
+    ];
+
     #[test]
     fn a_scan_floor_ceiling_sits_below_every_measured_block_of_its_time() {
-        // The NU6.3 activation (before the anchor, when blocks came every 75 s), the anchor, the ZIP
-        // 2009 switch and the measured tip: the ceiling at each block's time is below its height.
-        for (height, unix) in [
-            (3_428_143, 1_785_247_643),
-            (NU7_HEIGHT, 1_793_932_442),
-            (3_590_000, 1_795_101_932),
-            (3_635_269, 1_796_233_973),
-        ] {
+        for (height, unix) in MEASURED {
             let c = MAINNET.floor_ceiling(unix).expect("a time after Orchard");
-            assert!(c < height, "{c} at {unix} is not below {height}");
+            assert!(c <= height, "{c} at {unix} is above {height}");
         }
-        // Before the anchor it errs low by the spacing it counts back at: a vault made at NU6.3 is
-        // bounded about 232,000 blocks below the real height (extra scan time), never above it.
-        let aug = MAINNET.floor_ceiling(1_785_247_643).unwrap();
-        assert!(3_428_143 - aug > 100_000);
+    }
+
+    #[test]
+    fn a_scan_floor_ceiling_holds_against_a_device_clock_a_day_ahead() {
+        // The most natural manual error, a date set one day ahead, at every measured block: the
+        // ceiling still lands at or below the real height, just after NU7 included.
+        for (height, unix) in MEASURED {
+            let c = MAINNET.floor_ceiling(unix + 86_400).unwrap();
+            assert!(c <= height, "+24 h: {c} at {unix} is above {height}");
+        }
+    }
+
+    #[test]
+    fn a_scan_floor_ceiling_is_pinned_at_the_measured_blocks() {
+        // Exact values, so a change in what a restore scans goes red; the two tests above catch a
+        // ceiling above the real height, these catch one that drifts in either direction.
+        let pins: Vec<(u32, u32)> = MEASURED
+            .iter()
+            .map(|&(h, t)| (h, MAINNET.floor_ceiling(t).unwrap()))
+            .collect();
+        assert_eq!(
+            pins,
+            vec![
+                (3_400_000, 3_397_032),
+                (3_428_143, 3_425_303),
+                (3_450_000, 3_447_255),
+                (3_475_000, 3_472_383),
+                (3_500_000, 3_497_506),
+                (3_525_000, 3_522_617),
+                (NU7_HEIGHT, 3_541_101),
+                (3_543_800, 3_541_284),
+                (3_544_000, 3_541_350),
+                (3_544_500, 3_541_518),
+                (3_545_000, 3_541_683),
+                (3_546_000, 3_542_020),
+                (3_547_000, 3_542_342),
+                (3_590_000, 3_582_804),
+                (3_635_269, 3_627_633),
+            ]
+        );
+    }
+
+    #[test]
+    fn before_the_anchor_a_scan_floor_ceiling_counts_back_at_each_rows_own_spacing() {
+        // Three rows, the anchor inside the newest: a time in the oldest row is counted at 75 s
+        // there, 50 s through the middle row and 25 s from the anchor back to its row's start.
+        const THREE: Table = Table {
+            epochs: &[
+                Epoch {
+                    activation_height: 2_000_000,
+                    branch_id: NU63,
+                    tx_version: 6,
+                    version_group_id: 0xD884_B698,
+                    spacing_s: 75,
+                    expiry_delta: 40,
+                },
+                Epoch {
+                    activation_height: 2_100_000,
+                    branch_id: 1,
+                    tx_version: 6,
+                    version_group_id: 0xD884_B698,
+                    spacing_s: 50,
+                    expiry_delta: 80,
+                },
+                Epoch {
+                    activation_height: 2_200_000,
+                    branch_id: NU7,
+                    tx_version: 6,
+                    version_group_id: 0xD884_B698,
+                    spacing_s: 25,
+                    expiry_delta: 120,
+                },
+            ],
+            fees: MAINNET.fees,
+            anchor: Anchor {
+                height: 2_201_000,
+                unix: 2_000_000_000,
+            },
+        };
+        let at_2_2m = 2_000_000_000 - 1_000 * 25;
+        let at_2_1m = at_2_2m - 100_000 * 50;
+        assert_eq!(THREE.height_back(at_2_2m), 2_200_000);
+        assert_eq!(THREE.height_back(at_2_1m), 2_100_000);
+        assert_eq!(THREE.height_back(at_2_1m - 750), 2_099_990);
+        // Below the first row it goes on at the first row's spacing, never stopping at its start.
+        assert_eq!(THREE.height_back(at_2_1m - 100_000 * 75 - 7_500), 1_999_900);
+        // A part of a block counts as a whole one: it errs low.
+        assert_eq!(THREE.height_back(at_2_2m - 1), 2_199_999);
+        // On mainnet, a vault from before NU6.3 is bounded below its block, not near NU6.3.
+        assert!(MAINNET.floor_ceiling(1_783_127_340).unwrap() <= 3_400_000);
     }
 
     #[test]
     fn a_scan_floor_ceiling_rises_with_time_and_refuses_a_time_before_orchard() {
         assert_eq!(MAINNET.floor_ceiling(0), None);
         assert_eq!(MAINNET.floor_ceiling(FLOOR_EPOCH_UNIX - 1), None);
-        assert!(MAINNET.floor_ceiling(FLOOR_EPOCH_UNIX).is_some());
+        // A time whose ceiling would land below NU5 bounds nothing either: no vault has a note there.
+        assert_eq!(MAINNET.floor_ceiling(FLOOR_EPOCH_UNIX), None);
+        let first = MAINNET
+            .floor_ceiling(FLOOR_EPOCH_UNIX + 30 * 86_400)
+            .unwrap();
+        assert!(first >= 1_687_104);
         let mut prev = 0;
+        for t in (FLOOR_EPOCH_UNIX + 30 * 86_400..1_785_000_000_i64).step_by(86_399) {
+            let c = MAINNET.floor_ceiling(t).unwrap();
+            assert!(c >= prev, "{c} below {prev} at {t}");
+            prev = c;
+        }
         for t in (1_785_000_000..1_797_000_000_i64).step_by(3_601) {
             let c = MAINNET.floor_ceiling(t).unwrap();
             assert!(c >= prev, "{c} below {prev} at {t}");
             prev = c;
         }
+        // A far-future time does not overflow: it saturates.
+        assert_eq!(MAINNET.floor_ceiling(i64::MAX), Some(u32::MAX));
     }
 
     #[test]

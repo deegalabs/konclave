@@ -287,6 +287,19 @@ describe('storage - portable vault export/import (v2 opaque + v1 compat, #214/#3
     return { file: { format: 'konclave-vault-export', version: 1, exportedAt: Date.now(), vault: { id: id ?? gk, name: 'Family', groupKey: gk, roster: ['A', 'B'], createdAt: 1, salt: hx(salt), iv: hx(iv), cipher: hx(cipher), ...extra } }, gk, iv: hx(iv), cipher: hx(cipher) }
   }
 
+  it('a v1 with no usable creation time restores with none, not with the time of the restore', async () => {
+    for (const createdAt of [undefined, 0, -5, 'yesterday', Number.NaN]) {
+      const { file, gk } = await genuineV1({ createdAt })
+      const meta = await importVault(parseVaultExport(JSON.stringify(file)), pass)
+      expect((await loadVault(gk, pass)).createdAt, String(createdAt)).toBe(0)
+      await deleteVault(meta.id)
+    }
+    const { file, gk } = await genuineV1({ createdAt: 1_700_000_000_000 })
+    await importVault(parseVaultExport(JSON.stringify(file)), pass)
+    expect((await loadVault(gk, pass)).createdAt).toBe(1_700_000_000_000)
+    await deleteVault(gk)
+  })
+
   it('refuses a v1 whose vault id is not its group key', async () => {
     // Edited in the clear: the seat would restore under another vault's id, whose address Add funds
     // shows, while the fingerprint (from the group key) stayed the member's own (#610 closing check).
@@ -1259,6 +1272,7 @@ describe('a scan floor is never above the vault\'s own creation (#1224)', () => 
   const ID = '0a'.repeat(32)
   const PASS = 'river stone maple lantern'
   const AT_TIP = 1_796_233_973_000 // block 3,635,269 was mined at this time (measured)
+  const CEILING_AT_TIP = 3_627_633 // the ceiling konclave-seal pins for that time
   const at = async <T>(ms: number, run: () => Promise<T>): Promise<T> => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(ms)
     try {
@@ -1287,29 +1301,35 @@ describe('a scan floor is never above the vault\'s own creation (#1224)', () => 
     await madeAt(AT_TIP)
     await recordVerifiedReceivers(ID, 'a', 'c', 'HELD', undefined, 9_999_999)
     const floor = (await floorOf())!
-    expect(floor).toBeLessThan(3_635_269)
-    expect(floor).toBeGreaterThan(3_600_000)
+    expect(floor).toBe(CEILING_AT_TIP)
   })
 
   it('a backup never carries a served floor above the creation height', async () => {
     // The backup's viewing-key path hands the export a served floor, with none recorded.
     await madeAt(AT_TIP)
     const floor = (await restored(await exportVault(ID, PASS, 'stored', 9_999_999)))!
-    expect(floor).toBeLessThan(3_635_269)
-    expect(floor).toBeGreaterThan(3_600_000)
+    expect(floor).toBe(CEILING_AT_TIP)
   })
 
   it('a record that already holds a floor too high is bounded in the next backup made from it', async () => {
-    // How such a record exists: an older backup restored keeps its own floor. Made here from a record
-    // with no creation time (unbounded), restored on a device whose clock stamps it at the tip.
-    await quiet(async () => {
-      await madeAt(0)
-      await recordVerifiedReceivers(ID, 'a', 'c', 'HELD', undefined, 9_999_999)
-      const old = await exportVault(ID, PASS)
-      await at(AT_TIP, () => importVault(old, PASS, { overwrite: true }))
+    // How such a record exists: an app from before this check kept the floor it was served, and a
+    // restore keeps a backup's floor as it is. Written here as that record, a real creation time and
+    // a floor never bounded.
+    await madeAt(AT_TIP)
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('konclave', 1)
+      req.onerror = () => reject(req.error)
+      req.onsuccess = () => {
+        const tx = req.result.transaction('vaults', 'readwrite')
+        const store = tx.objectStore('vaults')
+        const g = store.get(ID)
+        g.onsuccess = () => store.put({ ...g.result, birthday: 9_999_999 })
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error)
+      }
     })
-    expect(await floorOf(), 'precondition: the restore kept the backup\'s floor').toBe(9_999_999)
-    expect((await restored(await exportVault(ID, PASS)))!).toBeLessThan(3_635_269)
+    expect(await floorOf(), 'precondition: the record holds the floor it was served').toBe(9_999_999)
+    expect((await restored(await exportVault(ID, PASS)))!).toBe(CEILING_AT_TIP)
   })
 
   it('a floor at or below the ceiling passes unchanged', async () => {
@@ -1319,6 +1339,19 @@ describe('a scan floor is never above the vault\'s own creation (#1224)', () => 
     expect(await restored(await exportVault(ID, PASS, 'stored', 3_459_814))).toBe(3_459_814)
   })
 
+  it('a backup whose creation time is past this device\'s clock restores with none, and its floor is not taken as bounded', async () => {
+    const DAY = 86_400_000
+    await at(AT_TIP + 2 * DAY, () => saveVault(ID, { ...data, groupKey: new Uint8Array(32).fill(10), address: '', cp: 3 }, PASS))
+    const ahead = await exportVault(ID, PASS)
+    await at(AT_TIP, () => importVault(ahead, PASS, { overwrite: true }))
+    expect((await loadVault(ID, PASS)).createdAt).toBe(0)
+    // Within a day of the clock is a clock that runs a little fast, and is kept.
+    await at(AT_TIP + DAY / 2, () => saveVault(ID, { ...data, groupKey: new Uint8Array(32).fill(10), address: '', cp: 3 }, PASS))
+    const near = await exportVault(ID, PASS)
+    await at(AT_TIP, () => importVault(near, PASS, { overwrite: true }))
+    expect((await loadVault(ID, PASS)).createdAt).toBe(AT_TIP + DAY / 2)
+  })
+
   it('a record with no usable creation time keeps the floor it is given, and says so', async () => {
     const warned = await quiet(async () => {
       await madeAt(0)
@@ -1326,6 +1359,7 @@ describe('a scan floor is never above the vault\'s own creation (#1224)', () => 
     })
     expect(await floorOf()).toBe(9_999_999)
     expect(warned.some((w) => w.includes(ID.slice(0, 8)))).toBe(true)
+    expect(warned.every((w) => !w.includes(ID))).toBe(true)
   })
 })
 
