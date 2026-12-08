@@ -541,17 +541,18 @@ export async function actingAs(vaultId: string): Promise<ActingAs> {
   return name ? { ok: true, seat, name } : { ok: false, why: 'no-seat-name' }
 }
 
-/** The proof for a proposal under `who`'s name, or `null` when the device now holds another seat than
- *  the one the name was read for (the share changed between the two reads). Then nothing is sent: an
- *  unsigned proposal is accepted by a vault without signed actions, under a name this seat does not
- *  hold. `undefined` is "could not sign" as ever (`writeProof`), which is not this case. */
-async function proposeProof(vaultId: string, who: { seat: number; name: string }): Promise<{ proof: WriteProof | undefined } | null> {
+/** The proof for a proposal or a vote under `who`'s name, or `null` when the device now holds another
+ *  seat than the one the name was read for (the share changed between the two reads). Then nothing is
+ *  sent: an unsigned write is accepted by a vault without signed actions, under a name this seat does
+ *  not hold. `undefined` is "could not sign" as ever (`writeProof`), which is not this case. */
+async function seatProof(vaultId: string, who: { seat: number; name: string }, action: 'propose' | 'approve' | 'refuse', target: string): Promise<{ proof: WriteProof | undefined } | null> {
   const share = getUnlockedShare(vaultId)
   let held: number | undefined
   try { held = share ? decodeBundle(share).seat : undefined } catch { held = undefined }
   if (held !== who.seat) return null
-  return { proof: await writeProof(vaultId, 'propose', who.name) }
+  return { proof: await writeProof(vaultId, action, target) }
 }
+const proposeProof = (vaultId: string, who: { seat: number; name: string }) => seatProof(vaultId, who, 'propose', who.name)
 
 /** What a refused payment or payroll proposal reads as, from the coordinator's failure. ONE reading for
  *  both callers (#575): the second caller missing a branch is how a refusal ends up untranslated. */
@@ -699,7 +700,7 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   if (tooLarge) return tooLargeText(t, tooLarge)
   const refused = refusalFromError(error)
   if (refused) return t(refusalKey(refused, 'payment'))
-  // #591: this device could not say who it proposes as; the reason is the message.
+  // #591, #660: this device could not say whose name it proposes or votes under; the reason is the message.
   if (error === 'proposer unresolved' && detail && detail in ACTING_KEYS) return t(ACTING_KEYS[detail as keyof typeof ACTING_KEYS])
   if ((error ?? '').toLowerCase() === TOO_MANY_ACTIONS) return t('error.tooLarge')
   const e = (error ?? '').toLowerCase()
@@ -1258,12 +1259,17 @@ export function voteFailure(f: { status: number; error?: string; code?: string }
 export async function voteProposal(
   shown: string | null,
   id: string,
-  member: string,
   approve: boolean,
 ): Promise<CreateResult> {
   // Before anything is signed or sent: the vault the screen showed, or no vote is cast.
   const sv = shownVault(shown)
   if (!sv.ok) return refusedVault(sv)
+  // The name a vote goes out under is the seat's served name, read now, by the same reader as a
+  // proposal (#591). Never the device's stored `myName`: after a rename on another device it is the
+  // old name, and the coordinator refuses it as not this seat's (#660).
+  const who = await actingAs(sv.id)
+  if (!who.ok) return { ok: false, error: 'proposer unresolved', detail: who.why }
+  const member = who.name
   if (NET) {
     const vid = sv.id
     // #288: sign the vote when this device holds its share unlocked. Absent (locked, or a vault
@@ -1274,8 +1280,9 @@ export async function voteProposal(
     // undefined only when this device genuinely cannot - locked, or holding no share for this
     // vault. The old version wrapped a bare `signGovernanceWrite` in a silent catch, so a WASM
     // module that had never been loaded looked exactly like a locked device.
-    const proof = await writeProof(vid, approve ? 'approve' : 'refuse', id)
-    const p = await netVote(vid, id, member, approve, proof)
+    const signed = await seatProof(vid, who, approve ? 'approve' : 'refuse', id)
+    if (!signed) return { ok: false, error: 'proposer unresolved', detail: 'locked' }
+    const p = await netVote(vid, id, member, approve, signed.proof)
     if (p) return { ok: true, proposal: mapNetProposal(p) }
     return { ok: false, error: voteFailure(lastHelperPostFailure()) }
   }
