@@ -252,6 +252,33 @@ describe('what a press on "Try again" leads to, read from its own answer (#588 r
     expect(status().textContent).toBe('')
   })
 
+  it('a seat registered without a press drops the last press\'s outcome, in a list too', async () => {
+    quiet()
+    await unlock3()
+    notice({ quiet: true })
+    helper.next = [{ failure: { status: 409, code: 'seat_needs_proof' } }]
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+    expect(status().textContent).toBe(en['registration.seatNeedsProof'])
+    act(() => noteSeatRegistered(V))
+    // Nothing is stored and nothing is said: the notice goes, and no stale refusal is left behind.
+    expect(document.querySelector('p[role="status"]')).toBeNull()
+  })
+
+  it('on a vault screen a coded refusal hands focus to the shell\'s reason, not to this line', async () => {
+    quiet()
+    await unlock3()
+    const r = notice()
+    retryButton().focus()
+    helper.next = [{ failure: { status: 409, code: 'seat_needs_proof' } }]
+    // The shell's alert appears with the code (Layout, data-seat-reason); stand it in beside the notice.
+    const reason = document.createElement('p')
+    reason.tabIndex = -1
+    reason.setAttribute('data-seat-reason', '')
+    r.container.prepend(reason)
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+    expect(document.activeElement).toBe(reason)
+  })
+
   it('a warning that changes cause is a new node, so a reader hears the new one', async () => {
     quiet()
     await unlock({ failure: null })

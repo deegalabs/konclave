@@ -397,7 +397,7 @@ export default function Layout() {
             401 - and `unlockNonce` so they refetch the moment it opens. Outlet context rather than
             a new provider: this is one value going one level down. */}
         {refusedCode && (
-          <p className="unlock-err" role="alert">{t(seatCodeKey(refusedCode))}</p>
+          <p className="unlock-err" role="alert" tabIndex={-1} data-seat-reason="">{t(seatCodeKey(refusedCode))}</p>
         )}
         {!decided && !locked && <p className="hint" role="status">{t('common.loading')}</p>}
         {decided && !locked && <Outlet context={{ locked: false, unlockNonce, live } satisfies VaultLockContext} />}

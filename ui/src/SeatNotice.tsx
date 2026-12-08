@@ -3,7 +3,7 @@ import { BannerWarn } from './components'
 import { seatCodeKey } from './conclude-registration'
 import { useT } from './i18n'
 import { focusHeading, routeHeading } from './route-heading'
-import { seatRefusal, seatRefusalCode, useSeatRefusal } from './seat-registration'
+import { seatRefusal, seatRefusalCode, useSeatRefusal, useSeatRefusalCode } from './seat-registration'
 import { retrySeatRegistration } from './unlock'
 
 type Said = { text: string; warn: boolean } | null
@@ -20,16 +20,20 @@ type Said = { text: string; warn: boolean } | null
 export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null; quiet?: boolean }) {
   const t = useT()
   const key = useSeatRefusal(vaultId)
+  // The whole store, coded refusals included: a line about the last press must follow it both ways.
+  const code = useSeatRefusalCode(vaultId)
+  const stored = key ?? code ?? null
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<Said>(null)
   // Reset while rendering, so another vault's sentence is never shown for a paint.
   const [forVault, setForVault] = useState(vaultId)
-  const [lastKey, setLastKey] = useState(key)
+  const [lastStored, setLastStored] = useState(stored)
   if (forVault !== vaultId) { setForVault(vaultId); setSaid(null) }
-  if (lastKey !== key) {
-    setLastKey(key)
-    // A warning that comes back later is a new state: the last press's outcome no longer holds.
-    if (!lastKey && key && !busy) setSaid(null)
+  if (lastStored !== stored) {
+    setLastStored(stored)
+    // A refusal that comes or goes without a press (an unlock, a resumed creation) is a new state:
+    // the last press's outcome no longer holds.
+    if (!busy && (!lastStored || !stored)) setSaid(null)
   }
   const textId = useId()
   const wrap = useRef<HTMLDivElement>(null)
@@ -40,8 +44,11 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
     if (!focusHere.current || busy || !said) return
     focusHere.current = false
     const at = document.activeElement
-    if (!at || at === document.body) status.current?.focus()
-  }, [busy, said, key])
+    // On a vault's screen a coded refusal is said by the shell (`data-seat-reason`): focus goes to that
+    // reason, so moving focus does not cut it off; elsewhere to this notice's own line.
+    const reason = quiet ? null : document.querySelector<HTMLElement>('[data-seat-reason]')
+    if (!at || at === document.body) (reason ?? status.current)?.focus()
+  }, [busy, said, key, quiet])
   if (!vaultId || (!key && !said && !busy)) return null
   const retry = async () => {
     if (busy) return
@@ -64,8 +71,8 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
         }
         return
       }
-      const code = seatRefusalCode(vaultId)
-      if (code !== undefined) setSaid({ text: t(quiet ? seatCodeKey(code) : 'registration.seatRetryNotYet'), warn: true })
+      const coded = seatRefusalCode(vaultId)
+      if (coded !== undefined) setSaid({ text: t(quiet ? seatCodeKey(coded) : 'registration.seatRetryNotYet'), warn: true })
       else if (now === null || now === 'registration.seatUnreached') setSaid({ text: t('registration.seatRetryStill'), warn: false })
       // On the vault list the warning is not live, so the line says the refusal itself.
       else setSaid({ text: t(quiet ? now : 'registration.seatRetryNotYet'), warn: true })
