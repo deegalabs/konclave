@@ -309,7 +309,7 @@ describe('what a press on "Try again" leads to, read from its own answer (#588 r
     const button = retryButton()
     button.focus()
     helper.next = [{ failure: { status: 409, code: 'seat_needs_proof' } }]
-    let done!: Promise<void>
+    let done!: Promise<unknown>
     act(() => { fireEvent.click(button); done = settle() })
     // The coded refusal lands before the press ends: the banner goes, the button must not.
     act(() => noteSeatRefused(V, 'registration.seatRefused', 'seat_needs_proof'))
