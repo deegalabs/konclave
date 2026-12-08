@@ -110,6 +110,20 @@ describe('the vault\'s own address is refused before a proposal, by the gate\'s 
     expect(screen.queryByText(en('rec.shieldedOk'))).toBeNull()
   })
 
+  it('Payroll: a good line beside one to the vault keeps submit closed and says why', async () => {
+    shell(<NewPayroll />)
+    await fill(PAYEE, '0.0000')
+    fireEvent.click(await screen.findByText(en('payroll.addRow')))
+    const boxes = screen.getAllByRole('combobox')
+    fireEvent.change(boxes[1]!, { target: { value: OWN } })
+    fireEvent.click(screen.getByRole('option'))
+    fireEvent.change(screen.getAllByPlaceholderText('0.0000')[1]!, { target: { value: '0.01' } })
+    expect(await screen.findByText(en('payroll.cellOwnVault'))).toBeTruthy()
+    // The good line must not send the payroll without the refused one.
+    expect(submit().disabled).toBe(true)
+    expect(screen.getByText(en('payroll.errFixRows'))).toBeTruthy()
+  })
+
   it('Payroll: a line to another address is not flagged', async () => {
     shell(<NewPayroll />)
     await fill(PAYEE, '0.0000')
