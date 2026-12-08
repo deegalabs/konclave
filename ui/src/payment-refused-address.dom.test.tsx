@@ -99,6 +99,7 @@ describe('an address the vault cannot pay closes Propose and says why (#294)', (
     expect(screen.getByText(en('payment.toUnknown'))).toBeTruthy()
     await proposerKnown()
     expect(propose().disabled).toBe(true)
+    expect(propose().getAttribute('aria-describedby')).toContain('pay-to-refused')
   })
 
   it('a unified address with an amount the vault holds: Propose opens', async () => {
