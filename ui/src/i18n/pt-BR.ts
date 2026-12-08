@@ -863,6 +863,7 @@ export const ptBR: Record<string, string> = {
   // New payment (also shared by payroll: payment.fromVault, payment.proposingAs)
   'payment.errNoAddress': 'Informe o endereço de destino.',
   'payment.toSapling': 'Este é um endereço blindado antigo (Sapling), que este cofre não consegue pagar. Peça um endereço que começa com u1.',
+  'payment.toOwnVault': 'Este é o endereço do próprio cofre. Um pagamento para ele não pode ser assinado, porque o cofre estaria pagando a si mesmo. Use o endereço da pessoa ou conta que você está pagando.',
   'payment.toTransparent': 'Este é um endereço transparente, e este cofre paga só endereços blindados. Peça um endereço que começa com u1.',
   'payment.toUnknown': 'Este não é um endereço que este cofre consiga pagar. Confira, ou escolha outro beneficiário.',
   'payment.title': 'Novo pagamento',
@@ -991,6 +992,7 @@ export const ptBR: Record<string, string> = {
   'payroll.namePlaceholder': 'nome',
   'payroll.cellPublic': 'público',
   'payroll.cellSapling': 'endereço blindado antigo (Sapling) · peça um que começa com u1',
+  'payroll.cellOwnVault': 'endereço do próprio cofre · um pagamento para ele não pode ser assinado',
   'payroll.cellTransparent': 'endereço transparente · peça um endereço que começa com u1',
   'payroll.memoPublicPlaceholder': 'sem memo (público)',
   'payroll.memoPlaceholder': 'holerite…',

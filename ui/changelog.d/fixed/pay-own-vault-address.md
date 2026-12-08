@@ -1,0 +1,1 @@
+- **The payment and payroll screens refuse the vault's own address before a proposal.** A payment to the vault's own receive address could be proposed and approved, and then every device declined to sign it. Both screens now say so on the field or the line, and keep the proposal button closed, using the same record of the vault's addresses the devices check at signing.

@@ -8,6 +8,7 @@ import { addBeneficiary, addressRefusal, classifyAddress, shortAddr, vaultRefusa
 import { Identicon } from './avatar'
 import { useT } from './i18n'
 import { recentPayees, pushRecentPayee } from './recent-payees'
+import type { IsOwnAddress } from './own-address'
 
 /** A resolved recipient. `name` is null for a raw pasted address. */
 export type Recipient = { address: string; name: string | null; memo?: string }
@@ -21,7 +22,7 @@ export function pastedLabelKey(k: ReturnType<typeof classifyAddress>): string {
 }
 
 export function RecipientCombobox({
-  vaultId, benefs, address, name, onChange, onReloadBenefs, placeholder, autoFocus, compact, invalid, describedBy,
+  vaultId, benefs, address, name, onChange, onReloadBenefs, placeholder, autoFocus, compact, invalid, describedBy, isOwn,
 }: {
   /** The vault the screen shows: the payees read and written here are this vault's, whatever another tab opens. */
   vaultId: string | null
@@ -36,6 +37,9 @@ export function RecipientCombobox({
   /** The row this field sits in has a problem; the id names where it is said. */
   invalid?: boolean
   describedBy?: string
+  /** The screen's test for this vault's own address (#691), so the field never calls it a good
+   *  destination, or offers to save it, beside the screen's refusal. */
+  isOwn?: IsOwnAddress
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -67,7 +71,7 @@ export function RecipientCombobox({
   const kind = address.trim().length > 1 ? classifyAddress(address.trim()) : null
   // An address the vault cannot pay is said by the screen that refuses it (the payment field, the
   // payroll line), by the same rule; this field does not say it a second time beside it (#294).
-  const refused = kind ? addressRefusal(address.trim()) : null
+  const refused = kind ? addressRefusal(address.trim(), undefined, isOwn) : null
   const qIsAddr = classifyAddress(q.trim()) !== 'unknown' && q.trim().length > 6
 
   // The dropdown rows: pasted address, or recents+saved filtered by the query, then an inline "add".

@@ -867,6 +867,7 @@ export const en: Record<string, string> = {
   // New payment (also shared by payroll: payment.fromVault, payment.proposingAs)
   'payment.errNoAddress': 'Enter the destination address.',
   'payment.toSapling': 'This is an older shielded (Sapling) address, which this vault cannot pay. Ask for an address that starts with u1.',
+  'payment.toOwnVault': 'This is this vault\'s own address. A payment to it cannot be signed, because the vault would be paying itself. Use the address of the person or account you are paying.',
   'payment.toTransparent': 'This is a transparent address, and this vault pays shielded addresses only. Ask for an address that starts with u1.',
   'payment.toUnknown': 'This is not an address this vault can pay. Check it, or pick another beneficiary.',
   'payment.title': 'New payment',
@@ -995,6 +996,7 @@ export const en: Record<string, string> = {
   'payroll.namePlaceholder': 'name',
   'payroll.cellPublic': 'public',
   'payroll.cellSapling': 'older shielded (Sapling) address · ask for one that starts with u1',
+  'payroll.cellOwnVault': 'this vault\'s own address · a payment to it cannot be signed',
   'payroll.cellTransparent': 'transparent address · ask for an address that starts with u1',
   'payroll.memoPublicPlaceholder': 'no memo (public)',
   'payroll.memoPlaceholder': 'payslip…',
