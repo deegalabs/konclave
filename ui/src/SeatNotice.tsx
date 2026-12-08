@@ -31,9 +31,9 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
   if (forVault !== vaultId) { setForVault(vaultId); setSaid(null) }
   if (lastStored !== stored) {
     setLastStored(stored)
-    // A refusal that comes or goes without a press (an unlock, a resumed creation) is a new state:
-    // the last press's outcome no longer holds.
-    if (!busy && (!lastStored || !stored)) setSaid(null)
+    // A refusal that comes, goes or changes cause without a press (an unlock, a resumed creation) is
+    // a new state: the last press's outcome no longer holds.
+    if (!busy) setSaid(null)
   }
   const textId = useId()
   const wrap = useRef<HTMLDivElement>(null)

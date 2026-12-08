@@ -252,6 +252,29 @@ describe('what a press on "Try again" leads to, read from its own answer (#588 r
     expect(status().textContent).toBe('')
   })
 
+  it('a cause that changes without a press drops the last press\'s outcome, in a list too', async () => {
+    quiet()
+    await unlock({ failure: null })
+    notice({ quiet: true })
+    helper.next = [{ failure: null }]
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+    expect(status().textContent).toBe(en['registration.seatRetryStill'])
+    act(() => noteSeatRefused(V, 'registration.seatUnauthorized'))
+    expect(warning()!.textContent).toContain(en['registration.seatUnauthorized'])
+    expect(status().textContent).toBe('')
+  })
+
+  it('a press that landed on one vault says nothing on the next', async () => {
+    quiet()
+    await unlock({ failure: null })
+    const r = notice()
+    helper.next = [{ ok: true }]
+    await act(async () => { fireEvent.click(retryButton()); await settle(); await settle() })
+    expect(status().textContent).toBe(en['registration.seatRetryDone'])
+    r.rerender(<I18nProvider><main><h1>Vault</h1><input aria-label="elsewhere" /><SeatNotice vaultId={'ef'.repeat(32)} quiet={undefined} /></main></I18nProvider>)
+    expect(document.querySelector('p[role="status"]')).toBeNull()
+  })
+
   it('a seat registered without a press drops the last press\'s outcome, in a list too', async () => {
     quiet()
     await unlock3()
@@ -291,6 +314,8 @@ describe('what a press on "Try again" leads to, read from its own answer (#588 r
     // The coded refusal lands before the press ends: the banner goes, the button must not.
     act(() => noteSeatRefused(V, 'registration.seatRefused', 'seat_needs_proof'))
     expect(button.isConnected).toBe(true)
+    // With no warning left there is nothing to describe it.
+    expect(button.hasAttribute('aria-describedby')).toBe(false)
     expect(document.activeElement).toBe(button)
     await act(async () => { await done; await settle() })
     expect(document.activeElement).not.toBe(document.body)
