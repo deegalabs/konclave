@@ -16,6 +16,7 @@ import { getSelectedVault, pinnedAnswer } from '../shown-vault'
 import { useProposer } from '../use-proposer'
 import { ProposerNotice } from '../ProposerNotice'
 import { RecipientCombobox } from '../RecipientCombobox'
+import { useOwnAddress } from '../own-address'
 import { usdEnabled, setUsdEnabled, cachedRate, rateIsStale, fetchRate, zecToUsd, type Rate } from '../price'
 import { proposeBlock, blockMessageKey, blockIsInAmount, poolsOf } from '../propose-guard'
 import { estimatorOf, useFeeEstimate } from '../fee-estimate'
@@ -141,7 +142,8 @@ export default function NewPayment() {
   // An address the vault cannot pay closes Propose and says why on the field, as the payroll line
   // does (#294). A pasted Sapling address reaches here, a transparent one on the web, and a saved
   // payee's address that is not one; the coordinator refused all three, but only after the click.
-  const toRefused = to.trim() ? addressRefusal(to.trim()) : null
+  const isOwn = useOwnAddress(shownId)
+  const toRefused = to.trim() ? addressRefusal(to.trim(), undefined, isOwn) : null
   // A real available balance when we have it; a neutral dash otherwise - never a fake number.
   // What a NEW payment may draw on, from the ONE function the Dashboard also uses. Not
   // `spendable`: that is the number this screen used to show while the Dashboard was telling the
@@ -256,7 +258,7 @@ export default function NewPayment() {
               describedBy={toRefused ? 'pay-to-refused' : undefined}
             />
           </label>
-          {toRefused && <div className="hint warn mt-sm" id="pay-to-refused">{t(toRefused === 'sapling' ? 'payment.toSapling' : toRefused === 'transparent' ? 'payment.toTransparent' : 'payment.toUnknown')}</div>}
+          {toRefused && <div className="hint warn mt-sm" id="pay-to-refused">{t(toRefused === 'sapling' ? 'payment.toSapling' : toRefused === 'transparent' ? 'payment.toTransparent' : toRefused === 'own' ? 'payment.toOwnVault' : 'payment.toUnknown')}</div>}
 
           <label className="field"><span>{t('payment.value')}</span>
             <div className="payamt">

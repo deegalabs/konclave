@@ -630,11 +630,15 @@ export function classifyAddress(addr: string): AddressKind {
  *  receiver (`payment_plan`, orchestrator/src/helper.rs), so on the web a transparent one is refused
  *  too; the local bridge pays a transparent one as a warned public payment (`is_payable`,
  *  orchestrator/src/server.rs). This reads the prefix only: the coordinator still decodes the whole
- *  address, and a u1 with no Orchard receiver is refused by it alone. */
-export function addressRefusal(addr: string, net: boolean = NET): 'unknown' | 'sapling' | 'transparent' | null {
+ *  address, and a u1 with no Orchard receiver is refused by it alone. With `isOwn`, the vault's own
+ *  address is refused too (#691). */
+export function addressRefusal(addr: string, net: boolean = NET, isOwn?: (addr: string) => boolean): 'unknown' | 'sapling' | 'transparent' | 'own' | null {
   const k = classifyAddress(addr)
   if (k === 'unknown' || k === 'sapling') return k
   if (k === 'transparent' && net) return k
+  // #691: the vault's own address, which the signing gate reads as change and refuses at the last
+  // step. The test comes from `useOwnAddress` (own-address.ts), the gate's receivers and comparison.
+  if (isOwn?.(addr)) return 'own'
   return null
 }
 
