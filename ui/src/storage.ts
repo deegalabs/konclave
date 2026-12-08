@@ -18,7 +18,7 @@ import { addressText } from './approved-payment'
 import { CREATION_PROTOCOL } from './creation-protocol'
 import { assertShareIsThisSeats } from './share-check'
 import { ensureWasm } from './wasm-ready'
-import { formatSupport } from './wasm-pkg/konclave_wasm.js'
+import { floorCeiling, formatSupport } from './wasm-pkg/konclave_wasm.js'
 
 const DB_NAME = 'konclave'
 const STORE = 'vaults'
@@ -799,6 +799,8 @@ export async function exportVault(
   // loadVault decrypts the share + S with the passphrase (and throws on a wrong one), so the export
   // is guaranteed usable and we never touch ciphertext we could not open.
   const loaded = await loadVault(id, passphrase)
+  await ensureWasm() // the scan floor's ceiling is read from the one rule, in the wasm
+  const floor = boundedFloor(id, birthday ?? loaded.birthday, loaded.createdAt)
 
   const payload: V2Payload = {
     id,
@@ -817,9 +819,8 @@ export async function exportVault(
     ...(ufvk ?? (opts.storedKey === false ? undefined : loaded.ufvk) ? { ufvk: ufvk ?? (opts.storedKey === false ? undefined : loaded.ufvk) } : {}),
     // The scan floor travels with the viewing key, for the same reason it is served with it:
     // neither rebuilds a vault alone (#480).
-    ...((birthday ?? loaded.birthday) !== undefined
-      ? { birthday: birthday ?? loaded.birthday }
-      : {}),
+    // Never above what the vault's own creation time allows, whoever supplied it (#1224).
+    ...(floor !== undefined ? { birthday: floor } : {}),
     ...(loaded.changeReceiver ? { changeReceiver: loaded.changeReceiver } : {}),
     ...(loaded.pending ? { pending: true } : {}),
     ...(loaded.abandoned ? { abandoned: loaded.abandoned } : {}),
@@ -1313,6 +1314,23 @@ export async function recordChangeReceiver(id: string, receiver: unknown): Promi
   }
 }
 
+/**
+ * The scan floor a vault may carry: never above the height of its own creation, as the one rule
+ * (`floorCeiling`, in the wasm) reads it from the record's `createdAt`. A floor above it would make a
+ * restored wallet start scanning after the vault's notes and show none of them; one below only costs
+ * scan time. A record with no usable creation time has no ceiling: the floor passes, with a warning.
+ * The wasm must be ready (`ensureWasm`).
+ */
+function boundedFloor(id: string, birthday: number | undefined, createdAt: number): number | undefined {
+  if (birthday === undefined) return undefined
+  const ceiling = floorCeiling(createdAt)
+  if (ceiling < 0) {
+    console.warn(`vault ${id.slice(0, 8)}: no usable creation time, its scan floor is not bounded`)
+    return birthday
+  }
+  return Math.min(birthday, ceiling)
+}
+
 /** The receivers of a protocol-3 vault, from `adoptVaultReceivers` alone. */
 export async function recordVerifiedReceivers(
   id: string,
@@ -1323,11 +1341,14 @@ export async function recordVerifiedReceivers(
   birthday?: number,
 ): Promise<boolean> {
   if (!storageAvailable()) return false
+  if (birthday !== undefined) await ensureWasm()
   return updateRecord(id, (rec) => {
     // A repair that landed since this was read wins: nothing here was checked against it.
     if (readAs && ((rec.address ?? '') !== readAs.address || (rec.changeReceiver ?? '') !== readAs.change)) return undefined
     // The scan floor is kept from the first answer: a later, higher one would bury the vault's notes.
-    const floor = rec.birthday === undefined && birthday !== undefined ? { birthday } : {}
+    // It is bounded by the stored record's creation time, read here: a caller's copy may carry none.
+    const bounded = rec.birthday === undefined ? boundedFloor(id, birthday, rec.createdAt) : undefined
+    const floor = bounded !== undefined ? { birthday: bounded } : {}
     return { ...rec, ...floor, address, changeReceiver, viewingFingerprint, receiversState: 'verified' as const }
   })
 }

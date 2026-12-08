@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The backup builder reports a backup made without the saved people, apart from "no viewing key".
 vi.hoisted(() => { vi.stubEnv('VITE_HELPER_BASE', 'https://helper.test') })
@@ -11,6 +11,10 @@ vi.mock('./vault-receivers', async (orig) => ({ ...(await orig<typeof import('./
 
 import { saveVault, deleteVault } from './storage'
 import { buildVaultBackup } from './build-backup'
+import { loadWasmForTest } from './test-wasm'
+
+// The export reads the scan floor's ceiling from the real wasm (#1224).
+beforeAll(loadWasmForTest)
 
 // This suite is about what a protected vault keeps on the device, with a stand-in share. The share
 // check (#965) has its own real-wasm tests in share-import-check.test.ts, so here it is let through.

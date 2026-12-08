@@ -1252,6 +1252,83 @@ describe('the viewing key is sealed at rest (#599)', () => {
   })
 })
 
+describe('a scan floor is never above the vault\'s own creation (#1224)', () => {
+  // A vault has no note below the height it was created at, so a floor above that height makes a
+  // restored wallet start scanning after the vault's notes and show none of them. The ceiling is
+  // read from the record's creation time by the one rule in the wasm: real wasm, fixed time.
+  const ID = '0a'.repeat(32)
+  const PASS = 'river stone maple lantern'
+  const AT_TIP = 1_796_233_973_000 // block 3,635,269 was mined at this time (measured)
+  const at = async <T>(ms: number, run: () => Promise<T>): Promise<T> => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(ms)
+    try {
+      return await run()
+    } finally {
+      now.mockRestore()
+    }
+  }
+  const madeAt = (ms: number) => at(ms, () => saveVault(ID, { ...data, groupKey: new Uint8Array(32).fill(10), address: '', cp: 3 }, PASS))
+  const floorOf = async () => (await loadVault(ID, PASS)).birthday
+  const restored = async (bundle: Awaited<ReturnType<typeof exportVault>>) => {
+    await importVault(bundle, PASS, { overwrite: true })
+    return floorOf()
+  }
+  const quiet = async (run: () => Promise<void>) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await run()
+      return warn.mock.calls.map((c) => String(c[0]))
+    } finally {
+      warn.mockRestore()
+    }
+  }
+
+  it('a served floor above the creation height is recorded at the ceiling', async () => {
+    await madeAt(AT_TIP)
+    await recordVerifiedReceivers(ID, 'a', 'c', 'HELD', undefined, 9_999_999)
+    const floor = (await floorOf())!
+    expect(floor).toBeLessThan(3_635_269)
+    expect(floor).toBeGreaterThan(3_600_000)
+  })
+
+  it('a backup never carries a served floor above the creation height', async () => {
+    // The backup's viewing-key path hands the export a served floor, with none recorded.
+    await madeAt(AT_TIP)
+    const floor = (await restored(await exportVault(ID, PASS, 'stored', 9_999_999)))!
+    expect(floor).toBeLessThan(3_635_269)
+    expect(floor).toBeGreaterThan(3_600_000)
+  })
+
+  it('a record that already holds a floor too high is bounded in the next backup made from it', async () => {
+    // How such a record exists: an older backup restored keeps its own floor. Made here from a record
+    // with no creation time (unbounded), restored on a device whose clock stamps it at the tip.
+    await quiet(async () => {
+      await madeAt(0)
+      await recordVerifiedReceivers(ID, 'a', 'c', 'HELD', undefined, 9_999_999)
+      const old = await exportVault(ID, PASS)
+      await at(AT_TIP, () => importVault(old, PASS, { overwrite: true }))
+    })
+    expect(await floorOf(), 'precondition: the restore kept the backup\'s floor').toBe(9_999_999)
+    expect((await restored(await exportVault(ID, PASS)))!).toBeLessThan(3_635_269)
+  })
+
+  it('a floor at or below the ceiling passes unchanged', async () => {
+    await madeAt(AT_TIP)
+    await recordVerifiedReceivers(ID, 'a', 'c', 'HELD', undefined, 3_500_000)
+    expect(await floorOf()).toBe(3_500_000)
+    expect(await restored(await exportVault(ID, PASS, 'stored', 3_459_814))).toBe(3_459_814)
+  })
+
+  it('a record with no usable creation time keeps the floor it is given, and says so', async () => {
+    const warned = await quiet(async () => {
+      await madeAt(0)
+      await recordVerifiedReceivers(ID, 'a', 'c', 'HELD', undefined, 9_999_999)
+    })
+    expect(await floorOf()).toBe(9_999_999)
+    expect(warned.some((w) => w.includes(ID.slice(0, 8)))).toBe(true)
+  })
+})
+
 describe('replacing a refused pin', () => {
   it('only while refused, and the old sealed key goes with the old address', async () => {
     await saveVault(GK7, data, 'river stone maple lantern')

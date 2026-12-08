@@ -8524,6 +8524,19 @@ mod js_pczt {
         Ok(outputs_json(&outs))
     }
 
+    /// The highest scan floor a vault first recorded at `created_ms` (the record's `createdAt`, in
+    /// milliseconds) may carry, from the one rule (`konclave_seal::epochs::Table::floor_ceiling`).
+    /// `-1` for a time before Orchard (a record stamped 0 or damaged): no ceiling to give.
+    #[wasm_bindgen(js_name = floorCeiling)]
+    pub fn floor_ceiling(created_ms: f64) -> f64 {
+        if !created_ms.is_finite() {
+            return -1.0;
+        }
+        pczt_bridge::MAINNET
+            .floor_ceiling((created_ms / 1000.0) as i64)
+            .map_or(-1.0, f64::from)
+    }
+
     /// The fee a screen shows and reserves for a payment to `destinations`, in zatoshis, read from the
     /// one rule (`konclave_seal::epochs`, ZIP 2009) with this device's clock. `0` when the clock
     /// confirms no window: the caller treats that as unknown and blocks, never as a default.

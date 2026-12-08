@@ -1,0 +1,1 @@
+- **A backup and the record a device keeps of a vault are checked further before a restore relies on them** (#1224). The full account is published with the disclosure of this fix.

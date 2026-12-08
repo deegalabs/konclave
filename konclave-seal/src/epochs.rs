@@ -306,6 +306,11 @@ pub struct HeightBounds {
     pub top: u32,
 }
 
+/// The earliest creation time [`Table::floor_ceiling`] reads: 2022-05-31 00:00:00 UTC, the day NU5
+/// activated Orchard on mainnet (block 1,687,104). No vault predates it, so a time before it (a
+/// record stamped 0, or a damaged one) has no ceiling to give.
+pub const FLOOR_EPOCH_UNIX: i64 = 1_653_955_200;
+
 /// The margin, in blocks at the anchor's spacing, a clock's estimate is widened by: this many, plus
 /// one per [`SLACK_GROWTH`] blocks since the anchor (the chain drifts from its nominal spacing).
 const SLACK_BLOCKS: u32 = 144;
@@ -496,6 +501,20 @@ impl Table {
         let spacing = self.anchor_epoch().spacing_s.max(1);
         let since = ((t - self.anchor.unix).max(0) / spacing) as u32;
         spacing * i64::from(SLACK_BLOCKS + since.div_ceil(SLACK_GROWTH))
+    }
+
+    /// The highest scan floor a vault first recorded at `created_unix` (the device's own clock when
+    /// it saved the record) may carry: `height_at(created_unix - slack)`. A vault has no note below
+    /// the height of its creation, so a floor above this would make a restored wallet scan past the
+    /// vault's own notes and show nothing, while a floor below it only costs scan time. So it errs
+    /// low: before the anchor it counts back at the anchor row's 25 s while the chain ran at 75 s,
+    /// which lands below the real height, never above. `None` for a time before Orchard
+    /// ([`FLOOR_EPOCH_UNIX`]): a record with no usable creation time, which bounds nothing.
+    pub fn floor_ceiling(&self, created_unix: i64) -> Option<u32> {
+        if created_unix < FLOOR_EPOCH_UNIX {
+            return None;
+        }
+        Some(self.height_at(created_unix - self.slack(created_unix)))
     }
 
     /// The heights a transaction built now may honestly sit at, from the DEVICE's clock alone:
@@ -946,6 +965,38 @@ mod tests {
             let h = MAINNET.height_at(t);
             assert!(h >= prev);
             prev = h;
+        }
+    }
+
+    #[test]
+    fn a_scan_floor_ceiling_sits_below_every_measured_block_of_its_time() {
+        // The NU6.3 activation (before the anchor, when blocks came every 75 s), the anchor, the ZIP
+        // 2009 switch and the measured tip: the ceiling at each block's time is below its height.
+        for (height, unix) in [
+            (3_428_143, 1_785_247_643),
+            (NU7_HEIGHT, 1_793_932_442),
+            (3_590_000, 1_795_101_932),
+            (3_635_269, 1_796_233_973),
+        ] {
+            let c = MAINNET.floor_ceiling(unix).expect("a time after Orchard");
+            assert!(c < height, "{c} at {unix} is not below {height}");
+        }
+        // Before the anchor it errs low by the spacing it counts back at: a vault made at NU6.3 is
+        // bounded about 232,000 blocks below the real height (extra scan time), never above it.
+        let aug = MAINNET.floor_ceiling(1_785_247_643).unwrap();
+        assert!(3_428_143 - aug > 100_000);
+    }
+
+    #[test]
+    fn a_scan_floor_ceiling_rises_with_time_and_refuses_a_time_before_orchard() {
+        assert_eq!(MAINNET.floor_ceiling(0), None);
+        assert_eq!(MAINNET.floor_ceiling(FLOOR_EPOCH_UNIX - 1), None);
+        assert!(MAINNET.floor_ceiling(FLOOR_EPOCH_UNIX).is_some());
+        let mut prev = 0;
+        for t in (1_785_000_000..1_797_000_000_i64).step_by(3_601) {
+            let c = MAINNET.floor_ceiling(t).unwrap();
+            assert!(c >= prev, "{c} below {prev} at {t}");
+            prev = c;
         }
     }
 

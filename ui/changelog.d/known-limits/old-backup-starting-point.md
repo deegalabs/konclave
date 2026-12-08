@@ -1,0 +1,1 @@
+- **A backup made before this release does not have the check above.** It runs when a backup is made, not when one is restored. Make a new backup of each vault after updating.

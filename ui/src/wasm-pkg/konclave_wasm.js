@@ -1344,6 +1344,18 @@ export function feeFrom() {
 }
 
 /**
+ * The highest scan floor a vault first recorded at `created_ms` (the record's `createdAt`, in
+ * milliseconds) may carry, from the one rule (`konclave_seal::epochs::Table::floor_ceiling`).
+ * `-1` for a time before Orchard (a record stamped 0 or damaged): no ceiling to give.
+ * @param {number} created_ms
+ * @returns {number}
+ */
+export function floorCeiling(created_ms) {
+    const ret = wasm.floorCeiling(created_ms);
+    return ret;
+}
+
+/**
  * The versions a writer of a family emits today, from the same registry (empty for a family this
  * build does not have).
  * @param {string} family
