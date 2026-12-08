@@ -1308,7 +1308,9 @@ pub mod creation {
     /// package. Best effort, as in `NonceSlot`: the handle's own heap bytes are not reached, nor
     /// the frost-core values this crate decodes along the way (the packages read in `part2` and
     /// `add_round2`, the key package built in round 3), whose own `Zeroize` impls are plain stores
-    /// (ZcashFoundation/frost#1110). A spent `Option` is left alone.
+    /// (ZcashFoundation/frost#1110). The round-1 coefficients are wiped by the zeroize crate's `Vec`
+    /// impl, whose volatile overwrite of the whole buffer holds for the exact version
+    /// `Cargo.toml` pins. A spent `Option` is left alone.
     impl Drop for Creation {
         fn drop(&mut self) {
             if self.r1_secret.is_some() {
@@ -7636,7 +7638,8 @@ mod js_dkg {
     /// Wiped with volatile writes when the session is dropped, as `creation::Creation` is: the
     /// secret packages, the round-2 packages in both directions, and the serialized key package.
     /// The same limits apply: the handle's own heap bytes, the frost-core values decoded in
-    /// `part2_wire` and `part3_wire`, and any bytes already handed to JS are not reached.
+    /// `part2_wire` and `part3_wire`, and any bytes already handed to JS are not reached, and the
+    /// round-1 coefficients rest on the same pinned zeroize version.
     impl Drop for DkgSession {
         fn drop(&mut self) {
             if self.r1_secret.is_some() {

@@ -26,7 +26,13 @@ orchard = { version = "0.16.0", default-features = false, features = ["unstable-
 ed25519-dalek = { version = "2", default-features = false, features = ["zeroize"] }
 # Wipes the signing nonces and the DKG secrets this crate holds with volatile writes, rather than
 # relying on frost-core's own `Zeroize` impls, which are plain stores (ZcashFoundation/frost#1110).
-zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
+# Pinned exactly: in 1.9.0, `Vec::zeroize` ends with a volatile overwrite of the whole buffer, which
+# is what wipes the round-1 secret package's coefficients. From 1.9.1 that overwrite covers only the
+# capacity past the live elements, which are left to the element's own impl, and for frost-core's
+# scalars that is a plain store, so a bump would weaken the wipe without any test noticing. The pin
+# also holds back 1.9.1's other changes (among them a fix to the barrier fallback wasm32 uses);
+# that trade is deliberate. Move this only after re-checking the round-1 wipe.
+zeroize = { version = "=1.9.0", default-features = false, features = ["alloc"] }
 # ZIP-244 sig_digest recompute (proven wasm-clean: wasm-sighash-probe)
 blake2b_simd = "1"
 # PCZT parse + FROST signature injection (the FROST<->PCZT bridge, ported from konclave-signer).
