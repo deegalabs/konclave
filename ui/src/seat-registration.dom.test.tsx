@@ -63,12 +63,39 @@ describe('a refused seat registration is shown, not only logged', () => {
     expect(seatRefusal(V)).toBeNull()
   })
 
-  it('a coordinator that did not answer, or failed on its side, is not a refusal', async () => {
+  // #588: it used to be "not a refusal" and nothing at all, and the member could not vote with
+  // nothing on screen. It is shown now, with its own words, and it carries no code, so the signer's
+  // arming (which reads the code) is untouched.
+  it('a coordinator that did not answer, or failed on its side, says to try again', async () => {
     for (const failure of [null, { status: 503, error: 'busy' }, { status: 500 }]) {
       await register(true, null)
       await register(null, failure)
-      expect(seatRefusal(V), JSON.stringify(failure)).toBeNull()
+      expect(seatRefusal(V), JSON.stringify(failure)).toBe('registration.seatUnreached')
+      expect(deviceRefusal(V)).toBeUndefined()
     }
+  })
+
+  it('a module that did not load says to try again too', async () => {
+    await register(true, null)
+    answer.added = null
+    answer.failure = null
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const broken = { get groupKey(): Uint8Array { throw new Error('no wasm') } } as never
+    expect(await registerThisDevice(V, broken)).toBe(false)
+    expect(seatRefusal(V)).toBe('registration.seatUnreached')
+  })
+
+  it('a 401 has its own words', async () => {
+    await register(true, null)
+    await register(null, { status: 401, error: 'read key required' })
+    expect(seatRefusal(V)).toBe('registration.seatUnauthorized')
+  })
+
+  it('no answer never replaces a refusal', async () => {
+    await register(true, null)
+    await register(null, { status: 409, error: 'already registered to another device' })
+    await register(null, null)
+    expect(seatRefusal(V)).toBe('registration.seatTaken')
   })
 
   it('the banner follows the registration as it changes', async () => {
@@ -85,12 +112,12 @@ describe('a refused seat registration is shown, not only logged', () => {
 
   it('the Dashboard shows it for the selected vault', () => {
     const dash = codeOf('screens/Dashboard.tsx')
-    expect(dash).toMatch(/const seatRefused = useSeatRefusal\(getSelectedVault\(\)\)/)
-    expect(dash).toMatch(/\{seatRefused && <BannerWarn>\{t\(seatRefused\)\}<\/BannerWarn>\}/)
+    expect(dash).toMatch(/<SeatNotice vaultId=\{getSelectedVault\(\)\} \/>/)
+    expect(codeOf('SeatNotice.tsx')).toMatch(/const key = useSeatRefusal\(vaultId\)/)
   })
 
   it('in both languages, naming what the member cannot do', () => {
-    for (const k of ['registration.seatTaken', 'registration.seatRefused']) {
+    for (const k of ['registration.seatTaken', 'registration.seatRefused', 'registration.seatUnauthorized', 'registration.seatUnreached']) {
       expect(en[k], k).toMatch(/sign payments or vote/)
       expect(ptBR[k], k).toMatch(/assinar pagamentos nem votar/)
       for (const s of [en[k]!, ptBR[k]!]) expect(s).not.toMatch(/coordinator|coordenador|FROST|share/i)
