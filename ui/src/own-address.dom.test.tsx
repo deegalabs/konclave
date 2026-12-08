@@ -18,7 +18,7 @@ vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 vi.mock('./wasm-pkg/konclave_wasm.js', () => ({
   uaReceiver: (ua: string) => {
     if (!ua.startsWith('u1')) throw new Error('not a unified address')
-    return ua[2] === 'b' ? 'a'.repeat(86) : ua[2].repeat(86)
+    return ua[2] === 'b' ? 'a'.repeat(86) : ua[2]!.repeat(86)
   },
 }))
 vi.mock('./storage', async (orig) => ({
