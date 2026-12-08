@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SkeletonForm } from '../skeleton'
 import { usePoll } from '../usePoll'
 import { useNavigate } from 'react-router-dom'
@@ -16,6 +16,7 @@ import { getSelectedVault, pinnedAnswer } from '../shown-vault'
 import { useProposer } from '../use-proposer'
 import { ProposerNotice } from '../ProposerNotice'
 import { RecipientCombobox } from '../RecipientCombobox'
+import { nextRecipient } from '../recipient-change'
 import { useOwnAddress } from '../own-address'
 import { usdEnabled, setUsdEnabled, cachedRate, rateIsStale, fetchRate, zecToUsd, type Rate } from '../price'
 import { proposeBlock, blockMessageKey, blockIsInAmount, poolsOf } from '../propose-guard'
@@ -35,6 +36,9 @@ export default function NewPayment() {
   const tr = useTr()
   const nav = useNavigate()
   const [to, setTo] = useState('')
+  // The address as it is now: a save answers after the click, and its change is judged against this (#1235).
+  const toNow = useRef(to)
+  toNow.current = to
   const [value, setValue] = useState('') // never prefill an amount — the one field with financial consequence
   const [memo, setMemo] = useState('')
   const [threshold, setThreshold] = useState(2)
@@ -253,7 +257,7 @@ export default function NewPayment() {
               benefs={benefs}
               address={to}
               name={toName}
-              onChange={(r) => { setTo(r.address); setToName(r.name); if (r.memo) setMemo(r.memo) }}
+              onChange={(r) => { const was = toNow.current; setTo(r.address); setToName(r.name); setMemo((m) => nextRecipient({ address: was, memo: m }, r).memo) }}
               onReloadBenefs={reloadBenefs}
               invalid={!!toRefused}
               describedBy={toRefused ? 'pay-to-refused' : undefined}

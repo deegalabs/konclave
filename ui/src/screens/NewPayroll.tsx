@@ -21,6 +21,7 @@ import { useProposer } from '../use-proposer'
 import { ProposerNotice } from '../ProposerNotice'
 import { clearPayrollDraft, draftKeptIn, readPayrollDraft, savePayrollDraft } from '../payroll-draft'
 import { RecipientCombobox } from '../RecipientCombobox'
+import { nextRecipient } from '../recipient-change'
 import { useOwnAddress, type IsOwnAddress } from '../own-address'
 import { pinnedAnswer } from '../shown-vault'
 import { usdEnabled, setUsdEnabled, cachedRate, rateIsStale, fetchRate, zecToUsd, type Rate } from '../price'
@@ -323,8 +324,8 @@ export default function NewPayroll() {
   // A line is addressed by its identity, found in the sheet as it is when the write lands: a write
   // that arrives late (the recipient field saves after an await) must not land on whichever line
   // took the old position after a delete.
-  function updateRow(k: string, patch: Partial<Row>) {
-    setRows((prev) => { const i = prev.findIndex((r) => r.k === k); return i < 0 ? prev : patchRow(prev, i, patch) })
+  function updateRow(k: string, patch: Partial<Row> | ((row: Row) => Partial<Row>)) {
+    setRows((prev) => { const i = prev.findIndex((r) => r.k === k); return i < 0 ? prev : patchRow(prev, i, typeof patch === 'function' ? patch(prev[i]!) : patch) })
   }
   const addRow = () => setRows((prev) => [...prev, emptyRow()])
   const removeRow = (k: string) => setRows((prev) => { const rest = prev.filter((r) => r.k !== k); return rest.length ? rest : [emptyRow()] })
@@ -566,7 +567,7 @@ export default function NewPayroll() {
                       name={r.label || null}
                       placeholder={t('payroll.recipientPlaceholder')}
                       onReloadBenefs={reloadBenefs}
-                      onChange={(rc) => updateRow(r.k, { address: rc.address, ...(rc.name ? { label: rc.name } : {}), ...(rc.memo ? { memo: rc.memo } : {}) })}
+                      onChange={(rc) => updateRow(r.k, (row) => { const n = nextRecipient(row, rc); return { address: n.address, label: n.name ?? '', memo: n.memo } })}
                     />
                   </div>
                   {/* The unit lives in the field, so the column reads as money and the number has
