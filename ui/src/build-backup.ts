@@ -5,7 +5,7 @@
 // to write it out. One function, so a field added to the backup reaches all three.
 import { ensureWasm } from './wasm-ready'
 import { checkedViewingKey } from './vault-receivers'
-import { backupFileName, exportVault, listVaults, loadVault } from './storage'
+import { backupFileName, exportVault, loadVault } from './storage'
 
 /** `peopleLeftOut`: the saved people could not be opened on this device, so the backup was made without them. */
 export type VaultBackup = { json: string; name: string; complete: boolean; peopleLeftOut?: boolean; keyMissing?: boolean }
@@ -36,12 +36,10 @@ export async function buildVaultBackup(
   // with no read key, or a locked device, gets null and an incomplete export beats none.
   // The record under the passphrase, on every path: a session copy may not hold the scan floor.
   const keys = await checkedViewingKey(vaultId, await loadVault(vaultId, passphrase))
-  // Protocol 3: what was checked is all that goes, or the record's own key would slip past the check.
-  const checkedOnly = ((await listVaults()).find((v) => v.id === vaultId)?.cp ?? 0) >= 3
+  // What was checked is all that goes, for every protocol, or the record's own key would slip past
+  // the check (#1225).
   const report: { peopleLeftOut?: boolean } = {}
-  const exp = checkedOnly
-    ? await exportVault(vaultId, passphrase, keys?.ufvk, keys?.birthday, { storedKey: false, report })
-    : await exportVault(vaultId, passphrase, keys?.ufvk, keys?.birthday, { report })
+  const exp = await exportVault(vaultId, passphrase, keys?.ufvk, keys?.birthday, { storedKey: false, report })
   return {
     json: JSON.stringify(exp, null, 2),
     name: backupFileName(new Date()), // neutral: the name says nothing about the vault (#587)

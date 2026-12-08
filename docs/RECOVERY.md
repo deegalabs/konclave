@@ -44,7 +44,10 @@ member's **share export** — and, since #447 and #480, that export carries what
 
 The address travels in every v2 export; the viewing key and the scan floor only on a **Private**
 vault. An Open vault cannot fetch its viewing key (the helper refuses it to a vault with no read
-key), so its export restores the seat and not the vault.
+key), so its export restores the seat and not the vault. A viewing key goes into the export only
+when it carries the vault's group key and derives the receivers the device recorded (#1225); one
+that fails stays out, and the export is reported incomplete. An older vault whose record holds no
+receivers is checked on the group key alone, and only the key the device already holds can go.
 
 **What is still only on the helper**, and is correctly not in the export: `wallet_dir` (a path on the
 helper's machine) and `account` (a uuid the helper's wallet database minted — a rebuild runs
@@ -581,7 +584,8 @@ Inside `cipher`, under AES-256-GCM with a key derived from the passphrase by **P
 the vault id, name, governance, your member name, the creator, the group key, the address, the
 roster, the creation date, **your share**, the vault's access secret `S`, the beneficiaries, the
 **viewing key**, the scan floor (`birthday`, #480) and the pinned change receiver (#281). The
-viewing key and the scan floor are present only when the export was made on a Private vault.
+viewing key and the scan floor are present only when the export was made on a Private vault, and
+the viewing key only when it passed the check above (#1225).
 Nothing identifies the vault from outside the ciphertext, not even its id.
 
 ```sh
