@@ -41,6 +41,7 @@ base64 = "0.22"
 blake2b_simd = { version = "1", optional = true }
 blake3 = { version = "1.8.7", default-features = false, optional = true }
 pasta_curves_orchard = { package = "pasta_curves", version = "0.6.1", default-features = false, optional = true }
+ureq = "2"
 
 [features]
 pczt = ["dep:orchard", "dep:ff", "dep:pczt"]
