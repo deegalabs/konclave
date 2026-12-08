@@ -7985,7 +7985,7 @@ mod js_dkg {
         /// on (v2, v1 sealed, v1 plaintext), in `konclave_seal::sign_request::read`. Errors on
         /// another device's request, any tampering, another kind, and anything the strict decode
         /// refuses; the message is then passed over. The thrown message starts with `[category] `
-        /// (`not-a-request`, `no-box`, `tampered`, `malformed`), decided in Rust, for the log. What it returns is unauthenticated: anyone who
+        /// (`not-a-request`, `no-box`, `tampered`, `malformed`, `update`), decided in Rust, for the log. What it returns is unauthenticated: anyone who
         /// can write to the room can post a v1, and anyone who can read the wire can seal a v2 to
         /// this device. The signer recomputes the sighash from the PCZT, checks the PCZT against
         /// its own armed proposal, and decides from that proposal, never from this request,
@@ -7995,16 +7995,70 @@ mod js_dkg {
             seal::sign_request::read_classified(&self.inner, wire)
                 .map(|inner| SignRequestRead { inner })
                 // The message starts with `[<category>] `, written here and never from the wire:
-                // "not-a-request", "no-box", "tampered" or "malformed". The browser logs from that
+                // "not-a-request", "no-box", "tampered", "malformed" or "update". The browser logs from that
                 // prefix alone; what follows can carry text from the wire and is never matched.
                 .map_err(|e| je(format!("[{}] {}", e.reason.code(), e.message)))
         }
-        /// Open a v1 hex envelope of `kind` (#481) addressed to this device and return its
-        /// plaintext: the one reader of that shape, in `konclave_seal::envelope`. Errors on another
-        /// kind, no box for this device, a wrong key or any tampering.
-        #[wasm_bindgen(js_name = openEnvelope)]
-        pub fn open_envelope(&self, kind: &str, wire: &str) -> Result<Vec<u8>, JsValue> {
-            seal::envelope::open_envelope(&self.inner, kind, wire).map_err(je)
+        /// Read the viewing-key answer, opening it with this device if it is sealed: the one reader,
+        /// `konclave_seal::ufvk::read_answer`.
+        #[wasm_bindgen(js_name = readUfvkAnswer)]
+        pub fn read_ufvk_answer(&self, wire: &str) -> UfvkAnswerRead {
+            UfvkAnswerRead {
+                inner: seal::ufvk::read_answer(Some(&self.inner), wire),
+            }
+        }
+    }
+
+    /// The viewing-key answer as this build read it, decided in `konclave_seal::ufvk::read_answer`:
+    /// `kind` is "plain", "sealed", "update" or "refused"; `ufvk` and `birthday` are set for the
+    /// first two, and `code` for a refusal ("no-device", "no-box", "tampered", "malformed").
+    #[wasm_bindgen]
+    pub struct UfvkAnswerRead {
+        inner: seal::ufvk::Answer,
+    }
+
+    #[wasm_bindgen]
+    impl UfvkAnswerRead {
+        #[wasm_bindgen(getter)]
+        pub fn kind(&self) -> String {
+            match &self.inner {
+                seal::ufvk::Answer::Plain(_) => "plain",
+                seal::ufvk::Answer::Sealed(_) => "sealed",
+                seal::ufvk::Answer::Update => "update",
+                seal::ufvk::Answer::Refused(_) => "refused",
+            }
+            .to_string()
+        }
+        fn keys(&self) -> Option<&seal::ufvk::Keys> {
+            match &self.inner {
+                seal::ufvk::Answer::Plain(k) | seal::ufvk::Answer::Sealed(k) => Some(k),
+                _ => None,
+            }
+        }
+        #[wasm_bindgen(getter)]
+        pub fn ufvk(&self) -> Option<String> {
+            self.keys().map(|k| k.ufvk.clone())
+        }
+        /// A block height, which Rust has already checked is one (at most 2^53 - 1).
+        #[wasm_bindgen(getter)]
+        pub fn birthday(&self) -> Option<f64> {
+            self.keys().and_then(|k| k.birthday).map(|b| b as f64)
+        }
+        #[wasm_bindgen(getter)]
+        pub fn code(&self) -> Option<String> {
+            match &self.inner {
+                seal::ufvk::Answer::Refused(r) => Some(r.code().to_string()),
+                _ => None,
+            }
+        }
+    }
+
+    /// Read the viewing-key answer with no device key: the plaintext of an unmigrated vault reads, a
+    /// sealed answer is refused ("no-device") and a newer one is "update".
+    #[wasm_bindgen(js_name = readUfvkAnswerNoDevice)]
+    pub fn read_ufvk_answer_no_device(wire: &str) -> UfvkAnswerRead {
+        UfvkAnswerRead {
+            inner: seal::ufvk::read_answer(None, wire),
         }
     }
 
@@ -8500,6 +8554,22 @@ mod js_pczt {
                 }
             },
         )
+    }
+
+    /// Whether this build opens a version of a sealed or stored format: "open", "newer" (made by a
+    /// later Konclave) or "unknown". `family` is one of "sign-request", "ufvk-answer", "vault-export",
+    /// "vault-record", "local-store", "prf-wrap"; the list itself is `konclave_seal::formats`. The
+    /// version is taken as given: anything that is not a whole number in 0..=u32::MAX answers unknown.
+    #[wasm_bindgen(js_name = formatSupport)]
+    pub fn format_support(family: &str, version: &JsValue) -> String {
+        konclave_seal::formats::support_by_number(family, version.as_f64()).to_string()
+    }
+
+    /// The versions a writer of a family emits today, from the same registry (empty for a family this
+    /// build does not have).
+    #[wasm_bindgen(js_name = formatProduces)]
+    pub fn format_produces(family: &str) -> Vec<u32> {
+        konclave_seal::formats::produced_by_name(family).to_vec()
     }
 
     /// Whether this viewing key is the vault's for this device: the check `readForSigning` makes

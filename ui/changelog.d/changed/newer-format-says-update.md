@@ -1,0 +1,1 @@
+- **A signing request from a newer Konclave is logged as needing an update.** The app tells it apart from a damaged or foreign message and records the category `update` in its log; nothing on screen changes.

@@ -99,25 +99,24 @@ export class DeviceKey {
      * Open a package sealed to this device. Errors on a wrong key or any tampering.
      */
     open(sealed: Uint8Array, aad: Uint8Array): Uint8Array;
-    /**
-     * Open a v1 hex envelope of `kind` (#481) addressed to this device and return its
-     * plaintext: the one reader of that shape, in `konclave_seal::envelope`. Errors on another
-     * kind, no box for this device, a wrong key or any tampering.
-     */
-    openEnvelope(kind: string, wire: string): Uint8Array;
     publicBytes(): Uint8Array;
     /**
      * Read a signing request addressed to this device: the ONE reader of every wire it comes
      * on (v2, v1 sealed, v1 plaintext), in `konclave_seal::sign_request::read`. Errors on
      * another device's request, any tampering, another kind, and anything the strict decode
      * refuses; the message is then passed over. The thrown message starts with `[category] `
-     * (`not-a-request`, `no-box`, `tampered`, `malformed`), decided in Rust, for the log. What it returns is unauthenticated: anyone who
+     * (`not-a-request`, `no-box`, `tampered`, `malformed`, `update`), decided in Rust, for the log. What it returns is unauthenticated: anyone who
      * can write to the room can post a v1, and anyone who can read the wire can seal a v2 to
      * this device. The signer recomputes the sighash from the PCZT, checks the PCZT against
      * its own armed proposal, and decides from that proposal, never from this request,
      * whether a content hash is required.
      */
     readSignRequest(wire: string): SignRequestRead;
+    /**
+     * Read the viewing-key answer, opening it with this device if it is sealed: the one reader,
+     * `konclave_seal::ufvk::read_answer`.
+     */
+    readUfvkAnswer(wire: string): UfvkAnswerRead;
 }
 
 /**
@@ -248,6 +247,24 @@ export class TestVault {
 }
 
 /**
+ * The viewing-key answer as this build read it, decided in `konclave_seal::ufvk::read_answer`:
+ * `kind` is "plain", "sealed", "update" or "refused"; `ufvk` and `birthday` are set for the
+ * first two, and `code` for a refusal ("no-device", "no-box", "tampered", "malformed").
+ */
+export class UfvkAnswerRead {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * A block height, which Rust has already checked is one (at most 2^53 - 1).
+     */
+    readonly birthday: number | undefined;
+    readonly code: string | undefined;
+    readonly kind: string;
+    readonly ufvk: string | undefined;
+}
+
+/**
  * What a new transaction is for an approval this device already signed (`approval_decision`),
  * with the DEVICE's own clock read here. `signed` is this device's record as
  * `"sighash:expiry[:branch],..."` (no branch = NU6.3); the answer is JSON `{"kind":
@@ -308,6 +325,20 @@ export function extractRandomizers(pczt: Uint8Array, group_vk: Uint8Array): Uint
  * reports to its vault's coordinator as `fee_from`: never a number typed in the app.
  */
 export function feeFrom(): number | undefined;
+
+/**
+ * The versions a writer of a family emits today, from the same registry (empty for a family this
+ * build does not have).
+ */
+export function formatProduces(family: string): Uint32Array;
+
+/**
+ * Whether this build opens a version of a sealed or stored format: "open", "newer" (made by a
+ * later Konclave) or "unknown". `family` is one of "sign-request", "ufvk-answer", "vault-export",
+ * "vault-record", "local-store", "prf-wrap"; the list itself is `konclave_seal::formats`. The
+ * version is taken as given: anything that is not a whole number in 0..=u32::MAX answers unknown.
+ */
+export function formatSupport(family: string, version: any): string;
 
 /**
  * The 32-byte group verifying key of a saved `PublicKeyPackage` (the key the device signs
@@ -405,6 +436,12 @@ export function readForSigning(pczt: Uint8Array, receivers: string[] | null | un
  * `[undecryptable]`, `[fee]`, `[shape]`) so the caller can tell the member why.
  */
 export function readPayment(pczt: Uint8Array): string;
+
+/**
+ * Read the viewing-key answer with no device key: the plaintext of an unmigrated vault reads, a
+ * sealed answer is refused ("no-device") and a newer one is "update".
+ */
+export function readUfvkAnswerNoDevice(wire: string): UfvkAnswerRead;
 
 /**
  * Whether two names are one member's, by the rule votes are counted by.
@@ -507,6 +544,7 @@ export interface InitOutput {
     readonly __wbg_devicekey_free: (a: number, b: number) => void;
     readonly __wbg_dkgsession_free: (a: number, b: number) => void;
     readonly __wbg_signrequestread_free: (a: number, b: number) => void;
+    readonly __wbg_ufvkanswerread_free: (a: number, b: number) => void;
     readonly creationsession_addCertificate: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number, number];
     readonly creationsession_addMember: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number];
     readonly creationsession_addReveal: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
@@ -535,9 +573,9 @@ export interface InitOutput {
     readonly devicekey_fromShare: (a: number, b: number) => number;
     readonly devicekey_new: () => number;
     readonly devicekey_open: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
-    readonly devicekey_openEnvelope: (a: number, b: number, c: number, d: number, e: number) => [number, number, number, number];
     readonly devicekey_publicBytes: (a: number) => [number, number];
     readonly devicekey_readSignRequest: (a: number, b: number, c: number) => [number, number, number];
+    readonly devicekey_readUfvkAnswer: (a: number, b: number, c: number) => number;
     readonly dkgsession_addRound1: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly dkgsession_addRound2: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly dkgsession_groupVk: (a: number) => [number, number];
@@ -555,6 +593,7 @@ export interface InitOutput {
     readonly maxSeats: () => number;
     readonly openBody: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly pkpDigestHex: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly readUfvkAnswerNoDevice: (a: number, b: number) => number;
     readonly sameMember: (a: number, b: number, c: number, d: number) => number;
     readonly sealBody: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly sealTo: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
@@ -566,9 +605,14 @@ export interface InitOutput {
     readonly signrequestread_sealed: (a: number) => number;
     readonly signrequestread_sighash: (a: number) => [number, number];
     readonly uaIsExactly: (a: number, b: number, c: number, d: number) => number;
+    readonly ufvkanswerread_birthday: (a: number) => [number, number];
+    readonly ufvkanswerread_code: (a: number) => [number, number];
+    readonly ufvkanswerread_kind: (a: number) => [number, number];
+    readonly ufvkanswerread_ufvk: (a: number) => [number, number];
     readonly vaultReceivers: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly verifyRedpallas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number];
     readonly verifyRoomSig: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
+    readonly selftest: () => [number, number];
     readonly __wbg_recoverycombiner_free: (a: number, b: number) => void;
     readonly __wbg_recoveryhelper_free: (a: number, b: number) => void;
     readonly checkShareBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
@@ -589,6 +633,8 @@ export interface InitOutput {
     readonly estimatedFeeZat: (a: number) => number;
     readonly extractRandomizers: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly feeFrom: () => number;
+    readonly formatProduces: (a: number, b: number) => [number, number];
+    readonly formatSupport: (a: number, b: number, c: any) => [number, number];
     readonly groupKeyOfPackage: (a: number, b: number) => [number, number, number, number];
     readonly injectSigs: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly pcztSighash: (a: number, b: number) => [number, number, number, number];
@@ -596,7 +642,6 @@ export interface InitOutput {
     readonly readPayment: (a: number, b: number) => [number, number, number, number];
     readonly uaReceiver: (a: number, b: number) => [number, number, number, number];
     readonly upgradeHeight: () => number;
-    readonly selftest: () => [number, number];
     readonly __wbg_coordinator_free: (a: number, b: number) => void;
     readonly __wbg_round1_free: (a: number, b: number) => void;
     readonly __wbg_testvault_free: (a: number, b: number) => void;

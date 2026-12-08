@@ -13,7 +13,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const KIND: &str = "net-sign-request-v2";
+pub use crate::formats::SIGN_REQUEST_V2 as KIND;
 /// The largest message the relay carries: `konclave-http` RELAY_MAX_DATA (not a dependency, cited).
 pub const RELAY_MAX_DATA: usize = 131_072;
 /// Most devices a request is sealed to (the app creates at most 16 seats; 32 is the coordinator's cap).
@@ -207,9 +207,9 @@ pub(crate) fn open_v2(device: &crate::DeviceKey, wire: &str) -> Result<SignReque
 }
 
 /// The v1 request's kind (`orchestrator::net_send::REQUEST_KIND`), unsealed or inside the envelope.
-pub const V1_KIND: &str = "net-sign-request";
+pub use crate::formats::SIGN_REQUEST_V0 as V1_KIND;
 /// The v1 request sealed in the hex envelope (`orchestrator::net_send::SEALED_REQUEST_KIND`).
-pub const V1_SEALED_KIND: &str = "net-sign-request-sealed";
+pub use crate::formats::SIGN_REQUEST_V1 as V1_SEALED_KIND;
 
 /// A signing request as the device reads it, whatever wire it came on.
 ///
@@ -286,11 +286,6 @@ fn read_v1(json: &[u8], sealed: bool) -> Result<Read, String> {
     })
 }
 
-#[derive(Deserialize)]
-struct KindOnly {
-    kind: String,
-}
-
 /// Why a message did not read as a signing request, for the log: a category the reader decides,
 /// never a piece of the error's text, which can carry material from the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,6 +298,9 @@ pub enum Reject {
     Tampered,
     /// Is a signing request by its kind, and does not read.
     Malformed,
+    /// A signing request of a newer version than this build reads, decided from the clear `kind`
+    /// alone, before any cryptography. It reaches the log only, and the kind is unauthenticated.
+    Update,
 }
 
 impl Reject {
@@ -313,6 +311,7 @@ impl Reject {
             Reject::NoBox => "no-box",
             Reject::Tampered => "tampered",
             Reject::Malformed => "malformed",
+            Reject::Update => "update",
         }
     }
 }
@@ -350,7 +349,8 @@ pub fn read_classified(device: &crate::DeviceKey, wire: &str) -> Result<Read, Re
         reason: Reject::NotARequest,
         message,
     };
-    let k: KindOnly = crate::envelope::from_object(wire.as_bytes(), "sign request").map_err(not)?;
+    let k: crate::envelope::KindOnly =
+        crate::envelope::from_object(wire.as_bytes(), "sign request").map_err(not)?;
     match k.kind.as_str() {
         KIND => open_v2(device, wire)
             .map(|r| Read {
@@ -367,6 +367,12 @@ pub fn read_classified(device: &crate::DeviceKey, wire: &str) -> Result<Read, Re
             reason: Reject::Malformed,
             message,
         }),
+        other if crate::formats::is_newer_of(other, crate::formats::Family::SignRequest) => {
+            Err(ReadError {
+                reason: Reject::Update,
+                message: crate::formats::UnsupportedFormat::TEXT.to_string(),
+            })
+        }
         other => Err(not(format!(
             "sign request: kind {other:?} is not a signing request"
         ))),
@@ -717,7 +723,7 @@ mod tests {
         )
     }
 
-    /// The v1 hex envelope as `orchestrator::envelope::seal_to_devices` writes it.
+    /// The v1 hex envelope as [`crate::envelope::seal_to_devices`] writes it, built independently.
     fn v1_sealed(plain: &str, to: &[&DeviceKey]) -> String {
         let key = crate::random_key();
         let boxes: BTreeMap<String, String> = to
@@ -884,5 +890,39 @@ mod tests {
         assert_eq!(reason(&outsider, &sealed_v1), Reject::NoBox);
         let inner_bad = v1_sealed(&v1_json(V1_KIND, "00", "aa"), &[&ks[0]]);
         assert_eq!(reason(&ks[0], &inner_bad), Reject::Malformed);
+    }
+
+    #[test]
+    fn a_newer_request_kind_is_update_decided_before_any_cryptography() {
+        let (ks, ps) = devices(1);
+        // A garbage body and no boxes: only the clear kind can decide this, never a primitive.
+        for m in [
+            r#"{"kind":"net-sign-request-v3","body":"!!","boxes":7}"#,
+            r#"{"kind":"net-sign-request-v3"}"#,
+            r#"{"kind":"net-sign-request-v4294967295","body":"","boxes":{}}"#,
+        ] {
+            let e = read_classified(&ks[0], m).unwrap_err();
+            assert_eq!(e.reason, Reject::Update, "{m}");
+            assert_eq!(e.message, crate::formats::UnsupportedFormat::TEXT);
+        }
+        assert_eq!(Reject::Update.code(), "update");
+        // Near-misses and other families stay what they were.
+        for m in [
+            r#"{"kind":"net-sign-request-v03"}"#,
+            r#"{"kind":"net-sign-request-v1"}"#,
+            r#"{"kind":"konclave-ufvk-sealed-v2"}"#,
+        ] {
+            assert_eq!(reason(&ks[0], m), Reject::NotARequest, "{m}");
+        }
+        // A tampered v2 is still tampered, and a sealed v1 still opens.
+        let wire = seal_v2(&req_plain(), &ps).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        let mut b = base64_dec(v["body"].as_str().unwrap());
+        let last = b.len() - 1;
+        b[last] ^= 1;
+        v["body"] = base64_enc(&b).into();
+        assert_eq!(reason(&ks[0], &v.to_string()), Reject::Tampered);
+        let sealed_v1 = v1_sealed(&v1_json(V1_KIND, &"11".repeat(32), "aa"), &[&ks[0]]);
+        assert!(read_classified(&ks[0], &sealed_v1).unwrap().sealed);
     }
 }

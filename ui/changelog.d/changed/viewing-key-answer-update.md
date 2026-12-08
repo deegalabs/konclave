@@ -1,0 +1,1 @@
+- **A viewing-key answer from a newer Konclave is logged as needing an update.** The app tells it apart from a missing answer and says in its log to update Konclave; for the export and the receiver check it still counts as no answer, so nothing on screen changes.

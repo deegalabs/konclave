@@ -69,6 +69,18 @@ fn resp(status: u16, body: impl Into<String>) -> Resp {
     }
 }
 
+/// The body of a sealed viewing-key answer. A failure to serialise the envelope is a 500, like a
+/// failure to seal: falling back to the plaintext answer would turn the seal into a preference.
+fn sealed_answer(env: &impl serde::Serialize) -> Resp {
+    match serde_json::to_string(env) {
+        Ok(body) => resp(200, body),
+        Err(e) => resp(
+            500,
+            json!({ "error": format!("could not seal: {e}") }).to_string(),
+        ),
+    }
+}
+
 /// The vault's PUBLIC view for a response. Deliberately omits the UFVK and the account uuid: the
 /// UFVK decrypts the whole tx graph and the browser does not need it (the helper holds it). The
 /// browser only needs the address (to receive) and the id.
@@ -262,7 +274,7 @@ fn handle_request(
             payload.as_bytes(),
             &pubs,
         ) {
-            Ok(Some(env)) => resp(200, serde_json::to_string(&env).unwrap_or(payload)),
+            Ok(Some(env)) => sealed_answer(&env),
             Ok(None) => resp(200, payload),
             // A vault WITH devices whose seal fails must not fall back to plaintext: that would
             // turn the control into a preference an attacker can trigger by corrupting a pubkey.
@@ -2330,7 +2342,7 @@ fn relays_from(raw: &str) -> Vec<String> {
 
 /// The `kind` a sealed viewing-key response carries, so a reader tells an envelope from the
 /// plaintext it replaced without guessing (#481).
-const SEALED_UFVK_KIND: &str = "konclave-ufvk-sealed";
+use konclave_seal::formats::UFVK_V1 as SEALED_UFVK_KIND;
 
 /// A vault registration, as the coordinator will act on it.
 struct Registration {
@@ -3332,6 +3344,18 @@ use orchestrator::helper::set_read_key;
 
 #[cfg(test)]
 mod tests {
+    /// A sealed viewing-key answer that cannot be serialised is a 500, never the plaintext answer.
+    /// Not reachable with today's envelope; the arm is tested with a value serde_json refuses.
+    #[test]
+    fn a_sealed_answer_that_cannot_be_serialised_is_a_500_not_plaintext() {
+        let refused: std::collections::HashMap<(u8, u8), u8> = [((1, 2), 3)].into();
+        let r = sealed_answer(&refused);
+        assert_eq!(r.status, 500);
+        assert!(!r.body.contains("uview"), "no viewing key in the body");
+        let ok = sealed_answer(&serde_json::json!({ "kind": "k" }));
+        assert_eq!(ok.status, 200);
+        assert_eq!(ok.body, r#"{"kind":"k"}"#);
+    }
 
     /// A key a vault can have (#590), from `n`: the point `n·G`, or its negation when that one has
     /// the even y, so distinct small `n` give distinct keys. `0` is the identity, which is not one.
@@ -6351,6 +6375,16 @@ mod tests {
             inner.contains("uviewtest1sealufvk") && inner.contains("3400000"),
             "the key AND the scan floor are inside: {inner}"
         );
+
+        // The helper's writer and the one reader agree on the payload's field names: renaming a
+        // field on either side turns the answer malformed, and this goes red.
+        use konclave_seal::ufvk::{read_answer, Answer, Keys};
+        let keys = Keys {
+            ufvk: "uviewtest1sealufvk".into(),
+            birthday: Some(3_400_000),
+        };
+        assert_eq!(read_answer(None, &before.body), Answer::Plain(keys.clone()));
+        assert_eq!(read_answer(Some(&dk), &after.body), Answer::Sealed(keys));
     }
 
     #[test]
@@ -6408,6 +6442,18 @@ mod tests {
             good.body.contains("3400000"),
             "and the scan floor, or the rebuilt wallet sees nothing: {}",
             good.body
+        );
+        // No device is registered here, so the route still writes the registry's version 0 of the
+        // answer: plaintext, with no `kind` (#642).
+        let j: serde_json::Value = serde_json::from_str(&good.body).unwrap();
+        assert!(j.get("kind").is_none(), "{}", good.body);
+        let v0 =
+            &konclave_seal::formats::spec(konclave_seal::formats::Family::UfvkAnswer).versions[0];
+        assert_eq!((v0.number, v0.kind), (0, None));
+        assert!(
+            konclave_seal::formats::spec(konclave_seal::formats::Family::UfvkAnswer)
+                .produced
+                .contains(&0)
         );
 
         // The OPEN read still withholds it, so this adds a door rather than widening one.
@@ -12921,6 +12967,16 @@ mod tests {
             assert_eq!(sealed.status, 200, "{}", sealed.body);
             assert!(sealed.body.contains("boxes"), "{}", sealed.body);
             assert!(!sealed.body.contains("uview"), "{}", sealed.body);
+            // The kind the route wrote is the registry's produced version of the answer family.
+            let j: serde_json::Value = serde_json::from_str(&sealed.body).unwrap();
+            let kind = j["kind"].as_str().unwrap();
+            assert_eq!(
+                konclave_seal::formats::parse_kind(kind),
+                konclave_seal::formats::Kind::Known {
+                    family: konclave_seal::formats::Family::UfvkAnswer,
+                    version: 1
+                }
+            );
 
             std::fs::remove_file(c.vaults_dir.join(&id).join("device-keys.json")).unwrap();
             let none = with(&st, &c, &Method::Get, &path, b"", Some(&token()));

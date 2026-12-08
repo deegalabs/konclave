@@ -33,7 +33,7 @@ export type RequestReader = (data: string) => SignRequest | null
  *  (`konclave_seal::sign_request::Reject`), never the error's own text, which can carry material
  *  from the wire. Room traffic that is not a signing request (every `sreq`, `s1`, `armed`) has no
  *  category and is not reported. */
-export type RejectReason = 'no-box' | 'tampered' | 'malformed'
+export type RejectReason = 'no-box' | 'tampered' | 'malformed' | 'update'
 
 /**
  * The device's ONE reader of a signing request, built once per device key. It asks
@@ -59,7 +59,7 @@ export function requestReader(key: DeviceKey, onReject?: (why: RejectReason) => 
     } catch (e) {
       // Only the category Rust wrote at the very START of the message is read (`[no-box] ...`). The rest
       // of the message can echo the wire and is never searched.
-      const m = String(e instanceof Error ? e.message : e).match(/^\[(no-box|tampered|malformed|not-a-request)\] /)
+      const m = String(e instanceof Error ? e.message : e).match(/^\[(no-box|tampered|malformed|update|not-a-request)\] /)
       if (m && m[1] !== 'not-a-request') onReject?.(m[1] as RejectReason)
       return null
     }
@@ -67,7 +67,9 @@ export function requestReader(key: DeviceKey, onReject?: (why: RejectReason) => 
 }
 
 /** A plaintext (v1) signing request as the orchestrator's `net_send` writes it, for the lab and for
- *  tests. The browser never READS one but through `requestReader`; this only writes. */
+ *  tests. The browser never READS one but through `requestReader`; this only writes. Its `kind` is
+ *  the registry's version 0 (`konclave_seal::formats::SIGN_REQUEST_V0`); a test reads it back
+ *  through the WASM reader, so a drift in the string shows as "not a request" and fails there. */
 export function plainRequestJson(sighash: string, spends: { index: number; alpha: string }[], pcztHex: string): string {
   return JSON.stringify({ kind: 'net-sign-request', sighash, spends, pczt_hex: pcztHex })
 }

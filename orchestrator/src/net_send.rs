@@ -59,12 +59,12 @@ pub struct SignResponse {
 }
 
 /// The `kind` tags, so both sides agree on the discriminators.
-pub const REQUEST_KIND: &str = "net-sign-request";
+pub use konclave_seal::formats::SIGN_REQUEST_V0 as REQUEST_KIND;
 pub const RESPONSE_KIND: &str = "net-sign-response";
 /// A SignRequest SEALED to the registered devices (#63): the plaintext request is ECIES-sealed to
 /// each device's comms pubkey, so the relay carries only ciphertext instead of the cleartext
 /// recipient + amount. A device finds the box addressed to its pubkey and opens it.
-pub const SEALED_REQUEST_KIND: &str = "net-sign-request-sealed";
+pub use konclave_seal::formats::SIGN_REQUEST_V1 as SEALED_REQUEST_KIND;
 
 /// The sealed wire message, HYBRID so its size is flat in the signer count (#63): `body` is the
 /// request encrypted ONCE under a random symmetric key (hex of `seal_body`), and each `boxes` entry
@@ -441,7 +441,7 @@ pub fn seal_request_wire_in(
         return serde_json::to_string(req).map_err(|e| format!("encode request: {e}"));
     }
     let plaintext = serde_json::to_string(req).map_err(|e| format!("encode request: {e}"))?;
-    // The hybrid envelope now lives in `orchestrator::envelope`, because sealing the viewing key
+    // The hybrid envelope now lives in `konclave_seal::envelope` (re-exported as `crate::envelope`), because sealing the viewing key
     // (#481) needs the identical shape and two copies of a wire format is the worst kind to have:
     // both ends must agree byte for byte, and a drift surfaces as "wrong key or tampering" with no
     // way to tell which end is wrong.
@@ -1311,6 +1311,31 @@ mod tests {
         // A device the request was not sealed to opens nothing.
         let outsider = konclave_seal::DeviceKey::generate();
         assert!(konclave_seal::sign_request::read(&outsider, &wire).is_err());
+    }
+
+    // Each way the coordinator writes a request emits a `kind` the registry reads as the version
+    // that way is meant to produce, taken from a wire the real writer made (#642).
+    #[test]
+    fn every_request_writer_emits_a_kind_the_registry_reads_as_its_version() {
+        use konclave_seal::formats::{parse_kind, spec, Family, Kind};
+        let pub1 = hexenc(&konclave_seal::DeviceKey::generate().public_bytes());
+        let req = SignRequest::from_signing_input(&ironwood_input(), &[1, 2, 3]);
+        let kind_of = |wire: String| {
+            let j: serde_json::Value = serde_json::from_str(&wire).unwrap();
+            parse_kind(j["kind"].as_str().unwrap())
+        };
+        let known = |version| Kind::Known {
+            family: Family::SignRequest,
+            version,
+        };
+        let plain = seal_request_wire_in(&req, &[], RequestVersion::V1).unwrap();
+        let v1 =
+            seal_request_wire_in(&req, std::slice::from_ref(&pub1), RequestVersion::V1).unwrap();
+        let v2 = seal_request_wire_in(&req, &[pub1], RequestVersion::V2).unwrap();
+        assert_eq!(kind_of(plain), known(0));
+        assert_eq!(kind_of(v1), known(1));
+        assert_eq!(kind_of(v2), known(2));
+        assert_eq!(spec(Family::SignRequest).produced, &[0, 1, 2]);
     }
 
     #[test]

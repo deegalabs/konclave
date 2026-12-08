@@ -44,17 +44,15 @@ describe('signing request, read in WASM', () => {
   })
 
   // Written by the coordinator's real v1 writer (orchestrator/tests/sign_request_read_roundtrip.rs).
-  it('reads a sealed v1 the coordinator wrote, and opens its envelope', () => {
+  it('reads a sealed v1 the coordinator wrote', () => {
     const v1 = JSON.parse(
       readFileSync(fileURLToPath(new URL('../../orchestrator/tests/fixtures/sign_request_v1_sealed.json', import.meta.url)), 'utf8'),
-    ) as { device_secret_hex: string; other_secret_hex: string; plaintext: string; wire: string }
+    ) as { device_secret_hex: string; other_secret_hex: string; wire: string }
     for (const s of [v1.device_secret_hex, v1.other_secret_hex]) {
       const r = key(s).readSignRequest(v1.wire)
       expect([bytesToHex(r.sighash), r.content, bytesToHex(r.pczt), r.sealed]).toEqual(['5a'.repeat(32), undefined, '01020304', true])
-      expect(new TextDecoder().decode(key(s).openEnvelope('net-sign-request-sealed', v1.wire))).toBe(v1.plaintext)
     }
     expect(() => key('44'.repeat(32)).readSignRequest(v1.wire)).toThrow(/no box/)
-    expect(() => key(v1.device_secret_hex).openEnvelope('konclave-ufvk-sealed', v1.wire)).toThrow(/kind/)
   })
 
   it('a plaintext v1 is read as never sealed, whatever it claims', () => {
@@ -67,9 +65,9 @@ describe('signing request, read in WASM', () => {
   })
 
   // Who may use the bindings (#821). The reader of a signing request is `requestReader` in net-sign.ts
-  // and the envelope's is `openEnvelope` in envelope.ts; a second caller would be a second reader,
+  // and the viewing key's is `readUfvkAnswer` in helper.ts; a second caller would be a second reader,
   // which is what the bindings exist to prevent. `openEnvelope` is matched only off an object (`.x`,
-  // `['x']`, `{ x } =`), since envelope.ts's own exported function shares that name.
+  // `['x']`, `{ x } =`), and no caller of it is left.
   const READS_A_REQUEST = /\breadSignRequest\b/
   const OPENS_AN_ENVELOPE = /\.openEnvelope\b|\[\s*['"`]openEnvelope['"`]\s*\]|\b(?:const|let|var)\s*\{[^}]*\bopenEnvelope\b[^}]*\}\s*=/
   // `content` as a property or a destructured name: the device decodes the hash and consults it
@@ -116,8 +114,8 @@ describe('signing request, read in WASM', () => {
   it('only net-sign.ts reads a signing request through the binding', () => {
     expect(hits((c) => READS_A_REQUEST.test(c))).toEqual(['net-sign.ts'])
   })
-  it('only envelope.ts opens an envelope through the binding', () => {
-    expect(hits((c) => OPENS_AN_ENVELOPE.test(c))).toEqual(['envelope.ts'])
+  it('nothing in the app opens an envelope through the binding (the viewing key uses readUfvkAnswer, #642)', () => {
+    expect(hits((c) => OPENS_AN_ENVELOPE.test(c))).toEqual([])
   })
   it('nothing in the app reads the content hash of a request (until #567 S5)', () => {
     expect(hits((c) => READS_CONTENT.test(c))).toEqual([])

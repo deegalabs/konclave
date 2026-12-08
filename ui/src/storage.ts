@@ -17,6 +17,8 @@ import { storageError } from './storage-errors'
 import { addressText } from './approved-payment'
 import { CREATION_PROTOCOL } from './creation-protocol'
 import { assertShareIsThisSeats } from './share-check'
+import { ensureWasm } from './wasm-ready'
+import { formatSupport } from './wasm-pkg/konclave_wasm.js'
 
 const DB_NAME = 'konclave'
 const STORE = 'vaults'
@@ -844,6 +846,19 @@ export async function exportVault(
   }
 }
 
+/** The one place the versions an export opens are decided: the registry (konclave-seal), asked through
+ *  the WASM, which must be loaded. The binding answers "unknown" for anything that is not a version, so
+ *  nothing here re-checks the number. A version the registry opens but has no decoder below is refused
+ *  too: it never falls into another version's decoder. */
+function assertExportOpens(version: unknown): void {
+  const support = formatSupport('vault-export', version)
+  if (support === 'open') return
+  // Only a version the registry knows is newer than this build is "update Konclave". Anything it cannot
+  // read as a version at all (0, "2", null, missing, a fraction) is not a backup this build can name.
+  if (support === 'newer') throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
+  throw storageError('not-an-export', 'This is not a Konclave vault export')
+}
+
 /** Parse + validate an export bundle (from a file or pasted text). Throws a clear error otherwise. */
 export function parseVaultExport(raw: string): VaultExport {
   let obj: unknown
@@ -861,6 +876,7 @@ export function parseVaultExport(raw: string): VaultExport {
     vault?: VaultExportV1['vault']
   }
   if (!b || b.format !== 'konclave-vault-export') throw storageError('not-an-export', 'This is not a Konclave vault export')
+  assertExportOpens(b.version)
   if (b.version === 2) {
     if (!b.salt || !b.iv || !b.cipher) throw storageError('corrupt', 'The export is incomplete or corrupt')
     return b as unknown as VaultExportV2
@@ -1146,10 +1162,16 @@ export async function importVault(
 ): Promise<VaultPublic> {
   if (!storageAvailable()) throw storageError('no-storage', 'This browser cannot store the vault (no IndexedDB/WebCrypto)')
   if (!passphrase) throw storageError('passphrase-required', 'A passphrase is required to import the vault')
+  // The one load of the WASM an import needs: the registry decides which export versions open, and
+  // nothing is decoded, derived or written from a version it does not.
+  await ensureWasm()
+  assertExportOpens(bundle?.version)
 
-  const d = bundle?.version === 2
-    ? await decodeV2(bundle, passphrase)
-    : await decodeV1(bundle as VaultExportV1, passphrase)
+  // The decoder follows the registry's version; an open version with no decoder here is refused.
+  let d: DecodedImport
+  if (bundle.version === 2) d = await decodeV2(bundle, passphrase)
+  else if (bundle.version === 1) d = await decodeV1(bundle as VaultExportV1, passphrase)
+  else throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
 
   // Never silently clobber a different vault already on this device.
   const existing = (await listVaults()).find((s) => s.id === d.id)

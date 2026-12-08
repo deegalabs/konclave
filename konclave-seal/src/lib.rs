@@ -9,9 +9,11 @@ pub mod approval;
 pub mod domains;
 pub mod envelope;
 pub mod epochs;
+pub mod formats;
 pub mod hex;
 pub mod proposal;
 pub mod sign_request;
+pub mod ufvk;
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
@@ -286,9 +288,8 @@ pub fn open_body(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, String> {
 
 /// Seal a hybrid body key to one device. The AAD is the recipient's own public key, so a box cannot
 /// be lifted out of one device's slot and replayed into another's. The coordinator's envelope and the
-/// v2 signing request both box through this, so the rule is written once in Rust. Not yet in the
-/// browser: `ui/src/envelope.ts` opens a v1 box with its own copy of the AAD, until it opens through
-/// a binding of `open_key_box`.
+/// v2 signing request both box through this, so the rule is written once in Rust. The browser
+/// opens a box only behind the WASM bindings, through `open_envelope` and `sign_request::open_v2`.
 pub fn seal_key_box(recipient_pub: &[u8; 32], body_key: &[u8; 32]) -> Result<Vec<u8>, String> {
     seal(recipient_pub, body_key, recipient_pub)
 }

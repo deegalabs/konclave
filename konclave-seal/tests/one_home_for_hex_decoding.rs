@@ -73,7 +73,6 @@ fn the_scan_reads_the_files_it_is_about() {
     let files = sources();
     for name in [
         "orchestrator/src/write_auth.rs",
-        "orchestrator/src/envelope.rs",
         "orchestrator/src/net_send.rs",
         "orchestrator/src/signer.rs",
         "orchestrator/src/helper.rs",
@@ -137,7 +136,6 @@ fn the_shared_decoder_is_what_the_old_copies_call() {
     // write_auth reads a 32-byte key and a 64-byte signature: two calls.
     assert!(count("orchestrator/src/write_auth.rs") >= 2);
     for name in [
-        "orchestrator/src/envelope.rs",
         "orchestrator/src/net_send.rs",
         "orchestrator/src/signer.rs",
         "orchestrator/src/helper.rs",
