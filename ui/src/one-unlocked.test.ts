@@ -43,7 +43,7 @@ describe('one answer to "is this vault unlocked on this device"', () => {
 
   it('a passkey opens the read key only: the vault is not unlocked for signing until the passphrase', async () => {
     const r = await unlockWithPasskeyUsing(
-      { loadPrfWrap: () => ({}) as never, openPrf: async () => new Uint8Array(32) as never, setReadSecret: () => {}, markVaultUnlocked: () => {} },
+      { readPrfWrap: async () => ({ s: 'ok' as const, wrap: {} as never }), openPrf: async () => new Uint8Array(32) as never, setReadSecret: () => {}, markVaultUnlocked: () => {} },
       'vault-by-passkey', 'rp', {} as never,
     )
     expect(r).toBe('unlocked')

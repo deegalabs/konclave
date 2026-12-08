@@ -8,9 +8,11 @@
 //     `vaultLocalLocked` from the setters that put S in and take it out, so no unlock path can skip it;
 //   - there is NO cache of values. A read is `getItem` + decrypt, so two tabs never diverge and
 //     "not loaded yet" is not a state that could be mistaken for "empty";
-//   - a read answers ok | absent | locked | unreadable. Only `ok` and `absent` can be written over,
-//     and a change is `updateLocal`, serialized per key, so no caller reads-then-writes on its own;
+//   - a read answers ok | absent | locked | unreadable | newer. Only `ok` and `absent` can be written
+//     over, and a change is `updateLocal`, serialized per key, so no caller reads-then-writes on its own;
 //   - an envelope that does not open is moved aside (never overwritten) and the read says unreadable;
+//   - which envelope versions open is the registry's answer (`local-formats.ts`, #1205): one written by a
+//     newer build reads `newer`, is never opened, moved aside or written over;
 //   - the primitives take S explicitly (export and import hold S before the session does).
 // Only a vault whose record carries `secretCipher` is protected: a web vault with no record on this
 // device is neither read nor written. The envelope is a JSON OBJECT on purpose: a bundle from before
@@ -19,6 +21,7 @@
 // Known limits: key names carry the vault id and sizes show; another member of the vault holds S.
 import { deriveLocalKey } from './vault-secret'
 import { b64, unb64 } from './bytes'
+import { localSupport, localVersion } from './local-formats'
 
 // sealed: an envelope under S for a protected vault, the clear value for an open one and the bridge.
 // ephemeral: for a protected vault held in MEMORY while unlocked and never written (the payroll draft);
@@ -48,28 +51,32 @@ export const ALL_VAULT_KEY_FNS: ReadonlyArray<(id: string) => string> = (Object.
   (n) => [(id: string) => vaultKey(n, id), ...(VAULT_KEYS[n].policy === 'sealed' || VAULT_KEYS[n].policy === 'ephemeral' ? [(id: string) => unreadableKey(n, id)] : [])],
 )
 
-export type LocalRead = { s: 'ok'; value: unknown } | { s: 'absent' } | { s: 'locked' } | { s: 'unreadable' }
+export type LocalRead = { s: 'ok'; value: unknown } | { s: 'absent' } | { s: 'locked' } | { s: 'unreadable' } | { s: 'newer' }
 /** What a change function returns to say "this is not a value I can change": nothing is written. */
 export const REFUSE = Symbol('refuse')
-export type LocalWrite = 'written' | 'locked' | 'unreadable' | 'failed'
+export type LocalWrite = 'written' | 'locked' | 'unreadable' | 'newer' | 'failed'
 
 const enc = new TextEncoder()
 const aad = (id: string, name: string) => enc.encode(`konclave-local-v1|${id}|${name}`)
 const bufOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
 const getRaw = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }
 
-type Envelope = { v: 1; iv: string; ct: string }
-function asEnvelope(o: unknown): Envelope | null {
-  const e = o as Partial<Envelope> | null
-  return e && typeof e === 'object' && !Array.isArray(e) && e.v === 1 && typeof e.iv === 'string' && typeof e.ct === 'string' ? (e as Envelope) : null
-}
-function envelopeOf(raw: string): Envelope | null {
-  try { return asEnvelope(JSON.parse(raw)) } catch { return null }
+type Envelope = { v: number; iv: string; ct: string }
+const parsed = (raw: string): unknown => { try { return JSON.parse(raw) } catch { return undefined } }
+/** What a stored value is: an envelope this build opens, one a NEWER build wrote, or neither (a clear
+ *  value, or something damaged). Only a JSON object with a `v` claims to be an envelope (a clear list is
+ *  a JSON array), and only then is the registry asked, so a clear list never waits for the WASM. */
+async function readEnvelope(o: unknown): Promise<{ k: 'envelope'; e: Envelope } | { k: 'newer' } | { k: 'other' }> {
+  if (!o || typeof o !== 'object' || Array.isArray(o) || !('v' in o)) return { k: 'other' }
+  const e = o as Partial<Envelope>
+  const support = await localSupport('local-store', e.v)
+  if (support === 'newer') return { k: 'newer' }
+  return support === 'open' && typeof e.iv === 'string' && typeof e.ct === 'string' ? { k: 'envelope', e: e as Envelope } : { k: 'other' }
 }
 async function seal(key: CryptoKey, id: string, name: string, text: string): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: bufOf(iv), additionalData: aad(id, name) }, key, enc.encode(text)))
-  return JSON.stringify({ v: 1, iv: b64(iv), ct: b64(ct) })
+  return JSON.stringify({ v: await localVersion('local-store'), iv: b64(iv), ct: b64(ct) })
 }
 async function open(key: CryptoKey, id: string, name: string, e: Envelope): Promise<string> {
   const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bufOf(unb64(e.iv)), additionalData: aad(id, name) }, key, bufOf(unb64(e.ct)))
@@ -101,11 +108,10 @@ export async function sealAgain(id: string): Promise<VaultKeyName[] | null> {
   // Locked while the pass ran: what is left was not tried with this key, so it is not an answer.
   return keys.has(id) ? left : null
 }
-/** A clear list the sealing pass would seal: not an envelope, and a JSON list. One test, read by the
- *  pass and by `stillInClear`, so the notice and the pass cannot disagree. */
+/** A clear list the sealing pass would seal: a JSON list (an envelope is an object, never a list). One
+ *  test, read by the pass and by `stillInClear`, so the notice and the pass cannot disagree. */
 function clearList(raw: string | null): raw is string {
-  if (raw === null || envelopeOf(raw)) return false
-  try { return Array.isArray(JSON.parse(raw)) } catch { return false }
+  return raw !== null && Array.isArray(parsed(raw))
 }
 /** The sealed lists of `id` this device still keeps in the clear, as lists the pass would seal, once this
  *  session's sealing pass has ended, read from storage itself (not from a note the pass kept). Empty while the vault's key is not
@@ -170,7 +176,10 @@ async function readWith(key: CryptoKey | null, id: string, name: VaultKeyName): 
   // A copy set aside stays the answer: once the value was moved, "nothing here" would read as an empty
   // book and be exported, or written over, as one.
   if (raw === null) return sealed && getRaw(unreadableKey(name, id)) !== null ? { s: 'unreadable' } : { s: 'absent' }
-  const e = envelopeOf(raw)
+  const r = await readEnvelope(parsed(raw))
+  // Written by a newer build: said as such, before any decrypt, and left exactly where it is.
+  if (r.k === 'newer') return { s: 'newer' }
+  const e = r.k === 'envelope' ? r.e : null
   try {
     if (e && !key) return { s: 'locked' }
     const value = JSON.parse(e && key ? await open(key, id, name, e) : raw) as unknown // no envelope: the clear form, until sealed
@@ -215,6 +224,7 @@ async function change(key: CryptoKey | null, id: string, name: VaultKeyName, fn:
     const cur = await readWith(key, id, name)
     if (cur.s === 'locked') return 'locked'
     if (cur.s === 'unreadable') return 'unreadable'
+    if (cur.s === 'newer') return 'newer'
     const next = fn(cur.s === 'ok' ? cur.value : undefined)
     if (next === REFUSE) return 'unreadable'
     const text = JSON.stringify(next)
@@ -262,12 +272,12 @@ export function keepAside(id: string, name: VaultKeyName, raw: string): void {
 
 /** An envelope that arrives as DATA (a backup written by an older tab carries the sealed book as its
  *  book), opened with the S of the vault it belongs to. The list inside, or undefined when it is not a
- *  v1 envelope for this vault and name or does not open. */
+ *  envelope this build opens, for this vault and name, or does not open. */
 export async function openEnvelopeGiven(s: Uint8Array, id: string, name: VaultKeyName, value: unknown): Promise<unknown[] | undefined> {
-  const e = asEnvelope(value)
-  if (!e) return undefined
+  const r = await readEnvelope(value)
+  if (r.k !== 'envelope') return undefined
   try {
-    const list = JSON.parse(await open(await deriveLocalKey(s), id, name, e)) as unknown
+    const list = JSON.parse(await open(await deriveLocalKey(s), id, name, r.e)) as unknown
     return Array.isArray(list) ? list : undefined
   } catch { return undefined }
 }
@@ -295,11 +305,15 @@ async function migrate(id: string, keyP: Promise<CryptoKey>): Promise<void> {
     pending.push(serialized(k, async () => {
       const key = await keyP
       const raw = getRaw(k)
-      if (raw === null || envelopeOf(raw)) return
-      if (!clearList(raw)) return await quarantine(id, name, raw)
+      if (raw === null) return
+      if (!clearList(raw)) {
+        // Sealed already, or by a newer build: either way not this pass's to touch.
+        if ((await readEnvelope(parsed(raw))).k !== 'other') return
+        return await quarantine(id, name, raw)
+      }
       const out = await seal(key, id, name, raw) // the raw string, not a re-serialised value
-      const e = envelopeOf(out)
-      if (!e || (await open(key, id, name, e)) !== raw) return
+      const e = await readEnvelope(parsed(out))
+      if (e.k !== 'envelope' || (await open(key, id, name, e.e)) !== raw) return
       if (getRaw(k) === raw) localStorage.setItem(k, out) // one write replaces the clear copy; a full quota leaves it
     }))
   }

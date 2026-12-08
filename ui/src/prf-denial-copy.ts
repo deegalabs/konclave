@@ -9,7 +9,8 @@
 // `Record<PrfDenial, string>` is what makes it exhaustive: a denial added to the union fails the
 // build here, rather than quietly falling back to the vague message that caused it in the first
 // place.
-import type { PrfDenial, PrfOpenDenial } from './prf-wrap'
+import type { PrfDenial } from './prf-wrap'
+import type { PasskeyMiss } from './passkey-unlock'
 
 export const DENIAL_COPY: Record<PrfDenial, string> = {
   // Permanent: this authenticator does not implement the PRF extension. The copy sends the member
@@ -37,7 +38,7 @@ export const DENIAL_COPY: Record<PrfDenial, string> = {
  * on the same screen - but calm is not the same as uninformative, which is what one sentence for
  * four causes had been.
  */
-export const OPEN_DENIAL_COPY: Record<PrfOpenDenial, string> = {
+export const OPEN_DENIAL_COPY: Record<PasskeyMiss, string> = {
   // Permanent, and the only one whose remedy is a different action rather than another attempt:
   // the authenticator answered and its output no longer derives the key the wrap was sealed with.
   'different-key': 'lock.passkeyChanged',
@@ -45,4 +46,6 @@ export const OPEN_DENIAL_COPY: Record<PrfOpenDenial, string> = {
   'no-prf': 'lock.passkeyNoPrf',
   unanswered: 'lock.passkeyNoAnswer',
   cancelled: 'lock.passkeyMiss',
+  // Saved by a newer Konclave (#1205): the remedy is an update, and the passphrase still opens.
+  'newer-format': 'lock.passkeyNewer',
 }

@@ -16,10 +16,9 @@ import PasskeyButton from './PasskeyButton'
 import { useT } from './i18n'
 import { ReleaseLine } from './release-check'
 import { unlockFailKey, unlockOnDevice, type VaultSrc } from './unlock'
-import { loadPrfWrap } from './prf-store'
-import { unlockWithPasskey } from './passkey-unlock'
+import { hasPrfWrap } from './prf-store'
+import { unlockWithPasskey, type PasskeyMiss } from './passkey-unlock'
 import { OPEN_DENIAL_COPY } from './prf-denial-copy'
-import type { PrfOpenDenial } from './prf-wrap'
 
 export interface LockOverlayProps {
   vaultId: string
@@ -38,7 +37,7 @@ export default function LockOverlay({ vaultId, vaultName, src, onUnlocked, onCan
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [prfBusy, setPrfBusy] = useState(false)
-  const [prfMiss, setPrfMiss] = useState<PrfOpenDenial | null>(null)
+  const [prfMiss, setPrfMiss] = useState<PasskeyMiss | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   // The member did not navigate here - the lock appeared under them - so the field takes focus and
@@ -80,7 +79,7 @@ export default function LockOverlay({ vaultId, vaultName, src, onUnlocked, onCan
       <div className="rd-eyebrow">{t('vaults.protectedVault')}</div>
       <h2 id="relock-title">{vaultName}</h2>
       <p>{t('lock.prompt')}</p>
-      {loadPrfWrap(vaultId) && <PasskeyButton busy={prfBusy} onClick={() => void withPasskey()} />}
+      {hasPrfWrap(vaultId) && <PasskeyButton busy={prfBusy} onClick={() => void withPasskey()} />}
       {prfMiss && <p className="unlock-prf-miss">{t(OPEN_DENIAL_COPY[prfMiss])}</p>}
       <input
         ref={inputRef}

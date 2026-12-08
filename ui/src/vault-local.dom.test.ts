@@ -17,6 +17,10 @@ import { tracedVaultIds } from './sweep-removed'
 // This suite is about what a protected vault keeps on the device, with a stand-in share. The share
 // check (#965) has its own real-wasm tests in share-import-check.test.ts, so here it is let through.
 vi.mock('./share-check', () => ({ assertShareIsThisSeats: async () => {} }))
+// The format registry (#1205) is asked through the WASM, and the two-tab test below loads a second copy
+// of every module: each copy initialises its own, as the app's ensureWasm would.
+// The import is made at each call, so it reaches the copy of the module that is current.
+vi.mock('./wasm-ready', () => ({ ensureWasm: async () => (await import('./test-wasm')).loadWasmForTest() }))
 
 const ID = 'c3'.repeat(32)
 const OTHER = 'd4'.repeat(32)
@@ -324,21 +328,25 @@ describe('what is set aside, and what a seal is made of', () => {
     expect((await m.readSealed(S, ID, NAME)).s).toBe('unreadable')
   })
 
-  it('(2) any object that is not a v1 envelope is unreadable on a protected vault, and kept aside', async () => {
+  it('(2) any object that is not an envelope this build knows is unreadable on a protected vault, and kept aside', async () => {
     const m = await import('./vault-local')
     m.vaultLocalUnlocked(ID, S)
-    const v2 = JSON.stringify({ v: 2, iv: 'a', ct: 'b' })
-    localStorage.setItem(k(), v2)
-    expect((await m.readLocal(ID, NAME)).s).toBe('unreadable')
-    expect(localStorage.getItem(`konclave.unreadable.benef.${ID}`)).toBe(v2)
-    localStorage.removeItem(`konclave.unreadable.benef.${ID}`)
+    // A version no build ever wrote (0, or "1" as text) is damage. A NEWER version is not: it says update
+    // and stays where it is (#1205, newer-local-formats.test.ts).
+    for (const v of [0, '1']) {
+      const odd = JSON.stringify({ v, iv: 'a', ct: 'b' })
+      localStorage.setItem(k(), odd)
+      expect((await m.readLocal(ID, NAME)).s).toBe('unreadable')
+      expect(localStorage.getItem(`konclave.unreadable.benef.${ID}`)).toBe(odd)
+      localStorage.removeItem(`konclave.unreadable.benef.${ID}`)
+    }
     const damaged = JSON.stringify({ v: 1, iv: 7, ct: 'b' })
     localStorage.setItem(k(), damaged)
     expect((await m.readLocal(ID, NAME)).s).toBe('unreadable')
   })
 
   it('(2) the migration does not seal an object that is not a list as if it were the book', async () => {
-    const odd = JSON.stringify({ v: 2, note: 'not a list' })
+    const odd = JSON.stringify({ v: 0, note: 'not a list' })
     localStorage.setItem(k(), odd)
     setReadSecret(ID, S)
     await until(() => localStorage.getItem(k()) === null)

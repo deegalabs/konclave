@@ -765,6 +765,7 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   if (e === 'no vault') return t('error.noVault')
   if (e === 'storage locked') return t('error.storageLocked')
   if (e === 'storage unreadable') return t('error.storageUnreadable')
+  if (e === 'storage newer') return t('error.storageNewer')
   if (e === 'storage failed') return t('error.storageFailed')
   if (e === 'no destination') return t('error.noDestination')
   if (e === 'empty payroll' || has('payroll has no lines')) return t('error.emptyPayroll')
@@ -1071,7 +1072,7 @@ export async function addBeneficiary(
     }
     const w = await updateLocal(sv.id, 'benef', (cur) => appendPerson(cur, b))
     if (w === 'written') return { ok: true, beneficiary: b }
-    return { ok: false, error: w === 'locked' ? 'storage locked' : w === 'unreadable' ? 'storage unreadable' : 'storage failed' }
+    return { ok: false, error: w === 'locked' ? 'storage locked' : w === 'unreadable' ? 'storage unreadable' : w === 'newer' ? 'storage newer' : 'storage failed' }
   }
   try {
     const res = await fetch(`${BASE}${vaultQuery('/api/beneficiaries', sv.id)}`, {

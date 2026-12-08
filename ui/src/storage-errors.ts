@@ -19,6 +19,7 @@ export type StorageErrorCode =
   | 'sealed-field-unreadable'
   | 'weak-passphrase'
   | 'wrong-seat'
+  | 'newer-format'
 
 export class StorageError extends Error {
   readonly code: StorageErrorCode
@@ -49,6 +50,7 @@ const KEY: Record<StorageErrorCode, string> = {
   'sealed-field-unreadable': 'storage.err.sealedFieldUnreadable',
   'weak-passphrase': 'storage.err.weakPassphrase',
   'wrong-seat': 'storage.err.wrongSeat',
+  'newer-format': 'storage.err.newerFormat',
 }
 
 export function storageErrorKey(e: unknown, fallbackKey: string): string {
@@ -63,9 +65,11 @@ export function isWrongPassphrase(e: unknown): boolean {
 /** What a thrown open failure means, read once: `unlockWith` returns it, and a screen that opened the
  *  record itself passes it to `unlockFailKey`, so no screen decides from the error on its own. A
  *  record naming a setting this app never writes is refused before anything is derived (#1084). */
-export function failureOf(e: unknown): { ok: false; wrong: boolean; notThisSeat?: boolean; damaged?: boolean } {
+export function failureOf(e: unknown): { ok: false; wrong: boolean; notThisSeat?: boolean; damaged?: boolean; newer?: boolean } {
   return {
     ok: false, wrong: isWrongPassphrase(e),
+    // Saved by a newer Konclave (#1205): only an update opens it, so neither retyping nor a backup is the advice.
+    ...(e instanceof StorageError && e.code === 'newer-format' ? { newer: true } : {}),
     ...(e instanceof StorageError && e.code === 'wrong-seat' ? { notThisSeat: true } : {}),
     ...(e instanceof StorageError && e.code === 'corrupt' ? { damaged: true } : {}),
   }

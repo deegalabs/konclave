@@ -11,7 +11,6 @@ vi.setConfig({ testTimeout: 30_000 })
 import { saveVault, type VaultData } from './storage'
 import { defaultSources, sweepRemovedVaults, tracedVaultIds, type HeldSources } from './sweep-removed'
 import { setSelectedVault, getSelectedVault } from './api'
-import { savePrfWrap } from './prf-store'
 import { writeSeen } from './seen-store'
 
 const HELD = 'aa'.repeat(32)
@@ -22,7 +21,7 @@ const data = (name: string, gk: number): VaultData => ({
 })
 function seed(id: string) {
   localStorage.setItem(`konclave.benef.${id}`, '[]')
-  savePrfWrap(id, { credentialId: 'cred', salt: 'salt', iv: 'iv', ct: 'ct' } as never)
+  localStorage.setItem(`konclave.prf.${id}`, JSON.stringify({ v: 1, credentialId: 'cred', salt: 'salt', iv: 'iv', cipher: 'ct' }))
   localStorage.setItem(`konclave.folha.rascunho.${id}`, '{"lines":[]}')
   localStorage.setItem(`konclave.recentPayees.${id}`, '["u1x"]')
   localStorage.setItem(`konclave.status.${id}`, '{}')

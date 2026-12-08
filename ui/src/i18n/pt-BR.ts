@@ -76,6 +76,7 @@ export const ptBR: Record<string, string> = {
   'error.invalidAmount': 'Valor inválido. Use um número em ZEC maior que zero.',
   'error.noVault': 'Nenhum cofre neste dispositivo ainda.',
   'error.storageLocked': 'Destrave este cofre neste dispositivo para alterar as pessoas salvas.',
+  'error.storageNewer': 'As pessoas salvas deste cofre foram salvas por uma versão mais nova do Konclave. Atualize o Konclave para abri-las ou alterá-las. Nada foi alterado.',
   'error.storageUnreadable': 'As pessoas salvas deste cofre não puderam ser abertas neste dispositivo. Foram guardadas à parte, não apagadas.',
   'error.storageFailed': 'Este navegador não conseguiu salvar a alteração (armazenamento cheio ou bloqueado). Tente de novo.',
   'toast.peopleNotSaved': 'O cofre foi restaurado, mas as pessoas salvas não puderam ser salvas neste dispositivo. Guarde o arquivo de backup: ele ainda as leva.',
@@ -265,6 +266,7 @@ export const ptBR: Record<string, string> = {
   'vaults.plainKeyBusy': 'Criptografando…',
   'vaults.openFailed': 'Este cofre não abriu neste aparelho, e sua frase-senha pode estar certa. Tente de novo. Se continuar, abra um backup dele em outro perfil do navegador e mantenha esta cópia até dar certo.',
   'vaults.openWrongSeat': 'A cópia salva neste aparelho não pertence a este assento do cofre, então não foi aberta. Restaure este assento a partir do backup dele.',
+  'vaults.openNewer': 'Este cofre foi salvo neste aparelho por uma vers\u00e3o mais nova do Konclave. Atualize o Konclave para abri-lo. Nada foi alterado.',
   'vaults.openDamaged': 'O registro deste cofre neste aparelho está danificado, por isso ele não abriu. Nada foi alterado. Abra um backup dele em outro perfil do navegador e mantenha esta cópia até dar certo.',
   'vaults.plainKeyWrong': 'Essa frase-senha não abriu este cofre. Nada mudou.',
   'dashboard.evictionBanner': "Este navegador não garantiu guardar a sua parte da chave, então ela pode ser apagada sem aviso.",
@@ -585,6 +587,7 @@ export const ptBR: Record<string, string> = {
   'vaults.passkeyBusy': 'Aguardando este aparelho\u2026',
   // Silencioso de prop\u00f3sito, e aponta o caminho em vez da falha. Antes n\u00e3o dizia nada, o que num
   // di\u00e1logo trancado se l\u00ea como quebrado, n\u00e3o como "use a sua frase-senha".
+  'lock.passkeyNewer': 'Este atalho foi salvo por uma vers\u00e3o mais nova do Konclave \u00b7 atualize o Konclave, ou use a sua frase-senha abaixo.',
   'lock.passkeyMiss': 'N\u00e3o abriu desta vez. A sua frase-senha abaixo continua abrindo.',
   // A \u00fanica permanente E resol\u00favel, ent\u00e3o ela diz a solu\u00e7\u00e3o. Chegar aqui significa que o
   // autenticador respondeu e a chave dele n\u00e3o abre mais o que foi selado no cadastro.
@@ -1563,6 +1566,7 @@ export const ptBR: Record<string, string> = {
   'storage.err.wrongPassphrase': 'Frase-senha errada para este backup. Nada foi importado.',
   'storage.err.wrongPassphraseSaved': 'Frase-senha errada para o cofre salvo neste aparelho.',
   'storage.err.notAnExport': 'Este arquivo não é um backup de cofre do Konclave.',
+  'storage.err.newerFormat': 'Este cofre foi salvo neste aparelho por uma vers\u00e3o mais nova do Konclave. Atualize o Konclave e tente de novo.',
   'storage.err.corrupt': 'Este backup está incompleto ou danificado. Nada foi importado. Use outra cópia do arquivo.',
   'storage.err.unsupportedVersion': 'Este backup é de uma versão mais nova. Atualize o Konclave e tente de novo.',
   'storage.err.alreadyExists': 'Este cofre já está neste aparelho. Abra pela lista.',

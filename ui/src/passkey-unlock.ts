@@ -15,7 +15,7 @@
 // the two things that were missing are added: a quiet sentence pointing at the passphrase that is
 // already on screen, and a console line so the failure can be DIAGNOSED. Neither costs the member
 // anything, and the second one is the difference between a bug report and a screenshot.
-import { loadPrfWrap } from './prf-store'
+import { readPrfWrap } from './prf-store'
 import { openPrf, isPrfOpenDenial, type PrfOpenDenial } from './prf-wrap'
 import { setReadSecret } from './session'
 import { markVaultUnlocked } from './api'
@@ -38,15 +38,21 @@ export type PasskeyUnlock =
    *  this is what sits behind the "details" tap, because the device that fails is a phone and a
    *  phone has no console. */
   | PrfOpenDenial
+  /** The wrap was saved by a newer Konclave (#1205): the authenticator is not asked, and the member
+   *  is told to update. */
+  | 'newer-format'
+
+/** What a screen shows when the shortcut did not open the vault. */
+export type PasskeyMiss = PrfOpenDenial | 'newer-format'
 
 export interface PasskeyUnlockDeps {
-  loadPrfWrap: typeof loadPrfWrap
+  readPrfWrap: typeof readPrfWrap
   openPrf: typeof openPrf
   setReadSecret: typeof setReadSecret
   markVaultUnlocked: typeof markVaultUnlocked
 }
 
-const REAL: PasskeyUnlockDeps = { loadPrfWrap, openPrf, setReadSecret, markVaultUnlocked }
+const REAL: PasskeyUnlockDeps = { readPrfWrap, openPrf, setReadSecret, markVaultUnlocked }
 
 export async function unlockWithPasskeyUsing(
   deps: PasskeyUnlockDeps,
@@ -54,8 +60,10 @@ export async function unlockWithPasskeyUsing(
   rpId: string,
   auth: Parameters<typeof openPrf>[0],
 ): Promise<PasskeyUnlock> {
-  const wrap = deps.loadPrfWrap(vaultId)
-  if (!wrap) return 'no-wrap'
+  const read = await deps.readPrfWrap(vaultId)
+  if (read.s === 'newer') return 'newer-format'
+  if (read.s !== 'ok') return 'no-wrap'
+  const wrap = read.wrap
   const s = await deps.openPrf(auth, wrap, rpId, UNLOCK_TIMEOUT_MS)
   if (isPrfOpenDenial(s)) {
     // Logged as well as returned. The console is the right place when there IS one; the returned

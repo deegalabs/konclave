@@ -25,10 +25,9 @@ import { concludeRegistration, refusalKey } from '../conclude-registration'
 import { buildVaultBackup, incompleteNotices, type VaultBackup } from '../build-backup'
 import { downloadText } from '../download'
 import { unlockedHere } from '../session'
-import { loadPrfWrap } from '../prf-store'
-import { unlockWithPasskey } from '../passkey-unlock'
+import { hasPrfWrap } from '../prf-store'
+import { unlockWithPasskey, type PasskeyMiss } from '../passkey-unlock'
 import { OPEN_DENIAL_COPY } from '../prf-denial-copy'
-import type { PrfOpenDenial } from '../prf-wrap'
 import { unlockOnDevice, importAndUnlock, unlockFailKey, failureOf } from '../unlock'
 import { Identicon, memberSeed } from '../avatar'
 import { Dialog, Letterhead, activateOnKey } from '../components'
@@ -91,7 +90,7 @@ export default function Vaults() {
   // #446 C: this device may hold a passkey-wrapped copy of the vault's read secret. Offered, never
   // automatic - an authenticator prompt nobody asked for is worse than typing a passphrase.
   const [prfBusy, setPrfBusy] = useState(false)
-  const [prfMiss, setPrfMiss] = useState<PrfOpenDenial | null>(null)
+  const [prfMiss, setPrfMiss] = useState<PasskeyMiss | null>(null)
 
   /** Open the vault's books with a touch. `S` only: signing still asks for the passphrase, which is
    *  the separation this exists for. A failure costs nothing, and since #545 it no longer says
@@ -814,7 +813,7 @@ export default function Vaults() {
           {/* The shortcut sits ABOVE the field, because when it works the field is not needed. It is
               only rendered when this device actually holds a wrap, so it never advertises something
               the member cannot use. */}
-          {loadPrfWrap(unlocking.v.id) && (
+          {hasPrfWrap(unlocking.v.id) && (
             <PasskeyButton busy={prfBusy} onClick={() => void unlockWithPasskeyRow(unlocking)} />
           )}
           {prfMiss && <p className="unlock-prf-miss">{t(OPEN_DENIAL_COPY[prfMiss])}</p>}

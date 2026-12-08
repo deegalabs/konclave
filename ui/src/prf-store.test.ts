@@ -1,6 +1,11 @@
-import { describe, expect, it, beforeEach, beforeAll } from 'vitest'
-import { loadPrfWrap, savePrfWrap, clearPrfWrap } from './prf-store'
+import { describe, expect, it, beforeEach, beforeAll, vi } from 'vitest'
+import { readPrfWrap, savePrfWrap, clearPrfWrap } from './prf-store'
 import type { PrfWrap } from './prf-wrap'
+import { loadWasmForTest } from './test-wasm'
+
+vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
+beforeAll(loadWasmForTest)
+const NONE = { s: 'absent' }
 
 // vitest runs in node, where there is no `localStorage`. A minimal in-memory one, so these tests
 // exercise the real module rather than a version of it written to be testable.
@@ -22,31 +27,31 @@ const wrap: PrfWrap = { credentialId: 'AQID', salt: 'aa'.repeat(32), iv: 'bb'.re
 describe('the PRF wrap store (#446 C)', () => {
   beforeEach(() => localStorage.clear())
 
-  it('round-trips per vault, and one vault never sees another', () => {
-    savePrfWrap('vault-a', wrap)
-    expect(loadPrfWrap('vault-a')).toEqual(wrap)
-    expect(loadPrfWrap('vault-b')).toBeNull()
+  it('round-trips per vault, and one vault never sees another', async () => {
+    await savePrfWrap('vault-a', wrap)
+    expect(await readPrfWrap('vault-a')).toEqual({ s: 'ok', wrap })
+    expect(await readPrfWrap('vault-b')).toEqual(NONE)
   })
 
-  it('a half-written record reads as none, never as a usable wrap', () => {
+  it('a half-written record reads as none, never as a usable wrap', async () => {
     // A wrap missing a field cannot be opened, and returning it would send the caller into an
     // authenticator prompt that can only fail. Absent is the honest answer.
     localStorage.setItem('konclave.prf.vault-a', JSON.stringify({ credentialId: 'AQID', salt: 'aa' }))
-    expect(loadPrfWrap('vault-a')).toBeNull()
+    expect(await readPrfWrap('vault-a')).toEqual(NONE)
   })
 
-  it('garbage reads as none rather than throwing', () => {
+  it('garbage reads as none rather than throwing', async () => {
     localStorage.setItem('konclave.prf.vault-a', 'not json')
-    expect(loadPrfWrap('vault-a')).toBeNull()
+    expect(await readPrfWrap('vault-a')).toEqual(NONE)
   })
 
-  it('clearing removes it', () => {
-    savePrfWrap('vault-a', wrap)
+  it('clearing removes it', async () => {
+    await savePrfWrap('vault-a', wrap)
     clearPrfWrap('vault-a')
-    expect(loadPrfWrap('vault-a')).toBeNull()
+    expect(await readPrfWrap('vault-a')).toEqual(NONE)
   })
 
-  it('storage being unavailable is silent on every path', () => {
+  it('storage being unavailable is silent on every path', async () => {
     // Private mode and blocked site data throw on access. A shortcut that cannot be stored is not
     // an error the member should ever see.
     const real = globalThis.localStorage
@@ -54,14 +59,14 @@ describe('the PRF wrap store (#446 C)', () => {
       configurable: true,
       get() { throw new DOMException('blocked') },
     })
-    expect(() => savePrfWrap('v', wrap)).not.toThrow()
-    expect(loadPrfWrap('v')).toBeNull()
+    await expect(savePrfWrap('v', wrap)).resolves.toBeUndefined()
+    expect(await readPrfWrap('v')).toEqual(NONE)
     expect(() => clearPrfWrap('v')).not.toThrow()
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: real })
   })
 
-  it('stores the four wrap fields only, never what enrolment said about the passkey', () => {
-    savePrfWrap('vault-a', { ...wrap, backupEligible: true } as PrfWrap)
-    expect(JSON.parse(localStorage.getItem('konclave.prf.vault-a')!)).toEqual(wrap)
+  it('stores the four wrap fields and its version only, never what enrolment said about the passkey', async () => {
+    await savePrfWrap('vault-a', { ...wrap, backupEligible: true } as PrfWrap)
+    expect(JSON.parse(localStorage.getItem('konclave.prf.vault-a')!)).toEqual({ v: 1, ...wrap })
   })
 })

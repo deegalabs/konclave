@@ -12,29 +12,56 @@
 
 import type { PrfWrap } from './prf-wrap'
 import { vaultKey } from './vault-local'
+import { localSupport, localVersion } from './local-formats'
 
 export const prfKey = (vaultId: string) => vaultKey('prf', vaultId)
 const KEY = prfKey
 
-/** The wrap this device stored for `vaultId`, or null. Never throws: storage can be unavailable. */
-export function loadPrfWrap(vaultId: string): PrfWrap | null {
+/** What is stored for `vaultId`, parsed, when it is a JSON object; otherwise undefined. Never throws:
+ *  storage can be unavailable. */
+function stored(vaultId: string): Record<string, unknown> | undefined {
   try {
     const raw = localStorage.getItem(KEY(vaultId))
-    if (!raw) return null
-    const w = JSON.parse(raw) as Partial<PrfWrap>
-    return w.credentialId && w.salt && w.iv && w.cipher ? (w as PrfWrap) : null
+    const o = raw ? (JSON.parse(raw) as unknown) : undefined
+    return o && typeof o === 'object' && !Array.isArray(o) ? (o as Record<string, unknown>) : undefined
   } catch {
-    return null
+    return undefined
   }
 }
 
+/** Whether to offer the shortcut: something is stored for this vault. Synchronous, for a screen's
+ *  render. A wrap written by a newer build counts, so the button is there and pressing it tells the
+ *  member to update, rather than the shortcut vanishing without a word. */
+export function hasPrfWrap(vaultId: string): boolean {
+  const o = stored(vaultId)
+  return !!o && ('v' in o || ['credentialId', 'salt', 'iv', 'cipher'].every((f) => typeof o[f] === 'string' && o[f]))
+}
+
+export type PrfWrapRead = { s: 'ok'; wrap: PrfWrap } | { s: 'absent' } | { s: 'newer' }
+
+/** The wrap this device stored for `vaultId`. Its version is asked of the registry (#1205) before its
+ *  fields: a newer build's wrap is `newer` whatever shape it has, never `absent`. */
+export async function readPrfWrap(vaultId: string): Promise<PrfWrapRead> {
+  const o = stored(vaultId)
+  if (!o) return { s: 'absent' }
+  const support = await localSupport('prf-wrap', o.v)
+  if (support === 'newer') return { s: 'newer' }
+  if (support !== 'open') return { s: 'absent' }
+  const { credentialId, salt, iv, cipher } = o
+  return typeof credentialId === 'string' && credentialId && typeof salt === 'string' && salt &&
+    typeof iv === 'string' && iv && typeof cipher === 'string' && cipher
+    ? { s: 'ok', wrap: { credentialId, salt, iv, cipher } }
+    : { s: 'absent' }
+}
+
 /** Store it. Best-effort: a failure means the member types their passphrase next time, nothing more. */
-export function savePrfWrap(vaultId: string, wrap: PrfWrap): void {
+export async function savePrfWrap(vaultId: string, wrap: PrfWrap): Promise<void> {
   try {
     // The four wrap fields by name, not the object as handed in: `enrolPrf` returns more than the
     // wrap (its `backupEligible`), and what lands in storage is decided here, not by the caller.
     const { credentialId, salt, iv, cipher } = wrap
-    localStorage.setItem(KEY(vaultId), JSON.stringify({ credentialId, salt, iv, cipher }))
+    const v = await localVersion('prf-wrap')
+    localStorage.setItem(KEY(vaultId), JSON.stringify({ v, credentialId, salt, iv, cipher }))
   } catch {
     /* private mode, quota, storage blocked - all the same answer: no shortcut, no harm */
   }

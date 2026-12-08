@@ -19,6 +19,7 @@ import { CREATION_PROTOCOL } from './creation-protocol'
 import { assertShareIsThisSeats } from './share-check'
 import { ensureWasm } from './wasm-ready'
 import { formatSupport } from './wasm-pkg/konclave_wasm.js'
+import { localSupport, localSupportReady, localVersion } from './local-formats'
 
 const DB_NAME = 'konclave'
 const STORE = 'vaults'
@@ -202,6 +203,9 @@ export interface VaultLoaded {
 // records.
 interface VaultRecord {
   id: string
+  /** The record's format version, asked of the registry (#1205). Absent on every record written
+   *  before it carried one, which the registry's rule reads as version 1. */
+  v?: number
   name?: string
   governance?: Governance
   myName?: string
@@ -418,6 +422,7 @@ async function openUfvk(key: CryptoKey, record: VaultRecord): Promise<string | u
  * Returns whether it wrote.
  */
 async function updateRecord(id: string, change: (rec: VaultRecord) => VaultRecord | undefined): Promise<boolean> {
+  await ensureWasm()
   const db = await openDb()
   try {
     const tx = db.transaction(STORE, 'readwrite')
@@ -425,7 +430,8 @@ async function updateRecord(id: string, change: (rec: VaultRecord) => VaultRecor
     const get = store.get(id) as IDBRequest<VaultRecord | undefined>
     let wrote = false
     get.onsuccess = () => {
-      const next = get.result && change(get.result)
+      // A record this build does not open (a newer build's, above all) is never rewritten from here.
+      const next = get.result && localSupportReady('vault-record', get.result.v) === 'open' && change(get.result)
       if (next) {
         store.put(next)
         wrote = true
@@ -535,6 +541,7 @@ export async function saveVault(id: string, data: VaultData, passphrase: string)
 
   const record: VaultRecord = {
     id,
+    v: await localVersion('vault-record'),
     name: data.name,
     governance: data.governance,
     myName: data.myName,
@@ -595,6 +602,11 @@ export async function loadVault(id: string, passphrase: string): Promise<VaultLo
 
   const record = await readRecord(id)
   if (!record) throw storageError('no-vault', 'No saved vault with that id on this device')
+  // Before the passphrase is tried: a newer build's record would otherwise fail to open and read as
+  // a wrong passphrase, and the member would be sent to type it again.
+  const support = await localSupport('vault-record', record.v)
+  if (support === 'newer') throw storageError('newer-format', 'This vault was saved by a newer Konclave - update Konclave')
+  if (support !== 'open') throw storageError('corrupt', 'The saved vault is in a format this Konclave does not know')
 
   // What this record was sealed with. Absent on records written before the parameter travelled
   // with the ciphertext (#435), and those are all at the legacy count by definition.
@@ -1190,7 +1202,7 @@ export async function importVault(
   }
 
   const record: VaultRecord = {
-    id: d.id, name: d.name, governance: d.governance, myName: d.myName, creatorName: d.creatorName,
+    id: d.id, v: await localVersion('vault-record'), name: d.name, governance: d.governance, myName: d.myName, creatorName: d.creatorName,
     groupKey: hex(d.groupKey), address: d.address, roster: d.roster, createdAt: d.createdAt,
     salt, iv, cipher, secretIv, secretCipher, kdfIters: PBKDF2_ITERS,
     // Whatever viewing key the export carried comes across with it, sealed (#599): an import that

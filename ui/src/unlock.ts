@@ -30,7 +30,8 @@ export type VaultSrc = 'net' | 'local'
  */
 /** `damaged`: the saved record names something this app never writes (#1075, #1084), so neither
  *  retyping nor retrying opens it; the member is told the record is damaged, as a backup is. */
-export type UnlockResult = { ok: true } | { ok: false; wrong: boolean; notThisSeat?: boolean; damaged?: boolean }
+/** `newer`: the record was saved by a newer Konclave (#1205); the member is told to update. */
+export type UnlockResult = { ok: true } | { ok: false; wrong: boolean; notThisSeat?: boolean; damaged?: boolean; newer?: boolean }
 
 /** The side of the app `unlockWith` touches, named so a test can drive it without a browser - the
  *  same shape `prf-wrap.ts` uses for `Authenticator`, and for the same reason. */
@@ -46,7 +47,8 @@ export interface UnlockDeps {
 
 /** The sentence a screen shows when a vault did not open: the one decision. On a local vault the
  *  fallback names the bridge; on a device vault nothing is offline, so it must not say so. */
-export function openFailKey(wrong: boolean, src: VaultSrc = 'net', notThisSeat = false, damaged = false): string {
+export function openFailKey(wrong: boolean, src: VaultSrc = 'net', notThisSeat = false, damaged = false, newer = false): string {
+  if (newer) return 'vaults.openNewer'
   if (notThisSeat) return 'vaults.openWrongSeat'
   if (damaged) return 'vaults.openDamaged'
   return wrong ? 'vaults.unlockWrong' : src === 'net' ? 'vaults.openFailed' : 'vaults.unlockFail'
@@ -56,7 +58,7 @@ export function openFailKey(wrong: boolean, src: VaultSrc = 'net', notThisSeat =
  *  `notThisSeat` and told the member to retry a passphrase that may be right (#965). Screens holding a
  *  result call this, and a caught error goes through `failureOf` first; `openFailKey` is this function's own step. */
 export function unlockFailKey(r: Extract<UnlockResult, { ok: false }>, src: VaultSrc = 'net'): string {
-  return openFailKey(r.wrong, src, r.notThisSeat === true, r.damaged === true)
+  return openFailKey(r.wrong, src, r.notThisSeat === true, r.damaged === true, r.newer === true)
 }
 
 /**

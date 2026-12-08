@@ -17,7 +17,6 @@ import { saveVault, listVaults, type VaultData } from './storage'
 import { removeVaultFromDevice, clearVaultTraces } from './remove-vault'
 import { setSelectedVault, getSelectedVault } from './api'
 import { setReadSecret, readSecretFor } from './session'
-import { savePrfWrap } from './prf-store'
 import { pushRecentPayee, recentPayees } from './recent-payees'
 import { savePayrollDraft, readPayrollDraft } from './payroll-draft'
 import { writeSeen } from './seen-store'
@@ -31,7 +30,7 @@ const data = (name: string, gk: number): VaultData => ({
 
 function seedLocal(id: string) {
   localStorage.setItem(`konclave.benef.${id}`, JSON.stringify([{ id: 'p1', name: 'Bob', address: 'u1bob', memo: '', is_public: false }]))
-  savePrfWrap(id, { credentialId: 'cred', salt: 'salt', iv: 'iv', ct: 'ct' } as never)
+  localStorage.setItem(`konclave.prf.${id}`, JSON.stringify({ v: 1, credentialId: 'cred', salt: 'salt', iv: 'iv', cipher: 'ct' }))
   localStorage.setItem(`konclave.folha.rascunho.${id}`, '{"lines":[]}')
   localStorage.setItem(`konclave.signed.${id}`, '[]')
   setSelectedVault(id)
