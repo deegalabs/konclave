@@ -203,8 +203,9 @@ section is live from then at the latest.
 
 - **The sealed viewing-key answer is a 500 when it cannot be written, never a plaintext answer.**
   The route that answers a device's viewing-key request with a sealed answer now returns a 500 that
-  says it could not seal, if serialising the sealed answer fails, instead of a body a device could
-  misread. The answer's format version comes from the one registry in `konclave-seal`, which the
+  says it could not seal, if serialising the sealed answer fails. Before, that failure fell back to
+  the plaintext answer, so the viewing key would have gone out unsealed; the failure could not happen
+  with the answer's types, so no key went out that way. The answer's format version comes from the one registry in `konclave-seal`, which the
   device reads too. (#642)
 
 - **A registration with a key no vault can have, or with a quorum of one, is refused with its own

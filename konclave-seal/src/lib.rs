@@ -289,7 +289,7 @@ pub fn open_body(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, String> {
 /// Seal a hybrid body key to one device. The AAD is the recipient's own public key, so a box cannot
 /// be lifted out of one device's slot and replayed into another's. The coordinator's envelope and the
 /// v2 signing request both box through this, so the rule is written once in Rust. The browser
-/// opens a box only through `open_envelope`, behind the WASM bindings.
+/// opens a box only behind the WASM bindings, through `open_envelope` and `sign_request::open_v2`.
 pub fn seal_key_box(recipient_pub: &[u8; 32], body_key: &[u8; 32]) -> Result<Vec<u8>, String> {
     seal(recipient_pub, body_key, recipient_pub)
 }
