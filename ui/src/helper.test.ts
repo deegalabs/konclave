@@ -9,6 +9,8 @@ import {
   setCoordMode,
   getCustomHelper,
   helperBase,
+  listMembers,
+  MEMBERS_READ_TIMEOUT_MS,
 } from './helper'
 
 // These tests run with VITE_HELPER_BASE unset (the default), so HELPER_BASE is ''. That is the
@@ -177,5 +179,45 @@ describe('the relay and the local bridge reads are never kept by the browser cac
     const src = codeOf('./api.ts')
     const body = src.slice(src.indexOf('async function getJson<T>('), src.indexOf('async function getJson<T>(') + 600)
     expect(body).toContain("cache: 'no-store'")
+  })
+})
+
+// #1234: the members read is what a device asks before it votes or proposes (`actingAs`). A
+// coordinator, or a network path, that holds that one answer open must not hold the screen with it:
+// the read gives up after MEMBERS_READ_TIMEOUT_MS and answers null, like any other failed read.
+describe('the members read has a deadline (#1234)', () => {
+  const VAULT = 'b'.repeat(64)
+  // A fetch that never answers on its own, and ends only when its signal aborts, as a real fetch does.
+  const stalled = (_url: string, init?: RequestInit) => new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+  })
+  beforeEach(() => { vi.useFakeTimers(); setCoordMode('custom', 'https://coordinator.invalid') })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it('answers null once the deadline passes on a read that never answers', async () => {
+    vi.stubGlobal('fetch', vi.fn(stalled))
+    let answer: string[] | null | undefined
+    void listMembers(VAULT).then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(MEMBERS_READ_TIMEOUT_MS + 1)
+    expect(answer).toBeNull()
+  })
+
+  it('is still waiting just before the deadline', async () => {
+    vi.stubGlobal('fetch', vi.fn(stalled))
+    let answer: string[] | null | undefined
+    void listMembers(VAULT).then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(MEMBERS_READ_TIMEOUT_MS - 1)
+    expect(answer).toBeUndefined()
+  })
+
+  it('a read that answers in time is unchanged', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ members: ['Ana', 'Bia'] }), { status: 200 })))
+    expect(await listMembers(VAULT)).toEqual(['Ana', 'Bia'])
+  })
+
+  it('leaves no timer behind once the read has answered', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ members: ['Ana'] }), { status: 200 })))
+    await listMembers(VAULT)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
