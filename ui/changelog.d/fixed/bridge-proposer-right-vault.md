@@ -1,0 +1,1 @@
+- **On the desktop app, a proposal no longer takes its name from another vault.** When this device held no record of the vault, the name a proposal went out under was read from whichever vault was selected when the screen asked, so switching vaults could put a member of another vault on it. It is now read from the vault the proposal is for.

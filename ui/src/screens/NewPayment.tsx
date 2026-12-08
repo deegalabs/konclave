@@ -200,7 +200,7 @@ export default function NewPayment() {
     if (!to.trim()) { setError(t('payment.errNoAddress')); return }
     setBusy(true)
     const res = await createProposal(vaultRef?.id ?? '', {
-      proposer: proposer ?? '', // what the screen showed; the name sent is the seat's, read at send time
+      proposer: proposer ?? '', // what the screen showed; the web sends the seat's name, read at send time; the desktop bridge sends this one
       to_address: to.trim(),
       value_zec: amountTyped(value),
       memo: memo.trim() || undefined,

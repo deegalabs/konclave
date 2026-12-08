@@ -424,7 +424,7 @@ export default function NewPayroll() {
     setBusy(true)
     const res = await createPayroll(
       vaultRef?.id ?? '',
-      proposer ?? '', // what the screen showed; the name sent is the seat's, read at send time
+      proposer ?? '', // what the screen showed; the web sends the seat's name, read at send time; the desktop bridge sends this one
       validRows.map((r) => ({ label: r.label || undefined, address: r.address.trim(), value_zec: amountTyped(r.value), memo: r.memo || undefined })),
       desc,
     )
