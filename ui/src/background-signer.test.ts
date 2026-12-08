@@ -5,11 +5,11 @@
 // the same fixpoint the live signer uses.
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it, vi, afterAll } from 'vitest'
-import init from './wasm-pkg/konclave_wasm.js'
+import init, { DeviceKey } from './wasm-pkg/konclave_wasm.js'
 import { dkg2of3, dkgProvenPczt, dkgVaultKey, VECTOR_VIEWING_KEY, VECTOR_RECEIVERS } from './rekeyed-vault'
 import { honestExpiry, withExpiry, pinClock, unpinClock } from './test-vectors'
 import { parseAlphas } from './signing'
-import { bytesToHex } from './net-sign'
+import { bytesToHex, requestReader } from './net-sign'
 import { pcztSighash } from './wasm-pkg/konclave_wasm.js'
 import { claimConsent, consentAllows, giveConsent, newConsent, type OwnerConsent } from './signing-gate'
 import {
@@ -36,6 +36,12 @@ beforeAll(async () => {
   await init(readFileSync(new URL('./wasm-pkg/konclave_wasm_bg.wasm', import.meta.url)))
 })
 
+// The device's one reader, as the hook builds it; every request these tests post is a plaintext one,
+// which any device key reads.
+let reads = 0 // how many messages the reader was asked about
+const readRequest = (data: string) => (reads++, reader ??= requestReader(DeviceKey.fromSecret(new Uint8Array(32).fill(7))))(data)
+let reader: ReturnType<typeof requestReader> | undefined
+
 interface Wire { seq: number; from: string; data: string }
 class Bus {
   readonly msgs: Wire[] = []
@@ -53,6 +59,7 @@ interface Dev { tag: string; signer: BackgroundSigner; delivered: Set<number>; s
 function makeDev(tag: string, bus: Bus, mat: () => { keyPackage: Uint8Array; groupVk: Uint8Array; pubkeys: Uint8Array }, gate: GovernanceGate, claim: (h: string) => boolean = () => true, record: (h: string, e: number) => Promise<void> = async () => {}, proven: (t: string) => boolean = () => true): Dev {
   const dev: Dev = { tag, signer: null as unknown as BackgroundSigner, delivered: new Set(), sig: null, errors: [], bus }
   dev.signer = new BackgroundSigner({
+    readRequest,
     signingMaterial: mat,
     // #281 is asserted in signing-machine.test.ts, where the ceremony's own refusal lives. This
     // file exercises the GOVERNANCE gate (approve/arm), so the money gate is permissive here.
@@ -251,6 +258,18 @@ describe('BackgroundSigner (Dashboard-driven signing, governance-gated)', () => 
     expect(bus.has('sreq')).toBe(false) // the coordinator never kicked off - a gate is not a signature
     expect(A.signer.isDone()).toBe(false)
     expect(A.sig).toBeNull()
+  })
+
+  it('reads a request once, however many times it waits on the gate (M4)', async () => {
+    const { s0, groupVk, pubkeys } = dkg2of3()
+    const bus = new Bus()
+    const A = makeDev('A', bus, () => ({ keyPackage: s0.keyPackage(), groupVk, pubkeys }), () => false)
+    bus.post('helper', requestFor(withExpiry(dkgProvenPczt())))
+    reads = 0
+    await run([A], bus)
+    await A.signer.retry()
+    await A.signer.retry()
+    expect(reads).toBe(1)
   })
 
   it('a request pending on the gate proceeds after approval + retry (the manual-approval path)', async () => {

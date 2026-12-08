@@ -7984,16 +7984,20 @@ mod js_dkg {
         /// Read a signing request addressed to this device: the ONE reader of every wire it comes
         /// on (v2, v1 sealed, v1 plaintext), in `konclave_seal::sign_request::read`. Errors on
         /// another device's request, any tampering, another kind, and anything the strict decode
-        /// refuses; the message is then passed over. What it returns is unauthenticated: anyone who
+        /// refuses; the message is then passed over. The thrown message starts with `[category] `
+        /// (`not-a-request`, `no-box`, `tampered`, `malformed`), decided in Rust, for the log. What it returns is unauthenticated: anyone who
         /// can write to the room can post a v1, and anyone who can read the wire can seal a v2 to
         /// this device. The signer recomputes the sighash from the PCZT, checks the PCZT against
         /// its own armed proposal, and decides from that proposal, never from this request,
         /// whether a content hash is required.
         #[wasm_bindgen(js_name = readSignRequest)]
         pub fn read_sign_request(&self, wire: &str) -> Result<SignRequestRead, JsValue> {
-            seal::sign_request::read(&self.inner, wire)
+            seal::sign_request::read_classified(&self.inner, wire)
                 .map(|inner| SignRequestRead { inner })
-                .map_err(je)
+                // The message starts with `[<category>] `, written here and never from the wire:
+                // "not-a-request", "no-box", "tampered" or "malformed". The browser logs from that
+                // prefix alone; what follows can carry text from the wire and is never matched.
+                .map_err(|e| je(format!("[{}] {}", e.reason.code(), e.message)))
         }
         /// Open a v1 hex envelope of `kind` (#481) addressed to this device and return its
         /// plaintext: the one reader of that shape, in `konclave_seal::envelope`. Errors on another

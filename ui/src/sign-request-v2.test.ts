@@ -66,34 +66,70 @@ describe('signing request, read in WASM', () => {
     expect([r.sealed, r.content, bytesToHex(r.pczt)]).toEqual([false, undefined, 'aabb'])
   })
 
-  // Until the signer is switched over (the next slice), nothing in the app calls the WASM reader: a
-  // coordinator cannot reach it before the device-side checks that must come with it.
-  // `readSignRequest` anywhere; `openEnvelope` only off an object (`.x`, `['x']`, `{ x } =`),
-  // since the browser's own envelope reader shares that name until the next slice removes it.
-  const CALLS_THE_BINDING = /\breadSignRequest\b|\.openEnvelope\b|\[\s*['"`]openEnvelope['"`]\s*\]|\b(?:const|let|var)\s*\{[^}]*\bopenEnvelope\b[^}]*\}\s*=/
-  it('the caller scan catches a call, a bracket and a destructuring, and not the browser reader', () => {
-    for (const c of ['key.readSignRequest(w)', "k['readSignRequest'](w)", 'const { readSignRequest } = k',
-      'key.openEnvelope(kind, w)', "k['openEnvelope'](kind, w)", 'const { openEnvelope } = key']) {
-      expect(CALLS_THE_BINDING.test(c), c).toBe(true)
+  // Who may use the bindings (#821). The reader of a signing request is `requestReader` in net-sign.ts
+  // and the envelope's is `openEnvelope` in envelope.ts; a second caller would be a second reader,
+  // which is what the bindings exist to prevent. `openEnvelope` is matched only off an object (`.x`,
+  // `['x']`, `{ x } =`), since envelope.ts's own exported function shares that name.
+  const READS_A_REQUEST = /\breadSignRequest\b/
+  const OPENS_AN_ENVELOPE = /\.openEnvelope\b|\[\s*['"`]openEnvelope['"`]\s*\]|\b(?:const|let|var)\s*\{[^}]*\bopenEnvelope\b[^}]*\}\s*=/
+  // `content` as a property or a destructured name: the device decodes the hash and consults it
+  // nowhere until the armed proposal binds it (#567 S5), and what is not read cannot be read wrong.
+  const READS_CONTENT = /\.content\b|\[\s*['"`]content['"`]\s*\]|\b(?:const|let|var)\s*\{[^}]*\bcontent\b[^}]*\}\s*=/
+  // A request's kind next to a JSON.parse: the shape of a second parser of it.
+  const PARSES_A_REQUEST = (c: string) => /JSON\.parse/.test(c) && /net-sign-request/.test(c)
+
+  it('the scans catch a call, a bracket and a destructuring, a content read and a parse, and not the browser reader', () => {
+    for (const c of ['key.readSignRequest(w)', "k['readSignRequest'](w)", 'const { readSignRequest } = k']) {
+      expect(READS_A_REQUEST.test(c), c).toBe(true)
+    }
+    for (const c of ['key.openEnvelope(kind, w)', "k['openEnvelope'](kind, w)", 'const { openEnvelope } = key']) {
+      expect(OPENS_AN_ENVELOPE.test(c), c).toBe(true)
     }
     for (const c of ["import { openEnvelope } from './envelope'", 'openEnvelope(env, key, pub)']) {
-      expect(CALLS_THE_BINDING.test(c), c).toBe(false)
+      expect(OPENS_AN_ENVELOPE.test(c), c).toBe(false)
     }
+    for (const c of ['r.content', "r['content']", 'const { content } = r', 'let { sighash, content } = r']) {
+      expect(READS_CONTENT.test(c), c).toBe(true)
+    }
+    for (const c of ['const content = 1', 'contentType', "{ content: 'x' }"]) expect(READS_CONTENT.test(c), c).toBe(false)
+    expect(PARSES_A_REQUEST("JSON.parse(x); const k = 'net-sign-request-sealed'")).toBe(true)
+    expect(PARSES_A_REQUEST("JSON.stringify({ kind: 'net-sign-request' })")).toBe(false)
   })
-  it('has no caller in the app yet', () => {
+
+  const appFiles = () => {
     const dir = fileURLToPath(new URL('.', import.meta.url))
-    const callers: string[] = []
-    let read = 0
+    const out: string[] = []
     const walk = (d: string) => {
       for (const e of readdirSync(d, { withFileTypes: true })) {
         const p = `${d}/${e.name}`
         if (e.isDirectory()) { if (e.name !== 'wasm-pkg') walk(p) }
-        else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) && (read++, CALLS_THE_BINDING.test(codeAt(p)))) callers.push(p)
+        else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) out.push(p)
       }
     }
     walk(dir)
     // The scan read the app, not an empty folder.
-    expect(read).toBeGreaterThan(100)
-    expect(callers).toEqual([])
+    expect(out.length).toBeGreaterThan(100)
+    return out.map((p) => ({ name: p.slice(dir.length).replace(/^\/+/, ''), code: codeAt(p) }))
+  }
+  const hits = (re: (c: string) => boolean) => appFiles().filter((f) => re(f.code)).map((f) => f.name)
+
+  it('only net-sign.ts reads a signing request through the binding', () => {
+    expect(hits((c) => READS_A_REQUEST.test(c))).toEqual(['net-sign.ts'])
+  })
+  it('only envelope.ts opens an envelope through the binding', () => {
+    expect(hits((c) => OPENS_AN_ENVELOPE.test(c))).toEqual(['envelope.ts'])
+  })
+  it('nothing in the app reads the content hash of a request (until #567 S5)', () => {
+    expect(hits((c) => READS_CONTENT.test(c))).toEqual([])
+  })
+  it('no file parses a request itself: a request kind and a JSON.parse never meet in the app', () => {
+    expect(hits(PARSES_A_REQUEST)).toEqual([])
+  })
+  it('every driver reads a request with the one reader: the hook hands the room as it came, /net builds the reader', () => {
+    const hook = codeAt(fileURLToPath(new URL('./useBackgroundSigner.ts', import.meta.url)))
+    expect(hook).toMatch(/session\.onMessage\(m\.from, m\.data, hist\)/)
+    expect(hook).toMatch(/requestReader\(deviceKey,/)
+    expect(hook).toMatch(/\breadRequest,/)
+    expect(codeAt(fileURLToPath(new URL('./screens/NetVault.tsx', import.meta.url)))).toMatch(/requestReader\(deviceCommsKey\(/)
   })
 })

@@ -1,4 +1,4 @@
-import { asEnvelope, openEnvelope, type Opener } from './envelope'
+import { asEnvelope, openEnvelope, type EnvelopeOpener } from './envelope'
 import { recordRead, classifyRead, type ReadFailure } from './read-failure'
 import { ensureWasm } from './wasm-ready'
 import { forgetRefusedServiceUrl, readServiceUrl, storeServiceUrl, type ServiceUrlRefusal } from './service-url'
@@ -626,7 +626,7 @@ export async function voteProposal(
  *  every one of those cases, and the caller exports without it rather than failing. */
 export async function getUfvk(
   groupKeyHex: string,
-  device?: { key: Opener; pubHex: string },
+  device?: EnvelopeOpener,
 ): Promise<{ ufvk: string; birthday?: number } | null> {
   // The scan floor comes back WITH the key, from the same gated call (#480). Two calls would be two
   // chances for a restore path to make only one - which is how the birthday came to be missing from
@@ -645,7 +645,7 @@ export async function getUfvk(
     // Belt and braces with the caller (#483): opening goes through WASM, and this is the async
     // boundary where it is needed - so a future caller that forgets still works.
     await ensureWasm()
-    const plain = openEnvelope(env, device.key, device.pubHex)
+    const plain = openEnvelope(device, SEALED_UFVK_KIND, env)
     if (!plain) return null
     try {
       body = JSON.parse(new TextDecoder().decode(plain))

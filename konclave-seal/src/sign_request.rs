@@ -162,6 +162,9 @@ fn unb64(s: &str, what: &str) -> Result<Vec<u8>, String> {
         .map_err(|_| format!("sign request: {what} is not base64"))
 }
 
+/// The fixed text of "this v2 request has no box for this device" (compared in full by `read_classified`).
+const ERR_NO_BOX_V2: &str = "sign request: no box for this device";
+
 /// Seal to every device: the body once under a random key, the key boxed per device with the
 /// device's own public key as AAD (the same rule as the coordinator's `seal_to_devices`).
 pub fn seal_v2(r: &SignRequestV2, device_pubs: &[[u8; 32]]) -> Result<String, String> {
@@ -198,7 +201,7 @@ pub(crate) fn open_v2(device: &crate::DeviceKey, wire: &str) -> Result<SignReque
         .0
         .iter()
         .find(|(k, _)| *k == mine_hex)
-        .ok_or("sign request: no box for this device")?;
+        .ok_or(ERR_NO_BOX_V2)?;
     let key = crate::open_key_box(device, &unb64(&bx.1, "box")?)?;
     decode(&crate::open_body(&key, &unb64(&w.body, "body")?)?)
 }
@@ -288,25 +291,85 @@ struct KindOnly {
     kind: String,
 }
 
+/// Why a message did not read as a signing request, for the log: a category the reader decides,
+/// never a piece of the error's text, which can carry material from the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reject {
+    /// Not a signing request at all: the room is full of these (`sreq`, `s1`, `armed`...). Say nothing.
+    NotARequest,
+    /// A sealed request with no box for this device.
+    NoBox,
+    /// A sealed request whose box or body failed its authentication tag.
+    Tampered,
+    /// Is a signing request by its kind, and does not read.
+    Malformed,
+}
+
+impl Reject {
+    /// The fixed code the browser receives.
+    pub fn code(self) -> &'static str {
+        match self {
+            Reject::NotARequest => "not-a-request",
+            Reject::NoBox => "no-box",
+            Reject::Tampered => "tampered",
+            Reject::Malformed => "malformed",
+        }
+    }
+}
+
+/// A refusal to read: the category and the message (for tests and `read`; not for the log).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadError {
+    pub reason: Reject,
+    pub message: String,
+}
+
+fn classify_sealed(message: String) -> ReadError {
+    let reason = if message == ERR_NO_BOX_V2 || message == crate::envelope::ERR_NO_BOX {
+        Reject::NoBox
+    } else if message == crate::ERR_OPEN_TAMPERED || message == crate::ERR_OPEN_BODY_TAMPERED {
+        Reject::Tampered
+    } else {
+        Reject::Malformed
+    };
+    ReadError { reason, message }
+}
+
 /// The one reader of a signing request on the device: v2 (sealed, always), v1 sealed in the hex
 /// envelope, and v1 plaintext. Every failure is an `Err`, and the caller passes the message over.
 pub fn read(device: &crate::DeviceKey, wire: &str) -> Result<Read, String> {
-    let k: KindOnly = crate::envelope::from_object(wire.as_bytes(), "sign request")?;
+    read_classified(device, wire).map_err(|e| e.message)
+}
+
+/// `read`, with the category of the refusal. The kind is read first, so a message of another kind,
+/// or one that is not an object, is `NotARequest` whatever else is wrong with it; past the kind
+/// check, a refusal is classified by comparing the message IN FULL with the fixed texts the
+/// primitives write, never by searching it.
+pub fn read_classified(device: &crate::DeviceKey, wire: &str) -> Result<Read, ReadError> {
+    let not = |message: String| ReadError {
+        reason: Reject::NotARequest,
+        message,
+    };
+    let k: KindOnly = crate::envelope::from_object(wire.as_bytes(), "sign request").map_err(not)?;
     match k.kind.as_str() {
-        KIND => open_v2(device, wire).map(|r| Read {
-            sighash: r.sighash,
-            content: r.content,
-            pczt: r.pczt,
-            sealed: true,
+        KIND => open_v2(device, wire)
+            .map(|r| Read {
+                sighash: r.sighash,
+                content: r.content,
+                pczt: r.pczt,
+                sealed: true,
+            })
+            .map_err(classify_sealed),
+        V1_SEALED_KIND => crate::envelope::open_envelope(device, V1_SEALED_KIND, wire)
+            .and_then(|plain| read_v1(&plain, true))
+            .map_err(classify_sealed),
+        V1_KIND => read_v1(wire.as_bytes(), false).map_err(|message| ReadError {
+            reason: Reject::Malformed,
+            message,
         }),
-        V1_SEALED_KIND => {
-            let plain = crate::envelope::open_envelope(device, V1_SEALED_KIND, wire)?;
-            read_v1(&plain, true)
-        }
-        V1_KIND => read_v1(wire.as_bytes(), false),
-        other => Err(format!(
+        other => Err(not(format!(
             "sign request: kind {other:?} is not a signing request"
-        )),
+        ))),
     }
 }
 
@@ -779,5 +842,47 @@ mod tests {
             read(&d, &format!(r#"["{V1_KIND}"]"#)).is_err(),
             "kind alone in an array"
         );
+    }
+
+    fn reason(d: &DeviceKey, wire: &str) -> Reject {
+        read_classified(d, wire).unwrap_err().reason
+    }
+
+    #[test]
+    fn a_refusal_is_classified_from_the_fixed_text_never_from_the_wire() {
+        let (ks, ps) = devices(1);
+        let outsider = DeviceKey::generate();
+        let wire = seal_v2(&req_plain(), &ps).unwrap();
+        assert!(read_classified(&ks[0], &wire).unwrap().sealed);
+        assert_eq!(reason(&outsider, &wire), Reject::NoBox);
+        let mut v: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        let mut b = base64_dec(v["body"].as_str().unwrap());
+        let last = b.len() - 1;
+        b[last] ^= 1;
+        v["body"] = base64_enc(&b).into();
+        assert_eq!(reason(&ks[0], &v.to_string()), Reject::Tampered);
+        // Room traffic and forged kinds are not requests, whatever words they carry.
+        for m in [
+            "not json",
+            "[]",
+            r#"{"kind":"sreq"}"#,
+            r#"{"kind":"no box"}"#,
+            r#"{"kind":"tampered"}"#,
+        ] {
+            assert_eq!(reason(&ks[0], m), Reject::NotARequest, "{m}");
+        }
+        // A request by kind that does not read is malformed, even when it echoes loaded words.
+        for m in [
+            r#"{"kind":"net-sign-request-v2","body":"","boxes":{},"tamper":1}"#,
+            r#"{"kind":"net-sign-request-v2","body":"","boxes":{"no box":"x"}}"#,
+            r#"{"kind":"net-sign-request","sighash":"00"}"#,
+        ] {
+            assert_eq!(reason(&ks[0], m), Reject::Malformed, "{m}");
+        }
+        // The sealed v1: no box for another device, and an inner request that does not read.
+        let sealed_v1 = v1_sealed(&v1_json(V1_KIND, &"11".repeat(32), "aa"), &[&ks[0]]);
+        assert_eq!(reason(&outsider, &sealed_v1), Reject::NoBox);
+        let inner_bad = v1_sealed(&v1_json(V1_KIND, "00", "aa"), &[&ks[0]]);
+        assert_eq!(reason(&ks[0], &inner_bad), Reject::Malformed);
     }
 }

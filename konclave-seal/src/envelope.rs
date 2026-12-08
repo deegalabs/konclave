@@ -30,6 +30,9 @@ struct Envelope {
     boxes: BTreeMap<String, String>,
 }
 
+/// The fixed text of "this envelope has no box for this device" (compared in full by classifiers).
+pub(crate) const ERR_NO_BOX: &str = "envelope: no box for this device";
+
 /// Open the envelope of `kind` addressed to `device` and return its plaintext.
 ///
 /// What it proves is that the box was sealed to this device's public key, which anyone can do: it
@@ -40,10 +43,7 @@ pub fn open_envelope(device: &crate::DeviceKey, kind: &str, wire: &str) -> Resul
         return Err(format!("envelope: kind {:?} is not {kind}", e.kind));
     }
     let mine = crate::hex::encode_lower(&device.public_bytes());
-    let bx = e
-        .boxes
-        .get(&mine)
-        .ok_or("envelope: no box for this device")?;
+    let bx = e.boxes.get(&mine).ok_or(ERR_NO_BOX)?;
     let bx = crate::hex::decode(bx).ok_or("envelope: box is not hex")?;
     let body = crate::hex::decode(&e.body).ok_or("envelope: body is not hex")?;
     let key = crate::open_key_box(device, &bx)?;

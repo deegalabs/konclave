@@ -1,19 +1,17 @@
-// Opening the hybrid seal-to-many envelope (#481), as ONE implementation.
+// Opening the hybrid seal-to-many envelope (#481), as ONE implementation: the Rust one.
 //
-// #63 built this for the signing request and it lived inside `unsealSignRequest`, wrapped in that
-// message's own rules. Sealing the viewing key needs the identical three steps, and a second copy of
-// a wire format is the worst kind to have: both ends must agree byte for byte, and a drift shows up
-// as "wrong key or tampering" with no way to tell which end is wrong.
+// The reader is `konclave_seal::envelope::open_envelope`, which the device's signing-request reader
+// uses too, and the browser asks it through the device key's binding (#821). There used to be a
+// second copy of the three steps here (find the box, open it, decrypt the body) with its own AAD,
+// and a second copy of a wire format is the worst kind to have: both ends must agree byte for byte,
+// and a drift shows up as "wrong key or tampering" with no way to tell which end is wrong.
 //
-// The Rust side is `orchestrator::envelope`, which the helper and the signing path both build with.
+// The writer is `orchestrator::envelope::seal_to_devices`.
 
-import { hexToBytes } from './bytes'
-import { openBody } from './wasm-pkg/konclave_wasm.js'
+import type { DeviceKey } from './wasm-pkg/konclave_wasm.js'
 
-/** The slice of a device key this needs, named so a test can drive it without WASM. */
-export interface Opener {
-  open: (sealed: Uint8Array, aad: Uint8Array) => Uint8Array
-}
+/** The slice of a device key this needs, named so a caller can say what it hands over. */
+export type EnvelopeOpener = Pick<DeviceKey, 'openEnvelope'>
 
 export interface SealedEnvelope {
   kind: string
@@ -32,26 +30,17 @@ export function asEnvelope(o: unknown, kind: string): SealedEnvelope | null {
 }
 
 /**
- * Open the box addressed to `devicePubHex` and return the plaintext, or `null`.
+ * Open the envelope of `kind` (as the wire text, or an object that carries it) addressed to `key`'s
+ * device and return the plaintext, or `null`.
  *
- * `null` covers every failure the same way on purpose - no box for this device, a tampered body, a
- * wrong key - because the caller can do nothing different about any of them, and a thrown error
- * here would have to be caught and flattened at each call site anyway.
- *
- * The AAD is the device pubkey bytes, matching what the sealer used: it is what stops a box being
- * lifted out of one device's slot and replayed into another's.
+ * `null` covers every failure the same way on purpose - another kind, no box for this device, a
+ * tampered body, a wrong key - because the caller can do nothing different about any of them, and a
+ * thrown error here would have to be caught and flattened at each call site anyway. What opening
+ * proves is that the box was sealed to this device's public key, which anyone can do.
  */
-export function openEnvelope(
-  env: SealedEnvelope,
-  key: Opener,
-  devicePubHex: string,
-): Uint8Array | null {
-  const mine = env.boxes[devicePubHex]
-  if (typeof mine !== 'string') return null
+export function openEnvelope(key: EnvelopeOpener, kind: string, wire: string | SealedEnvelope): Uint8Array | null {
   try {
-    // Hybrid: open my small box for the 32-byte body key, then decrypt the shared body with it.
-    const bodyKey = key.open(hexToBytes(mine), hexToBytes(devicePubHex))
-    return openBody(bodyKey, hexToBytes(env.body))
+    return key.openEnvelope(kind, typeof wire === 'string' ? wire : JSON.stringify(wire))
   } catch {
     return null
   }

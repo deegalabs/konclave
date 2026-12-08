@@ -1,53 +1,96 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import init, { sealTo, sealBody } from './wasm-pkg/konclave_wasm.js'
-import { deviceCommsKey, devicePubHex } from './device-key'
-import { SEALED_REQUEST_KIND, unsealSignRequest } from './net-sign'
-import { bytesToHex, hexToBytes } from './bytes'
+import init, { DeviceKey } from './wasm-pkg/konclave_wasm.js'
+import { plainRequestJson, requestReader, type RejectReason } from './net-sign'
+import { hexToBytes } from './bytes'
 
-const share = new TextEncoder().encode('this device KeyPackage')
-let pubHex = ''
+// The device's one reader of a signing request (#821), driven with wires written by Rust: the v2
+// fixture konclave-seal's own tests open, and the sealed v1 the coordinator's real writer produced.
+// Nothing here seals with a copy of the sealer.
+
+const read = (rel: string) => JSON.parse(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8'))
+const v2 = read('../../konclave-seal/tests/fixtures/sign_request_v2.json') as { device_secret_hex: string; other_secret_hex: string; wire: string }
+const v1 = read('../../orchestrator/tests/fixtures/sign_request_v1_sealed.json') as { device_secret_hex: string; other_secret_hex: string; wire: string }
 
 beforeAll(async () => {
-  const wasm = readFileSync(fileURLToPath(new URL('./wasm-pkg/konclave_wasm_bg.wasm', import.meta.url)))
-  await init(wasm)
-  pubHex = devicePubHex(share) // needs the wasm, so derive it after init
+  await init(readFileSync(fileURLToPath(new URL('./wasm-pkg/konclave_wasm_bg.wasm', import.meta.url))))
 })
 
-const enc = (s: string) => new TextEncoder().encode(s)
+const key = (hex: string) => DeviceKey.fromSecret(hexToBytes(hex))
 
-// Build the SAME hybrid wire the Rust helper posts (#63): the body encrypted ONCE under a random key,
-// and that key sealed to each device pubkey (aad = pub). Here a fixed key stands in for the random one.
-function sealWireFor(pubHexes: string[], plaintext: string): string {
-  const bodyKey = new Uint8Array(32).fill(7)
-  const body = bytesToHex(sealBody(bodyKey, enc(plaintext)))
-  const boxes: Record<string, string> = {}
-  for (const ph of pubHexes) {
-    const pub = hexToBytes(ph)
-    boxes[ph] = bytesToHex(sealTo(pub, bodyKey, pub)) // seal the KEY, not the whole body
-  }
-  return JSON.stringify({ kind: SEALED_REQUEST_KIND, body, boxes })
-}
-
-describe('unsealSignRequest (#63) — the device opens its box', () => {
-  const request = JSON.stringify({ kind: 'net-sign-request', sighash: 'abcd', spends: [], pczt_hex: 'dead' })
-
-  it('recovers the request from a box sealed to this device, marked sealed', () => {
-    const wire = sealWireFor([pubHex, 'bb'.repeat(32)], request)
-    const opened = JSON.parse(unsealSignRequest(wire, deviceCommsKey(share), pubHex))
-    // Same content as the sealed request...
-    expect(opened).toMatchObject(JSON.parse(request))
-    // ...plus the `sealed` marker, so the coordinator knows to drop the PCZT re-broadcast (#63).
-    expect(opened.sealed).toBe(true)
+describe('requestReader (#821)', () => {
+  it('reads a v2 request sealed to this device, as sealed', () => {
+    for (const s of [v2.device_secret_hex, v2.other_secret_hex]) {
+      expect(requestReader(key(s))(v2.wire)).toEqual({ sighash: '11'.repeat(32), pcztHex: '01020304', sealed: true })
+    }
   })
 
-  it('passes a plaintext request straight through (compat)', () => {
-    expect(unsealSignRequest(request, deviceCommsKey(share), pubHex)).toBe(request)
+  it('reads a sealed v1 the coordinator wrote, as sealed', () => {
+    expect(requestReader(key(v1.device_secret_hex))(v1.wire)).toEqual({ sighash: '5a'.repeat(32), pcztHex: '01020304', sealed: true })
   })
 
-  it('leaves a sealed message that has no box for this device untouched', () => {
-    const wire = sealWireFor(['bb'.repeat(32)], request) // sealed only to some OTHER device
-    expect(unsealSignRequest(wire, deviceCommsKey(share), pubHex)).toBe(wire)
+  it('a plaintext request reads as plaintext (M1)', () => {
+    const wire = JSON.stringify({
+      kind: 'net-sign-request', sighash: '11'.repeat(32), spends: [{ index: 0, alpha: '33'.repeat(32) }],
+      pczt_hex: 'aabb', sealed: true,
+    })
+    expect(requestReader(key(v2.device_secret_hex))(wire)).toEqual({ sighash: '11'.repeat(32), pcztHex: 'aabb', sealed: false })
+  })
+
+  it('carries no version and no spends: what the device does not decide from is not there', () => {
+    expect(Object.keys(requestReader(key(v2.device_secret_hex))(v2.wire)!).sort()).toEqual(['pcztHex', 'sealed', 'sighash'])
+  })
+
+  it('passes over another device and a tampered body, saying only a category (M6)', () => {
+    const why: RejectReason[] = []
+    const rd = (hex: string) => requestReader(key(hex), (w) => why.push(w))
+    expect(rd('44'.repeat(32))(v2.wire)).toBeNull()
+    const w = JSON.parse(v2.wire) as { body: string }
+    const flipped = w.body[5] === 'A' ? 'B' : 'A'
+    expect(rd(v2.device_secret_hex)(JSON.stringify({ ...w, body: w.body.slice(0, 5) + flipped + w.body.slice(6) }))).toBeNull()
+    expect(why).toEqual(['no-box', 'tampered'])
+  })
+
+  it('says nothing about a message that is not a signing request', () => {
+    const why: RejectReason[] = []
+    const rd = requestReader(key(v2.device_secret_hex), (w) => why.push(w))
+    for (const m of ['not json', '{"kind":"something-else"}', '{"type":"sreq"}', '[]', '', '{"kind":"sreq","sighash":"00"}']) expect(rd(m)).toBeNull()
+    expect(why).toEqual([])
+  })
+
+  it('names a malformed request, by its kind, as malformed (M2)', () => {
+    const why: RejectReason[] = []
+    const rd = requestReader(key(v2.device_secret_hex), (w) => why.push(w))
+    expect(rd('{"kind":"net-sign-request","sighash":"00"}')).toBeNull()
+    expect(rd('{"kind":"net-sign-request-v2","body":"!"}')).toBeNull()
+    expect(why).toEqual(['malformed', 'malformed'])
+  })
+
+  it('takes its category from what Rust decided, never from text the wire can supply (L1, M-1)', () => {
+    const why: RejectReason[] = []
+    const rd = requestReader(key(v2.device_secret_hex), (w) => why.push(w))
+    // The kind is echoed in Rust's error: a forged kind must not pick a category, nor be logged.
+    for (const kind of ['no box', 'no box tampered', 'tamper', 'tampered', '[no-box] x', '[tampered] ']) expect(rd(JSON.stringify({ kind }))).toBeNull()
+    expect(why).toEqual([])
+    // A field name and a box key are echoed too: these ARE requests by kind, and malformed.
+    expect(rd('{"kind":"net-sign-request-v2","body":"","boxes":{},"tamper":1}')).toBeNull()
+    expect(rd('{"kind":"net-sign-request-v2","body":"","boxes":{"tamper no box":"x"}}')).toBeNull()
+    expect(why).toEqual(['malformed', 'malformed'])
+  })
+
+  // The category is read only at the START of the message. Rust always writes it first, so this pins
+  // the TS side: a message that carries a category later on (an echo of the wire) names nothing.
+  it('reads the category only at the start of the error message', () => {
+    const why: RejectReason[] = []
+    const throwing = (msg: string) => ({ readSignRequest: () => { throw new Error(msg) } }) as unknown as DeviceKey
+    expect(requestReader(throwing('v1: bad [tampered] x'), (w) => why.push(w))('{}')).toBeNull()
+    expect(requestReader(throwing('[tampered] body'), (w) => why.push(w))('{}')).toBeNull()
+    expect(why).toEqual(['tampered'])
+  })
+
+  it('the lab writer is read back by the one reader, as never sealed', () => {
+    const wire = plainRequestJson('11'.repeat(32), [{ index: 0, alpha: '33'.repeat(32) }], 'aabb')
+    expect(requestReader(key(v2.device_secret_hex))(wire)).toEqual({ sighash: '11'.repeat(32), pcztHex: 'aabb', sealed: false })
   })
 })

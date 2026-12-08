@@ -4,8 +4,14 @@
 // one (new tag), as the signing panel does, or reload (which also loses its own signing window).
 // Never imported by the app.
 import { BackgroundSession } from './background-session'
+import { DeviceKey } from './wasm-pkg/konclave_wasm.js'
+import { requestReader, type RequestReader } from './net-sign'
 import { ARM_TTL_MS } from './signing-gate'
 import { endSend, newSendAttempt, takeSend, type SendAttempt } from './send-attempt'
+
+// The device's one reader; the requests this simulator posts are plaintext, which any key reads.
+let reader: RequestReader | undefined
+const readRequest: RequestReader = (data) => (reader ??= requestReader(DeviceKey.fromSecret(new Uint8Array(32).fill(7))))(data)
 
 export type Mat = () => { keyPackage: Uint8Array; groupVk: Uint8Array; pubkeys: Uint8Array }
 /** open: start a session (reads the room back). close: the panel closes, the session stops; the
@@ -63,6 +69,7 @@ export async function sim(T: number, N: number, skews: number[], openAt: number[
     out.life[tag] = [rel(), Infinity]
     const d: D = { tag, s: null as unknown as BackgroundSession, delivered: 0, lastNamed: null, touched: false }
     d.s = new BackgroundSession({
+      readRequest,
       myTag: tag,
       mySeat: i + 1,
       decideApproval: () => 'match',

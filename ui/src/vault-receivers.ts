@@ -3,7 +3,7 @@
 // and what comes out is the only thing recorded. The check proves the key fits this device's package,
 // not that it is the key the members hold: a first answer is taken on trust, and the viewing code is
 // how members find out they were not given the same one.
-import { deviceCommsKey, devicePubHex } from './device-key'
+import { deviceCommsKey } from './device-key'
 import { getUfvk } from './helper'
 import { decodeBundle, deviceGroupKey } from './signing'
 import { OpenVaultError } from './signing-refusal'
@@ -25,7 +25,7 @@ type Derived = { external: string; internal: string; externalUa: string; interna
 
 const deviceOf = (share: VaultLoaded) => {
   const bundle = decodeBundle(share)
-  return { bundle, device: { key: deviceCommsKey(bundle.keyPackage), pubHex: devicePubHex(bundle.keyPackage) } }
+  return { bundle, device: deviceCommsKey(bundle.keyPackage) }
 }
 
 export async function adoptVaultReceivers(vaultId: string, share: VaultLoaded): Promise<ReceiversVerdict> {
