@@ -1,0 +1,403 @@
+# ADR-0013: Hybrid post-quantum sealing of the device channel (amends ADR-0012)
+
+- **Status:** proposed. This is a design. **None of it is shipped**: every box a vault's devices
+  seal today is X25519 only, and no vault uses a hybrid key. Each slice below is its own PR and its
+  own audit, and this file changes when a slice changes the design.
+- **Date:** 2026-12-08
+- **Issue:** [#643](https://github.com/deegalabs/konclave/issues/643). Depends on
+  [#642](https://github.com/deegalabs/konclave/issues/642) (the sealed-format registry, merged in
+  #1204) and on [#1205](https://github.com/deegalabs/konclave/issues/1205) (the readers of what the
+  device stores refuse a newer version as "update") being released (see D-D).
+- **Amends:** ADR-0012 (D1, D2, D6, D8 and its key-hygiene consequence; see D-E and the amendment
+  recorded in that file).
+- Code references are to `staging` at 1669f9ad unless a line says otherwise.
+
+## Context
+
+"Hybrid" here means X25519 combined with ML-KEM-768, not the KEM+DEM envelope that #63 introduced
+and the code already calls a hybrid envelope.
+
+What a vault's devices seal to each other is sealed today with X25519 + HKDF-SHA256 +
+XChaCha20-Poly1305 in `konclave-seal`: the signing request, the creation round-2 boxes and the
+hand-off of the vault secret S, which cross the relay, and the viewing-key answer, which the
+coordinator returns over HTTPS. An adversary who records them now and has a quantum computer later
+opens them. This is "harvest now, decrypt later", and #643 closes it **for what is sealed after a
+vault's floor** (D-F). What crossed before, including everything sealed when a vault was created under
+an earlier creation protocol, keeps the protection it had.
+
+What #643 does **not** close, stated up front:
+
+- The hosted coordinator holds each vault's viewing key and reads its books (CLAUDE.md §6, principle
+  4), so it has the plaintext whatever the sealing.
+- The rest of the members' HTTPS traffic to the coordinator (reads, writes, the read key in each
+  request) rides TLS, and the post-quantum status of that hop is not measured.
+
+#642 gives every sealed container a version carried in a field it already has (wire `kind`, export
+`version`, record `v`) and one registry, `konclave_seal::formats`, that decides which versions a build
+produces and accepts, with a newer version refused as `update`. #643 adds the hybrid versions inside
+that registry. Version numbers in this ADR are always the registry's.
+
+## Decisions taken (maintainer, 2026-12-08)
+
+| # | Decision |
+|---|---|
+| 1 | Accept the unaudited post-quantum crates (`ml-kem`, `x-wing`), with the Known-limits sentence below published, under the merge gates below. Revisit if an audit of `ml-kem` or `x-wing` is published. |
+| 2 | The hybrid secret is a fresh random 32-byte seed, never derived from the share or from S. It is stored sealed at rest and carried in the backup. |
+| 3 | Order: #642, then #643, then the key material of the next signing milestone. That key agreement must not cross the relay classically; it rides the creation-protocol-5 hybrid family (slice 11). |
+| 4 | Rotation of the vault secret S is out of scope here; it is the first cut after #643. |
+| 5 | Close the remaining plaintext paths after a census of the vaults that use them. Owned by the coordinator's own work, not by this ADR's slices. |
+| 6 | One hybrid seed per seat. A member's second device gets the seed only from a fresh backup made on the first. |
+
+### Decision 1 conditions: merge gates, enforced per slice
+
+| Gate | Slice 2 (step 0) | Slice 3 (box) | Slice 4 (statement) | Slice 8 (request v3) | Slice 10 (answer v2) | Slice 11 (cp 5) |
+|---|---|---|---|---|---|---|
+| Pins | `ml-kem`, `x-wing` (with its `zeroize` feature on), `rand_core 0.10`, `x25519-dalek 3` and their tree pinned exactly; a dependency-graph test on native AND wasm32 fails on a version or feature change, or on any copy beyond an allowlist that names the duplicates at slice 2 (dalek 2/3 once `x-wing` brings 3; the three `rand_core` and the three `getrandom` versions) | inherits | inherits | inherits | inherits | inherits |
+| Known-answer vectors | upstream ML-KEM-768 and X-Wing vectors, both draft 06 (what the crate implements) and draft 11 (to prove no wire change; if draft 11 changes the wire, slice 2 stops and this ADR is decided again); a small-order X25519 component refused on both encapsulation and decapsulation; run natively AND on wasm32 through vitest over the built `wasm-pkg` | box vectors: fixed seed, ephemeral, nonce, expected bytes | statement message vectors | v3 wire vectors | v2 answer vectors | hello and round-2 vectors |
+| Second reader | an independent opener of the upstream X-Wing vectors (a short script in a different language over a reference X-Wing implementation, in `scripts/` with a test) | opens our box vectors | verifies our statement vectors | opens our v3 vectors | opens our v2 vectors | opens our round-2 vectors |
+
+**Enforcement:** one test walks the `konclave_seal::formats` registry **and** a closed list of hybrid
+primitives in `konclave-seal` (`HYBRID_PRIMITIVES`: the upstream vectors, the box
+`konclave-xwing-box-v1`, the statement `konclave-device-key-v1`), and requires, for every hybrid
+family version and every listed primitive, a hash-pinned vector file and a passing second-reader run
+in the same CI job. A version or primitive with no vectors fails CI, from slice 2 on.
+
+Two gates are about what runs in production, which CI cannot see: #1205 in production before slice 7,
+and the coordinator tripwire (4b) in a release before slice 9. Both go in the release preflight
+checklist, each with the command that confirms the live state.
+
+### Known limits sentence (decision 1, as decided)
+
+> If ML-KEM is broken the vault keeps today's security; a defect in the unaudited crates, which would also carry the X25519 half, is not covered by that argument, and vectors plus a second reader are the mitigation.
+
+The release that ships the first hybrid version carries **additional** Known-limits lines, drafted
+with that release, covering at least:
+
+1. The rest of the members' HTTPS traffic to the coordinator (reads, writes, the read key in each
+   request) is not covered by hybrid sealing, and its post-quantum status is not measured.
+2. The coordinator holds the viewing key and the plaintext it is given; hybrid sealing protects
+   recordings, not the coordinator.
+3. Every web build and every desktop build released before the one that guards record `v` (#1205) can
+   drop the seed on a passphrase change, and an export made by such a build carries no seed (D-D). A
+   production deploy does not retire open tabs, cached PWAs or installed desktop builds, so this line
+   has **no end date**.
+4. A coordinator rollback, or an old backup restored onto it, is a trust event for the floors (D-F).
+5. The statements are signed by the share: their authority ends when a quantum adversary can forge a
+   share signature, which is also when it can forge the spend (a passive threat model).
+
+## Decision
+
+### D-A. Versions, inside the #642 registry
+
+| Family | New version | Carrier |
+|---|---|---|
+| Signing request | 3 | `kind` `net-sign-request-v3`; `RequestVersion::V3`; its own length cap. **V3's plaintext is V2's after the domain prefix, which is `konclave-sign-request-v3\0` in `konclave_seal::domains`**; the box construction changes |
+| Viewing-key answer | 2 | `kind` `konclave-ufvk-sealed-v2` |
+| Vault record | 2 | `v: 2` when the seed, a floor or a statement is present |
+| Vault export | 3 | `version: 3` when the seed, a floor or a statement is present |
+| Creation | cp 5 | the whole creation-protocol rule moves behind the registry in slice 11, so it has one home |
+
+A build that predates a version refuses it with `update` (#642). The `update` refusal stays log-only
+and unauthenticated; the device passes the message on and does nothing else with it.
+
+**Readable before produced.** Signing request v3 enters the readable set in slice 8 and the produced
+set in slice 9, with the floor; viewing-key answer v2 enters both in slice 10, in the same release, and
+the coordinator writes it only to records whose seat's statement enables it. A test holds that every
+wire hybrid version in the produced set (request v3, answer v2) has its floor in the sealers. Record v2
+and export v3 are produced from slice 7; creation protocol 5 from slice 11. So devices read v3 before
+any coordinator writes it, and no build writes v3 without the floor.
+
+### D-B. The KEM and the box
+
+- **KEM: X-Wing (MLKEM768-X25519)**, `x-wing 0.1.1`, implementing draft 06, pinned. Decapsulation only
+  through `DecapsulationKeyRejectNonContrib`; a **source scan** (not a type guarantee) fails if
+  `konclave-seal` names the accepting `DecapsulationKey`.
+- **Encapsulation keys are always parsed and checked.** `EncapsulationKey::try_from` checks only the
+  ML-KEM half, so registration and sealing also refuse an X-Wing key whose X25519 half has small
+  order, with the same check as `seal` today.
+- **The box:** `ss = XWing.Encaps(pk)`, then HKDF-SHA256, then XChaCha20-Poly1305 with a 24-byte
+  nonce, the shape of today's box. HPKE (code point `0x647a`) is not taken, because that code point is
+  being redefined; a split key is not taken, because decision 1 accepted the classical half inside
+  `x-wing`.
+- **Length-prefixed derivation inputs.** HKDF `info` = `"konclave-xwing-box-v1"` followed by
+  length-prefixed family, version, recipient id and `fp = SHA-256(xwing_pk)[..8]` of the key sealed
+  to, and, for creation boxes, the payload kind and the from and to seats (bound today too). The
+  recipient id is the 64-hex comms key after creation, and `SHA-256(xwing_pk)` for creation boxes,
+  where no comms key exists yet. `fp` is also **carried in the clear** in each box, as an addressing
+  aid only: it is bound by the derivation, so a changed `fp` makes the box fail to open, and it never
+  decides a refusal category on its own (D-C). Body AAD = a length-prefixed encoding of `kind`, the
+  sorted box keys and the key commitment below. A test vector pins the bytes.
+- **Key commitment:** the shared AAD carries `commit = SHA-256("konclave-body-commit-v1" || K)` of the
+  body key, and each opener checks it after unwrapping `K`, so one body cannot be opened under two
+  keys to two plaintexts.
+- **Box size:** 1,120 (KEM ciphertext) + 8 (`fp`) + 24 (nonce) + 32 + 16 (body key and tag) = 1,200
+  bytes.
+- **RNG path:** `x-wing` uses `rand_core 0.10`; slice 2 names the RNG it is given on native and wasm32
+  (`getrandom` with its wasm backend) and pins it in the dependency-graph test.
+- **New domains** (`konclave-xwing-box-v1`, `konclave-body-commit-v1`, `konclave-device-key-v1`, the
+  cp 5 certificate domain, `konclave-sign-request-v3`) live in `konclave_seal::domains` with its `\0`
+  terminator convention, under its one-home scan.
+
+### D-C. The hybrid seed: one per seat (decisions 2 and 6)
+
+- 32 fresh random bytes from the platform CSPRNG, the X-Wing decapsulation seed. **One minting
+  function, in Rust** (`konclave-seal`), exported through WASM. A source scan holds that no function
+  in `konclave-seal` or `konclave-wasm` takes a key package, a share or S and returns the seed.
+- **Custody, stated plainly:** like the share, the seed reaches JS memory while the vault is unlocked.
+- **Minted once per seat**, by the first device of the seat to unlock on a #643 build (for cp 5, at
+  creation: D-G), and copied to other devices only through the export.
+- **Statement identity is the signed message, never the signature bytes.** The share's signatures use
+  fresh nonces, so two signatures of one message differ; two statements are "the same" when their
+  signed messages (vault, seat, package digest, key hash, enabled versions, counter) are equal.
+- **The registered key is the source of truth for "stale".** For cp ≥ 5 it is the newest of the pinned
+  seat certificate (which counts as counter 0) and any later verified `DeviceKeyStatement`; for cp 3-4
+  it is the newest `DeviceKeyStatement` the device verified against its own package. Never a key the
+  coordinator serves unsigned.
+- **The device keeps a per-seat counter floor and the current statement** in its record. It refuses a
+  statement whose counter is below the floor, accepts one at the floor whose signed message equals
+  the one it holds, refuses a different one at it, and accepts and raises the floor above it; so a
+  replayed older statement cannot change what the device believes is registered. The floor and the
+  current statement are sealed record fields, written by the one TS re-sealer, under the monotonic
+  rule, and they travel whole in export v3 (D-D).
+- **A device with no floor** (a fresh import of an older export, a second device) sets it from the
+  statement it signs for its own key, or from the newest statement it verifies for its own key, before
+  it trusts any served statement. It signs only after reading the served set, at one above the highest
+  counter it sees for its seat. Until then a served statement that disagrees with its own key gives
+  `Tampered`, never `stale-key`.
+- A device that finds a verified hybrid key registered for its seat, different from its own, does not
+  replace it without an explicit member confirmation.
+- **Stale key versus tampered is decided from local state only.** The device reports `stale-key`
+  ("this seat's key was set on another device; restore a backup from it") only when its own key
+  differs from the newest verified registered key for its seat, which it knows before reading any box;
+  the box's cleartext `fp` must then equal that registered key, as a consistency check. Every other
+  failure is `Tampered`. No wire field can turn a tamper into a "restore a backup" prompt, and a box
+  with a forged `fp` does not open (D-B).
+- Boxes stay addressed by the 64-hex comms key.
+- **Re-offer after a restore:** on every unlock a #643 device re-offers its current statement if the
+  coordinator's served set lacks it; the coordinator accepts it only through the D-E rule (a higher
+  counter, or the same signed message). This is how a floor lost to a coordinator restore comes back.
+  A re-offer that collides with a different statement at the same counter is refused as a conflict
+  that names the seat; it does not invalidate the seat's statements already held.
+- **Fresh keys for later secrets:** the rotation of S (after #643) and the key agreement of the next
+  signing milestone are sealed to fresh per-event keys, never to the seat's seed key, so they keep
+  their forward secrecy if the seed and the share ever stop being held together.
+- **Cost, stated as a limit:** a member's second device needs a fresh backup from the first device.
+  Restoring an export with no seed is treated as a second device: if the seat has no key it mints; if
+  it has one it asks; under the floor it cannot sign until it holds the seat's seed.
+
+### D-D. At rest and in the backup
+
+- New sealed fields on the record (the seed, the device floor, the per-seat counter floor and current
+  statement), under the same PBKDF2 key, AAD `konclave-kem-at-rest`. Record `v: 2`.
+- **Precondition, a release gate.** Builds before #1205 do not read the record's `v`, and their
+  passphrase change and seal upgrade copy every field and rekey only the ones they know, so an unknown
+  seed field stays sealed under the old passphrase and stops opening. So **#1205 must be released and
+  in production before slice 7 ships**, and Known-limits line 3 stays with no end date. Slice 7 also
+  bumps `DB_VERSION` (`ui/src/storage.ts`, today 1) as a fence, so a build that predates it cannot open
+  the upgraded store at all and so cannot rekey it. Such an old build shows its generic "failed to open
+  the local database" error, not "update"; the release notes say so. A web rollback below #1205 is
+  treated as a seed-loss event in the runbook.
+- **One re-sealing function in TS** for these fields, called by every writer: save, seal upgrade,
+  passphrase change (whose guard covers only the viewing-key and secret ciphers today; the new fields
+  join it), import, export, mint, re-mint after confirmation, and floor update. A source scan holds
+  that no other code writes these fields, and the re-sealer itself refuses to lower either floor.
+  Red test: after a passphrase change on a #643 build, the seed still opens with the new passphrase.
+- **A seed that does not open** with the key that opened the share is **reported** in its own
+  category ("this device's sealing key cannot be opened; restore a backup"), never silently
+  re-minted, never `wrong-passphrase` or `tampered`. Re-minting is only the explicit member action of
+  D-C.
+- **The device floor and the per-seat counter floor are monotonic:** importing a v2 export over a v3
+  record, or any write, never lowers either.
+- An export made by a build before #1205 drops the seed silently; the import of such a file is treated
+  as a second device (D-C). Export `version: 3` carries the seed, the format floor, the per-seat
+  counter floor and the current statement inside the encrypted payload. A build with #642 but without
+  #643 refuses v3 with `update` rather than importing it and dropping the seed.
+  `scripts/open-export.mjs` learns v3 in the same PR and reports whether the seed is present.
+- **Passkey unlock:** the passkey wrap holds only S, and the device key comes from the share, so a
+  passkey-only session already cannot open sealed requests or answers. The seed sits at the share's
+  tier, needs the passphrase like the share, and does **not** go in the wrap.
+
+### D-E. Registration: the hybrid key's own writer (amends ADR-0012)
+
+- A `DeviceKeyStatement` in `konclave-seal::share_sig`, **one statement per seat covering every hybrid
+  family**: vault id, seat, package digest, SHA-256 of the hybrid public key, the set of family
+  versions it enables, and a counter. Signed by the seat's share, under a new domain
+  `konclave-device-key-v1`. **Built in Rust from typed fields:** the builder derives the public key
+  from the seed and the enabled set from the registry inside Rust, and never takes the key hash or the
+  versions from JavaScript or the coordinator.
+- **ADR-0012 amendment, clause by clause:**
+  - ADR-0012 D1 ("each seat's share signs exactly one certificate"): amended to "one certificate, plus
+    `DeviceKeyStatement`s under their own domain, with a strictly increasing counter".
+  - ADR-0012 D2 (the domain list and its rules): the new domain `konclave-device-key-v1` joins the
+    list, and **all of D2's rules apply to it unchanged**, plus a cross-domain test that a seat
+    certificate's bytes do not verify as a statement and back.
+  - ADR-0012 D6 (the comms binding, `bundle_invalid` for one seat signing two different statements,
+    and "one writer of the device registry"): `DeviceKeyStatement`s with distinct counters are carved
+    out of `bundle_invalid`; two statements with the **same** counter and different signed messages
+    stay `bundle_invalid`. The hybrid key's writer is a second registry writer, of its own file only.
+  - ADR-0012 D8 ("the share signs nothing new beyond the certificate"): amended for this one statement
+    type only.
+  - The key-hygiene consequence (the share signs as little as possible): accepted for this statement,
+    because only the share is verifiable by a device against its own package. Alternative considered
+    and not taken: signing the statement with the pinned Ed25519 write key, which respects D8 but loses
+    the device's check against its own package.
+  - For cp ≥ 5 the first statement is the seat certificate itself (counter 0), which carries
+    `SHA-256(xwing_pk)` (D-G). The cp 5 certificate message is the cp 3/4 message with one
+    length-prefixed 32-byte field appended, under a new certificate domain version, so a cp 3/4
+    verifier refuses it rather than reading it short.
+- **One source of "which version a seat reads":** V3 and the floor read only verified statements. The
+  unauthenticated `reads_sign_request` field stays for the V1/V2 choice only and is never consulted for
+  hybrid versions.
+- **Device-side flow:** building, signing and verifying the statement is built in slice 6 (library
+  only) and wired, with the offer and re-offer on unlock, in slice 9, the release of the floor.
+- **Storage and home:** statements and the floor live in their **own file per vault**
+  (`device-statements.json`), written only by the #643 writer, which lives in `orchestrator` beside the
+  seat registry, never in `helper-server` (which maps HTTP only). No pre-#643 build opens it, so none
+  of the writers that rewrite a device record whole (`write_device_records`, `record_seat_report`,
+  `record_pinned_seats`) can clear them.
+- **Rule:** the hybrid key and its statement change only by a newer valid statement from the same seat
+  (a strictly higher counter). A registration that lacks them never clears them.
+- **Red tests:** (0) a statement with a counter below the device's floor is refused, one at the floor
+  with the same signed message and another signature is accepted, a different message at the floor is
+  refused; (0b) after a fresh import, a replayed older statement gives `Tampered`, not `stale-key`;
+  (1) register a valid statement for seat 1, then `offer_device` for seat 1 with the same keys, no
+  statement and the read key: the statement remains, and the version choice still gives V3; (2) a
+  `device-statements.json` fixture survives a `record_seat_report` and a `record_pinned_seats` run.
+- Offered to vaults with creation protocol 3 or later only; older vaults re-create.
+
+### D-F. The floor, inside the writers and on the reader
+
+- Whether a request crosses the relay classically is decided by the coordinator when it writes. A
+  device refusal comes after the classical copy has crossed. So the property "this vault's requests
+  are no longer sealed classically" holds only because the coordinator refuses to write below the
+  floor; the device check makes a downgrade visible and stops the signature. **The device floor
+  detects a buggy or rolled-back coordinator, not a hostile one**: a hostile coordinator has the
+  plaintext anyway.
+- **The floor is an argument of the sealing functions themselves, as a type.** `seal_request_wire_in`,
+  `seal_to_devices`, the viewing-key answer writer and the creation sealer take a `Floor` value and
+  refuse a version below it. `Floor` is built from verified statements (or, for creation, from the
+  creation protocol), never from a bare number, and a **source scan** (not a type guarantee: the
+  loader lives in another crate, so the constructor is public) holds that only the
+  `device-statements.json` loader and the creation path build one, so no caller seals without one. Today's
+  `seal_request_wire` (`orchestrator/src/net_send.rs`, which pins V1, called from
+  `orchestrator/src/send.rs`) is removed or routed through the floor. A source scan asserts there is
+  no other sealing entry point outside `konclave-seal`. The scan covers every `pub` sealing primitive
+  (`seal`, `seal_body`, `seal_key_box`, `seal_v2`, `seal_to_devices`) and the wasm exports `sealTo`,
+  `sealToSeat` and `sealBody`: each is made crate-private, or takes the floor, or is listed in the
+  scan's allowlist with the reason (for example the wasm creation sealer, which takes the floor from
+  the creation protocol). `publish_request` (plaintext, with a test-only caller) is removed. On the
+  device the reader's floor is a separate type, built only by the record loader of D-D.
+- **The viewing-key answer has one writer**, in `konclave_seal::ufvk` beside `read_answer`, which takes
+  the floor and the records and decides plaintext, v1 or v2; `helper-server` calls it and maps the
+  result to HTTP. Today that decision lives in the route itself.
+- **Red test at the send path:** drive `net_prepare_send_gated` with `fixed_clock_gate`, a recording
+  `Transport` and the existing fake-binary fixtures (the module already forbids its tests from reaching
+  the live gate and so the real clock). With the floor at 3 and one recipient lacking a hybrid key, it
+  returns the floor refusal, checked by its category, and the transport records **no post**. Green
+  twin: with every recipient hybrid, exactly one post, a V3 request, and no X25519 box in it.
+- **One function, two callers:** `konclave_seal::formats::accepts(family, version, floor)`, called by
+  the coordinator's writers and the device readers.
+- **Device:** `read_classified` **and** `ufvk::read_answer` take the floor as a required argument. The
+  device keeps its own floor in its record (`v: 2`), monotonic (D-D). For cp 3-4 it learns the floor
+  from statements it verified against its own package (built in slice 6, wired in slice 9 with the
+  floor, so no build has a floor learned unverified). For cp ≥ 5 the floor is set at the pin (D-G).
+- **Coordinator:** a per-vault floor per family, kept by `orchestrator` in `device-statements.json`,
+  set when the seat of every record a request is sealed to has a verified statement, and for cp ≥ 5 at
+  the pin. No public route lowers it.
+- **Choice of version:** V3 whenever every recipient has a verified hybrid key, never mixed; a device
+  advertises (in its statement's enabled set) only versions its build reads. A V3 request that does
+  not fit is `TooLarge`, never a fallback to V2. Red test: with every recipient hybrid,
+  `version_for(actions > cap_v3)` is `None`. Slice 8 is also the first to wire `version_for` into the
+  send path, which today seals V1 through `seal_request_wire`.
+- **Liveness:** once floored, a seat that registers from an old build cannot receive, and blocks every
+  send that needs it. The send refusal names the seat and says "update Konclave on that device"; the
+  floor is not lowered. The enabled set is per seat while the seed is shared by the seat's devices, so
+  a second device of a seat on an older build gets `update` for what the newer one enabled.
+- **Capacity, a stated limit (estimated, pinned by test in slice 8):** about 20 actions at 1 to 3
+  devices, 16 at 16, 12 at 32 (v2: 21 to 19).
+- **Rollback.** A coordinator rolled back below #643 cannot sign for a floored vault, **and could
+  expose a request if it wrote one** (it would seal classically). Before any coordinator rollback, the
+  floored vaults are counted (a note in `deploy/helper/README.md`). `docs/RECOVERY.md` gains: a
+  restore older than a floor's creation brings back a `device-statements.json` without that floor; the
+  floor returns when the devices re-offer their statements (D-C), and until then the census lists the
+  vaults whose floor regressed.
+- **Fail-closed tripwire (slice 4b), shipped in a release before slice 9.** The coordinator refuses a
+  creation with a protocol above a `MAX_CREATION` it knows, in the same function as `creation_min`
+  (`helper-server/src/main.rs`, today only a lower bound), and in builds before slice 9 it refuses any
+  classical seal, by either writer (the signing request and the viewing-key answer, including its
+  plaintext fallback), for a vault that has a `device-statements.json`. From slice 9 the floor recorded
+  in that file decides, and the tripwire remains only for a file the build cannot read. So a
+  coordinator rolled back to a build after the tripwire fails closed instead of sealing classically.
+  The cp 5 pin is written through the `device-statements.json` writer. Slice 11 moves both bounds into
+  the registry.
+- **Decision 5:** the claim "sealed only in hybrid" is made per floored vault, never globally, until
+  decision 5 is done.
+
+### D-G. Creation protocol 5
+
+- **The creation key is the seat's seed key**, **minted fresh for each ceremony attempt** (a failed
+  or abandoned attempt's seed is discarded). The same key goes into the seat certificate (D-E), so the
+  registered key exists from the pin. An ephemeral creation key was considered; the seed key is kept
+  because one key then serves creation and registration. **Stated cost:** creation has no forward
+  secrecy beyond the seed. Later secrets use fresh keys (D-C).
+- **How the full key reaches the coordinator:** the 1,216-byte X-Wing key travels in the seat's report
+  at the pin, and the coordinator accepts it only if its SHA-256 equals the hash in that seat's cp 5
+  certificate.
+- **Floored at creation:** for cp ≥ 5 the floor is set at the pin, and the coordinator never writes a
+  classical version for a cp ≥ 5 vault, including the viewing-key answer a device fetches right after
+  the pin.
+- How each seat's hybrid key enters the ceremony itself is specified, with its vectors and red tests,
+  in slice 11's PR.
+- Sizes: a 1,216-byte key per seat and +1,120 bytes per round-2 box; far below the relay's 128 KiB cap
+  at 16 seats (estimated; pinned in the slice).
+
+## Slices (each its own PR, each audited; order fixed)
+
+1. This ADR + the ADR-0012 amendment.
+2. Step 0: the `hybrid` feature with pins, upstream known-answer vectors (draft 06 and 11, small order
+   on both sides), the second reader of the upstream vectors, a wasm32 build with the vectors run
+   through vitest, the module-size delta, the dependency-graph test (native and wasm32) and the dalek
+   2/3 split; no product call.
+3. Hybrid box seal/open, with length-prefixed inputs, `fp` and key commitment.
+4. `DeviceKeyStatement` and the ADR-0012 amendment in code.
+   4b. Coordinator tripwire (D-F), in a release before slice 9.
+5. Coordinator `device-statements.json` with its own writer in `orchestrator`.
+6. Seed: one Rust minter, random only, the derivation scan, the per-seat rule and counter floor, the
+   `stale-key` and seed-cannot-open categories, the statement builder and verifier. Library only.
+7. Record `v: 2` and export `version: 3`, the one TS re-sealer and every writer, the `DB_VERSION`
+   fence, `open-export.mjs`. **Ships only after #1205 is in production.**
+8. Signing request v3, readable only: `RequestVersion::V3`, caps, `TooLarge`, `version_for` wired into
+   the send path.
+9. The floor inside the writers and on the readers, and v3 into the produced set; the device flow that
+   signs, offers and re-offers the statement on unlock.
+10. Viewing-key answer v2, through its one writer in `konclave_seal::ufvk`.
+11. Creation protocol 5, floored at creation.
+12. A staging run with one seat left on an old build and one seat on two devices; then claims. Staging
+    runs on mainnet: the live send in this slice is broadcast by the maintainer only.
+
+Slices 4 to 6 come before the seed is used by anything; slices 8 to 10 ship in one release, and the
+readable-before-produced rule (D-A) makes the order hold in code, so no build ever has a v3 writer
+without the floor.
+
+## Questions decided with this ADR (maintainer, 2026-12-08)
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Does the creation-protocol rule move into the registry at cp 5? | Yes: the whole rule moves behind the registry in slice 11, which deletes the old check, held by a source scan |
+| 2 | Retire the v1 request and the v1 viewing-key envelope globally or per floored vault? | Per floored vault; a global retirement is decided at the first release after the decision 5 census |
+| 3 | A floor when every record a request is sealed to has a verified statement, or only when all n seats do? | Every sealed-to record's seat, safe only with D-E's own file. Open for slice 9: whether a request sealed to the up-to-date subset may go out when that subset reaches the threshold, which would amend ADR-0012 D6's "sealed to the records that carry a seat and a write key" |
+
+## Consequences
+
+- Good: relay recordings of v3 requests and cp 5 creation rooms, and recordings of the coordinator's
+  HTTPS answer that carries the viewing key (v2), no longer open to a quantum adversary, if ML-KEM
+  holds, for what is sealed after a vault's floor. The coordinator has the plaintext regardless.
+- Cost: two unaudited crates and a second X25519 stack in the module (decision 1); about one action
+  less per request at small vaults and a third less at 32 devices; a member's second device needs a
+  backup from the first (decision 6); old builds refuse new versions with `update`; a floored vault
+  blocks sends while one of its seats runs an old build (D-F).
+- No public claim that a vault is post-quantum protected is made before slice 11 ships, and then only
+  for a vault created under creation protocol 5, only about recordings, and with the Known-limits lines
+  above. A vault created earlier is described by what is sealed after its floor ("its requests are
+  sealed only in hybrid"), never as protected.
+- Pinned versions: filled at slice 2.

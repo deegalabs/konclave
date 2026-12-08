@@ -199,3 +199,24 @@ Recorded, not rewritten, as the 2026-10-06 amendment did. For vaults created und
   share and its code moved into `konclave-seal`.
 - One line, from the comms-binding decision: a certificate proves a seat, not who holds the comms key
   in it.
+
+## Amendment proposed by ADR-0013 (hybrid sealing, dated 2026-12-08, not in effect)
+
+Recorded, not rewritten. Proposed with [ADR-0013](0013-hybrid-sealing.md) and in effect only from
+the release that ships its slice 4; until then the decisions above hold as written. For vaults created
+under creation protocol 3 or later:
+- **D1** (each seat's share signs exactly one certificate): one certificate, plus
+  `DeviceKeyStatement`s under their own domain, with a strictly increasing counter.
+- **D2** (the closed domain list): `konclave-device-key-v1` joins the list, under all of D2's rules
+  unchanged (among them a distinct string, length-prefixed fields, the vault id and package digest inside the message), with a
+  cross-domain test that a certificate does not verify as a statement and back.
+- **D6** (`bundle_invalid` for one seat signing two statements; one writer of the device registry):
+  statements with distinct counters are not `bundle_invalid`; two with the same counter and different
+  signed messages are (two signatures of one message are the same statement). The hybrid key has a
+  second writer, of its own file (`device-statements.json`) only.
+- **D8** (the share signs nothing new beyond the certificate): amended for this one statement type.
+- The key-hygiene consequence is accepted for this statement, because only the share is verifiable by
+  a device against its own package.
+- For creation protocol 5 the certificate message gains one length-prefixed field, the hash of the
+  seat's hybrid key, under a new certificate domain version, so a protocol-3 or protocol-4 verifier
+  refuses it. That certificate counts as the seat's statement with counter 0.
