@@ -3,8 +3,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { formatProduces } from './wasm-pkg/konclave_wasm.js'
 import { loadWasmForTest } from './test-wasm'
-import { readSealed, writeSealed, unreadableKey, vaultKey, openEnvelopeGiven } from './vault-local'
-import { changePassphrase, deleteVault, loadVault, saveVault, type VaultData } from './storage'
+import { readSealed, writeSealed, unreadableKey, vaultKey, openEnvelopeGiven, vaultLocalUnlocked, vaultLocalLocked, sealAgain } from './vault-local'
+import { changePassphrase, deleteVault, listVaults, loadVault, recordReceiversRefused, saveVault, type VaultData } from './storage'
 import { hasPrfWrap, prfKey, readPrfWrap, savePrfWrap } from './prf-store'
 import { unlockWithPasskeyUsing, type PasskeyUnlockDeps } from './passkey-unlock'
 import { codeAt } from './source-scan'
@@ -60,6 +60,15 @@ describe('the local store (sealed lists of a protected vault)', () => {
     expect(await readSealed(S, ID, 'benef')).toEqual({ s: 'ok', value: [{ id: 'a' }] })
     book.set(vaultKey('recent', ID), JSON.stringify(['u1x']))
     expect(await readSealed(null, ID, 'recent')).toEqual({ s: 'ok', value: ['u1x'] })
+  })
+
+  it('the unlock pass that seals clear lists leaves a v:2 envelope where it is', async () => {
+    book.set(vaultKey('benef', ID), NEWER)
+    vaultLocalUnlocked(ID, S)
+    await sealAgain(ID)
+    vaultLocalLocked(ID)
+    expect(book.get(vaultKey('benef', ID))).toBe(NEWER)
+    expect(book.get(unreadableKey('benef', ID))).toBeUndefined()
   })
 
   it('an envelope of a version below the registry\'s is damaged, not newer', async () => {
@@ -118,6 +127,20 @@ describe('the vault record (the sealed share in IndexedDB)', () => {
     const before = await rawRecord()
     await expect(changePassphrase(ID, PASS, 'a different long passphrase 42')).rejects.toMatchObject({ code: 'newer-format' })
     expect(await rawRecord()).toEqual(before)
+  })
+
+  it('a v:2 record is not rewritten by a metadata write', async () => {
+    await patchRecord((r) => ({ ...r, v: 2 }))
+    const before = await rawRecord()
+    await recordReceiversRefused(ID, 'served')
+    expect(await rawRecord()).toEqual(before)
+  })
+
+  it('a v:2 record counts as protected in the vault list, even without the sealed secret this build knows', async () => {
+    await patchRecord(({ secretCipher: _s, ...r }) => ({ ...r, v: 2 }))
+    expect((await listVaults()).find((x) => x.id === ID)?.secured).toBe(true)
+    await patchRecord((r) => ({ ...r, v: 1 }))
+    expect((await listVaults()).find((x) => x.id === ID)?.secured).toBe(false)
   })
 
   it('a record with no `v` (every record before this) and one with v:1 still open', async () => {
@@ -183,10 +206,29 @@ describe('the three readers ask the registry, and keep no version table of their
       const code = read(f)
       expect(code).toMatch(/from '\.\/local-formats'/)
       // A literal version compared or written here would be a second copy of the registry.
-      expect(code).not.toMatch(/\bv\s*===?\s*\d/)
+      expect(code).not.toMatch(/\bv\s*[!=]==?\s*\d/)
+      expect(code).not.toMatch(/\d\s*[!=]==?\s*\S*\bv\b/)
+      expect(code).not.toMatch(/\bv\s*[<>]=?\s*\d/)
       expect(code).not.toMatch(/[{,]\s*v\s*:\s*\d/)
     })
   }
+  it('only local-formats.ts asks the registry for these families, and it loads the WASM before it does', () => {
+    // The tests load the WASM for every file (test-setup/wasm-loaded.ts), so a caller that forgot
+    // ensureWasm() would pass here and fail in the browser (#483). This scan is what holds it.
+    const lf = read('local-formats.ts')
+    for (const fn of ['localSupport', 'localVersion']) {
+      const body = lf.slice(lf.indexOf(`function ${fn}(`)).split('\n}')[0]!
+      expect(body, fn).toMatch(/await ensureWasm\(\)/)
+    }
+    for (const f of ['vault-local.ts', 'prf-store.ts', 'storage.ts']) {
+      const code = read(f)
+      // #1204's backup family (vault-export) is asked directly in storage.ts; these three are not.
+      expect(code, f).not.toMatch(/\bformat(Support|Produces)\(\s*['"`](vault-record|local-store|prf-wrap)/)
+      // The sync answer is only for a caller that has already loaded the WASM, or survives its absence.
+      if (/localSupportReady\(/.test(code)) expect(code, f).toMatch(/ensureWasm\(\)|try \{[^}]*localSupportReady\(/)
+    }
+  })
+
   it('local-formats.ts asks formatSupport and formatProduces, and holds no number but the absent-means-1 rule', () => {
     const code = read('local-formats.ts')
     expect(code).toMatch(/formatSupport\(/)

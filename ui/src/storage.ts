@@ -1270,12 +1270,19 @@ export async function readVaults(): Promise<VaultPublic[]> {
 }
 
 async function vaultsIn(db: IDBDatabase): Promise<VaultPublic[]> {
+  // A record this build does not open (#1205: a newer build's, or a version none wrote) is counted as
+  // protected: where a newer format keeps its sealed secret is not known here, and reading it as open would
+  // let the lists of a protected vault be written in the clear. If the WASM cannot load, the record's own
+  // sealed secret is the only sign left, as before the registry.
+  let ready = true
+  try { await ensureWasm() } catch { ready = false }
+  const secured = (r: VaultRecord) => !!r.secretCipher || (ready && localSupportReady('vault-record', r.v) !== 'open')
   try {
     const tx = db.transaction(STORE, 'readonly')
     const records = await reqDone(tx.objectStore(STORE).getAll() as IDBRequest<VaultRecord[]>)
     await txDone(tx)
     return records
-      .map((r) => ({ id: r.id, name: r.name, governance: r.governance, myName: r.myName, creatorName: r.creatorName, groupKey: r.groupKey, address: r.address, roster: r.roster, createdAt: r.createdAt, secured: !!r.secretCipher, plainViewingKey: typeof r.ufvk === 'string', changeReceiver: r.changeReceiver, pending: r.pending, threshold: r.threshold, total: r.total, cp: r.cp, allSaved: r.allSaved, pinBundle: r.pinBundle, abandoned: r.abandoned, codeCompared: r.codeCompared, receiversState: r.receiversState, viewingFingerprint: r.viewingFingerprint, servedFingerprint: r.servedFingerprint, coordinator: r.coordinator }))
+      .map((r) => ({ id: r.id, name: r.name, governance: r.governance, myName: r.myName, creatorName: r.creatorName, groupKey: r.groupKey, address: r.address, roster: r.roster, createdAt: r.createdAt, secured: secured(r), plainViewingKey: typeof r.ufvk === 'string', changeReceiver: r.changeReceiver, pending: r.pending, threshold: r.threshold, total: r.total, cp: r.cp, allSaved: r.allSaved, pinBundle: r.pinBundle, abandoned: r.abandoned, codeCompared: r.codeCompared, receiversState: r.receiversState, viewingFingerprint: r.viewingFingerprint, servedFingerprint: r.servedFingerprint, coordinator: r.coordinator }))
       .sort((a, b) => b.createdAt - a.createdAt)
   } finally {
     db.close()

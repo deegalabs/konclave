@@ -12,7 +12,7 @@
 
 import type { PrfWrap } from './prf-wrap'
 import { vaultKey } from './vault-local'
-import { localSupport, localVersion } from './local-formats'
+import { localSupport, localSupportReady, localVersion, type LocalSupport } from './local-formats'
 
 export const prfKey = (vaultId: string) => vaultKey('prf', vaultId)
 const KEY = prfKey
@@ -34,8 +34,18 @@ function stored(vaultId: string): Record<string, unknown> | undefined {
  *  member to update, rather than the shortcut vanishing without a word. */
 export function hasPrfWrap(vaultId: string): boolean {
   const o = stored(vaultId)
-  return !!o && ('v' in o || ['credentialId', 'salt', 'iv', 'cipher'].every((f) => typeof o[f] === 'string' && o[f]))
+  if (!o) return false
+  // The same answer readPrfWrap gives, without awaiting: the registry when the WASM is already loaded
+  // (it is, once any vault has been read), the four fields otherwise.
+  let support: LocalSupport | null = null
+  try { support = localSupportReady('prf-wrap', o.v) } catch { /* WASM not loaded yet */ }
+  if (support === 'newer') return true
+  if (support === 'unknown') return false
+  return hasFields(o)
 }
+
+const hasFields = (o: Record<string, unknown>): o is Record<'credentialId' | 'salt' | 'iv' | 'cipher', string> =>
+  ['credentialId', 'salt', 'iv', 'cipher'].every((f) => typeof o[f] === 'string' && o[f])
 
 export type PrfWrapRead = { s: 'ok'; wrap: PrfWrap } | { s: 'absent' } | { s: 'newer' }
 
@@ -47,11 +57,9 @@ export async function readPrfWrap(vaultId: string): Promise<PrfWrapRead> {
   const support = await localSupport('prf-wrap', o.v)
   if (support === 'newer') return { s: 'newer' }
   if (support !== 'open') return { s: 'absent' }
+  if (!hasFields(o)) return { s: 'absent' }
   const { credentialId, salt, iv, cipher } = o
-  return typeof credentialId === 'string' && credentialId && typeof salt === 'string' && salt &&
-    typeof iv === 'string' && iv && typeof cipher === 'string' && cipher
-    ? { s: 'ok', wrap: { credentialId, salt, iv, cipher } }
-    : { s: 'absent' }
+  return { s: 'ok', wrap: { credentialId, salt, iv, cipher } }
 }
 
 /** Store it. Best-effort: a failure means the member types their passphrase next time, nothing more. */
