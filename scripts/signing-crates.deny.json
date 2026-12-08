@@ -1,6 +1,15 @@
 {
-  "_comment": "Crates and crate features that give code a network or HTTP channel. scripts/check-crate-deps.mjs fails if any of them is in the resolved normal dependency graph of a crate in `guarded`, on any target and with every feature on. The check and its test both read this file, so the list exists once. Adding a crate to `guarded` or removing a name from either list is a review, see .github/CODEOWNERS.",
-  "guarded": ["konclave-seal", "konclave-wasm"],
+  "_comment": "Crates and crate features that give code a network or HTTP channel. scripts/check-crate-deps.mjs fails if any of them is in the resolved normal dependency graph of a crate in `guarded`, on any target and with every feature on. A package that does not come from crates.io (a path or git dependency) is refused unless `paths` lists it for that crate: a crate in this repository can open sockets with no dependency at all (konclave-http does). The check and its test both read this file, so the list exists once. Adding a crate to `guarded` or removing a name from either list is a review, see .github/CODEOWNERS.",
+  "guarded": [
+    "konclave-seal",
+    "konclave-wasm"
+  ],
+  "paths": {
+    "konclave-seal": [],
+    "konclave-wasm": [
+      "konclave-seal"
+    ]
+  },
   "crates": [
     "async-std",
     "async-tungstenite",
@@ -30,22 +39,16 @@
     "trust-dns-resolver",
     "tungstenite",
     "ureq",
+    "web-sys",
     "websocket",
     "ws"
   ],
   "features": {
-    "mio": ["net"],
-    "tokio": ["net"],
-    "web-sys": [
-      "EventSource",
-      "Request",
-      "RequestInit",
-      "Response",
-      "RtcDataChannel",
-      "RtcPeerConnection",
-      "WebSocket",
-      "WebTransport",
-      "XmlHttpRequest"
+    "mio": [
+      "net"
+    ],
+    "tokio": [
+      "net"
     ]
   }
 }

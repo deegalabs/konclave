@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
 import { denied, parseTree, readDeny, treeArgs } from '../../scripts/check-crate-deps.mjs'
 
-type Deny = { guarded: string[]; crates: string[]; features: Record<string, string[]> }
+type Deny = { guarded: string[]; paths: Record<string, string[]>; crates: string[]; features: Record<string, string[]> }
 const deny: Deny = readDeny()
 
 // Shaped like `cargo tree ... --format '{p}|{f}'` on konclave-seal, including a repeated `(*)` line.
@@ -14,9 +14,11 @@ const CLEAN = [
   'chacha20poly1305 v0.10.1|alloc,default,getrandom,rand_core',
   'getrandom v0.2.17|js,js-sys,std,wasm-bindgen',
   'getrandom v0.2.17|js,js-sys,std,wasm-bindgen (*)',
+  'serde_derive v1.0.228 (proc-macro)|default',
   'tokio v1.48.0|rt,sync',
-  'web-sys v0.3.81|Crypto,Window',
 ].join('\n')
+// konclave-wasm's graph starts at itself and reaches konclave-seal by path, which `paths` allows.
+const WASM = `konclave-wasm v0.1.0 (/repo/konclave-wasm)|\n${CLEAN}`
 
 describe('the crates that hold or touch the share carry no network client', () => {
   it('guards konclave-seal and konclave-wasm', () => {
@@ -24,28 +26,33 @@ describe('the crates that hold or touch the share carry no network client', () =
   })
 
   it('reads every target with every feature on, normal edges only', () => {
-    expect(treeArgs('konclave-wasm')).toEqual(expect.arrayContaining(['--target', 'all', '--all-features', '--locked', '-p', 'konclave-wasm']))
-    expect(treeArgs('konclave-wasm').join(' ')).toContain('-e normal')
+    expect(treeArgs('konclave-wasm')).toEqual(['tree', '--locked', '-e', 'normal', '--prefix', 'none', '--target', 'all', '--all-features', '--format', '{p}|{f}', '-p', 'konclave-wasm'])
   })
 
-  it('a clean graph holds', () => {
+  it('a clean graph holds, and wasm may reach seal by path', () => {
     expect(denied('konclave-seal', parseTree(CLEAN), deny)).toEqual([])
+    expect(denied('konclave-wasm', parseTree(WASM), deny)).toEqual([])
   })
 
-  it.each(['reqwest', 'ureq', 'hyper', 'tungstenite'])('a graph with %s is refused', (crate) => {
+  it('a path dependency not in "paths" is refused, even with no dependency of its own', () => {
+    const tree = `${CLEAN}\nkonclave-http v0.1.0 (/repo/konclave-http)|`
+    expect(denied('konclave-seal', parseTree(tree), deny)).toEqual(['konclave-seal: depends on konclave-http, which is not from crates.io and not in "paths"'])
+    const git = `${CLEAN}\nfoo v0.1.0 (https://github.com/x/foo#abc123)|default`
+    expect(denied('konclave-seal', parseTree(git), deny)).toEqual(['konclave-seal: depends on foo, which is not from crates.io and not in "paths"'])
+  })
+
+  it.each(['reqwest', 'ureq', 'hyper', 'tungstenite', 'web-sys'])('a graph with %s is refused', (crate) => {
     const tree = `${CLEAN}\n${crate} v1.0.0|default`
     expect(denied('konclave-seal', parseTree(tree), deny)).toEqual([`konclave-seal: depends on ${crate}, a network or HTTP client`])
   })
 
   it('a network feature of an allowed crate is refused', () => {
-    const tree = CLEAN.replace('web-sys v0.3.81|Crypto,Window', 'web-sys v0.3.81|Crypto,Request,Window')
-    expect(denied('konclave-seal', parseTree(tree), deny)).toEqual([`konclave-seal: enables web-sys's "Request" feature, a network channel`])
     const net = CLEAN.replace('tokio v1.48.0|rt,sync', 'tokio v1.48.0|net,rt,sync')
     expect(denied('konclave-seal', parseTree(net), deny)).toEqual([`konclave-seal: enables tokio's "net" feature, a network channel`])
   })
 
   it('a feature name that only contains a denied one is not a match', () => {
-    const tree = CLEAN.replace('web-sys v0.3.81|Crypto,Window', 'web-sys v0.3.81|Crypto,RequestCache,Window')
+    const tree = CLEAN.replace('tokio v1.48.0|rt,sync', 'tokio v1.48.0|netlink,rt,sync')
     expect(denied('konclave-seal', parseTree(tree), deny)).toEqual([])
   })
 
