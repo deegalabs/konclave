@@ -271,6 +271,11 @@ describe('a write deadline is per call, and only the device registration passes 
     expect(answer).toBe('pending')
   })
 
+  it('the deadlines are the ones the changelog states', () => {
+    expect(DEVICE_REGISTRATION_TIMEOUT_MS).toBe(30_000)
+    expect(RECEIVERS_CHECK_TIMEOUT_MS).toBe(10_000)
+  })
+
   it('the full busy budget (three tries over 20 s) still lands under the deadline', async () => {
     const busy = () => json(503, { busy: 'vault', retry_after: 10 })
     const f = vi.fn()

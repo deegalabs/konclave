@@ -522,8 +522,9 @@ export async function registerReadKey(groupKeyHex: string, readKeyHex: string): 
 export async function registerReadKeyResult(groupKeyHex: string, readKeyHex: string, timeoutMs?: number): Promise<PostResult<boolean>> {
   // The current key rides along, so ROTATING one works: the coordinator accepts the first
   // registration from anyone (a new vault has no key to prove) and a change only from whoever holds
-  // the present one. At the DKG, where this is called today, there is nothing to send and nothing
-  // to prove - the header is simply absent.
+  // the present one. For a vault with no key yet there is nothing to send and nothing to prove, and
+  // the header is simply absent. Called by the registration that follows an unlock and the end of a
+  // creation (device-registration.ts), which passes the deadline.
   const r = await postJsonResult<{ ok: boolean }>('/api/vault/readkey', {
     group_key: groupKeyHex,
     read_key: readKeyHex,

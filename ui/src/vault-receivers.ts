@@ -31,7 +31,8 @@ const deviceOf = (share: VaultLoaded) => {
 export async function adoptVaultReceivers(vaultId: string, share: VaultLoaded): Promise<ReceiversVerdict> {
   await ensureWasm()
   const { bundle, device } = deviceOf(share)
-  // The check that follows every unlock and every "Try again" (unlock.ts), so it has a deadline (#1233).
+  // The check that follows every unlock, every "Try again" (unlock.ts) and the end of a creation
+  // (conclude-registration.ts), so it has a deadline (#1233): a read cut off is `unavailable`.
   const keys = await getUfvk(vaultId, device, RECEIVERS_CHECK_TIMEOUT_MS)
   if (!keys) return { state: 'unavailable' }
   let derived: Derived
