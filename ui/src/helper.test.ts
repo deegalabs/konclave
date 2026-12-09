@@ -11,6 +11,12 @@ import {
   helperBase,
   listMembers,
   MEMBERS_READ_TIMEOUT_MS,
+  DEVICE_REGISTRATION_TIMEOUT_MS,
+  registerDeviceKeyResult,
+  registerReadKeyResult,
+  executeProposal,
+  getUfvk,
+  RECEIVERS_CHECK_TIMEOUT_MS,
 } from './helper'
 
 // These tests run with VITE_HELPER_BASE unset (the default), so HELPER_BASE is ''. That is the
@@ -220,4 +226,99 @@ describe('the members read has a deadline (#1234)', () => {
     await listMembers(VAULT)
     expect(vi.getTimerCount()).toBe(0)
   })
+})
+
+// #1233: the write that registers this device's seat has a deadline; every other write keeps waiting
+// as it did, the send above all, which holds about two minutes while a quorum signs.
+describe('a write deadline is per call, and only the device registration passes one (#1233)', () => {
+  const VAULT = 'c'.repeat(64)
+  const stalled = (_url: string, init?: RequestInit) => new Promise<Response>((_, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+  })
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  beforeEach(() => { vi.useFakeTimers(); setCoordMode('custom', 'https://coordinator.invalid') })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+
+  it('the registration write ends as not reached once its deadline passes', async () => {
+    vi.stubGlobal('fetch', vi.fn(stalled))
+    let answer: unknown
+    void registerDeviceKeyResult(VAULT, 'aa').then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS - 1)
+    expect(answer).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(2)
+    expect(answer).toEqual({ failure: null })
+  })
+
+  it('the read-key write ends at the deadline it is given, and passes no signal without one', async () => {
+    vi.stubGlobal('fetch', vi.fn(stalled))
+    let answer: unknown
+    void registerReadKeyResult(VAULT, 'bb', DEVICE_REGISTRATION_TIMEOUT_MS).then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS + 1)
+    expect(answer).toEqual({ failure: null })
+    const f = vi.fn(async (_url: string, _init?: RequestInit) => json(200, { ok: true }))
+    vi.stubGlobal('fetch', f)
+    expect(await registerReadKeyResult(VAULT, 'bb')).toEqual({ ok: true })
+    expect(f.mock.calls[0]?.[1]?.signal).toBeUndefined()
+  })
+
+  it('a send is not cut off by the registration deadline', async () => {
+    const f = vi.fn(stalled)
+    vi.stubGlobal('fetch', f)
+    let answer: unknown = 'pending'
+    void executeProposal({ vault: VAULT, proposalId: 'p1', relayBase: 'https://relay.invalid', room: 'r', dryRun: true }).then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS * 4)
+    expect(f.mock.calls[0]?.[1]?.signal).toBeUndefined()
+    expect(answer).toBe('pending')
+  })
+
+  it('the deadlines are the ones the changelog states', () => {
+    expect(DEVICE_REGISTRATION_TIMEOUT_MS).toBe(30_000)
+    expect(RECEIVERS_CHECK_TIMEOUT_MS).toBe(10_000)
+  })
+
+  it('the full busy budget (three tries over 20 s) still lands under the deadline', async () => {
+    const busy = () => json(503, { busy: 'vault', retry_after: 10 })
+    const f = vi.fn()
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(json(200, { ok: true, added: true }))
+    vi.stubGlobal('fetch', f)
+    let answer: unknown
+    void registerDeviceKeyResult(VAULT, 'aa').then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS + 1)
+    expect(f).toHaveBeenCalledTimes(3)
+    expect(answer).toEqual({ ok: true })
+  })
+
+  it('a refusal whose body is cut off by the deadline reads as not reached, not as refused', async () => {
+    const cutOff = (_url: string, init?: RequestInit) => Promise.resolve(new Response(new ReadableStream({
+      start(c) { init?.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError'))) },
+    }), { status: 403, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', vi.fn(cutOff))
+    let answer: unknown
+    void registerDeviceKeyResult(VAULT, 'aa').then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS + 1)
+    expect(answer).toEqual({ failure: null })
+  })
+
+  it('the viewing-key read ends at the deadline it is given', async () => {
+    vi.stubGlobal('fetch', vi.fn(stalled))
+    let answer: unknown = 'pending'
+    void getUfvk(VAULT, undefined, RECEIVERS_CHECK_TIMEOUT_MS).then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(RECEIVERS_CHECK_TIMEOUT_MS + 1)
+    expect(answer).toBeNull()
+  })
+
+  it('a busy answer inside the deadline is still retried, and the retry lands', async () => {
+    const f = vi.fn()
+      .mockResolvedValueOnce(json(503, { busy: 'vault', retry_after: 1 }))
+      .mockResolvedValueOnce(json(200, { ok: true, added: true }))
+    vi.stubGlobal('fetch', f)
+    let answer: unknown
+    void registerDeviceKeyResult(VAULT, 'aa').then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(f).toHaveBeenCalledTimes(2)
+    expect(answer).toEqual({ ok: true })
+  })
+
 })

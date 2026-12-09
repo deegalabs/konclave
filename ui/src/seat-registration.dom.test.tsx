@@ -16,6 +16,7 @@ vi.mock('./device-key', () => ({ devicePubHex: () => 'aa', deviceWriteKeyHex: ()
 vi.mock('./vault-secret', () => ({ deriveReadKey: async () => new Uint8Array([1]) }))
 vi.mock('./wasm-pkg/konclave_wasm.js', () => ({ seatCertificateFromBundle: () => 'cert' }))
 vi.mock('./helper', () => ({
+  DEVICE_REGISTRATION_TIMEOUT_MS: 30_000,
   registerReadKeyResult: async () => ({ ok: true }),
   registerDeviceKeyResult: async () => (answer.added === null ? { failure: answer.failure } : { ok: answer.added }),
 }))
