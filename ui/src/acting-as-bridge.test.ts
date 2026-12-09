@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // #591: the local bridge signs no writes and keeps what it did, behind an explicit branch inside
 // `actingAs`: the body carries the name the screen passed, and no proof, and the coordinator's
@@ -13,9 +13,13 @@ vi.stubGlobal('localStorage', {
 const posts: Record<string, unknown>[] = []
 const postUrls: string[] = []
 const urls: string[] = []
+const ROSTERS: Record<string, { name: string }[]> = { A: [{ name: 'Amara' }], B: [{ name: 'Bruno' }] }
 vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
   urls.push(String(url))
   if (init?.body) { postUrls.push(String(url)); posts.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ id: 'p1' }), { status: 201 }) }
+  // #1230: vaults A and B carry their own rosters, so a read of the wrong one shows in the name.
+  const asked = new URL(String(url), 'http://bridge.invalid').searchParams.get('vault')
+  if (String(url).includes('/api/vault') && asked && ROSTERS[asked]) return new Response(JSON.stringify({ vault: { id: asked, member_list: ROSTERS[asked] } }), { status: 200 })
   if (String(url).includes('/api/vault')) return new Response(JSON.stringify({ vault: { id: 'v', member_list: bridgeMembers } }), { status: 200 })
   return new Response('{}', { status: 404 })
 })
@@ -25,7 +29,7 @@ vi.mock('./storage', async (orig) => ({
   ...(await orig<typeof import('./storage')>()),
   listVaults: async () => records,
 }))
-const { createProposal, createPayroll, actingAs, voteProposal, IS_NET } = await import('./api')
+const { createProposal, createPayroll, actingAs, voteProposal, getVault, IS_NET } = await import('./api')
 let bridgeMembers: { name: string }[] = [{ name: 'Ana' }, { name: 'Bia' }]
 
 describe('the local bridge path is unchanged (#591)', () => {
@@ -90,5 +94,32 @@ describe('the local bridge path is unchanged (#591)', () => {
     expect(posts.at(-1)).toEqual({ member: 'Bia' })
     expect(postUrls.at(-1)).toContain('/api/proposals/p1/refuse')
     records = []
+  })
+})
+
+// #1230: on the bridge, the name a proposal goes out under comes from the vault it is for, never from
+// whichever vault is selected when the read runs (the selection is shared and can move in between).
+describe('the bridge reads the vault it is asked about (#1230)', () => {
+  afterEach(() => { localStorage.removeItem('konclave.selectedVault'); records = [] })
+  it('getVault(A) asks the bridge for A while B is selected', async () => {
+    localStorage.setItem('konclave.selectedVault', 'B')
+    urls.length = 0
+    const v = await getVault('A')
+    expect(urls.filter((u) => u.includes('/api/vault'))).toEqual([expect.stringContaining('/api/vault?vault=A')])
+    expect(v?.member_list?.[0]?.name).toBe('Amara')
+  })
+  it('a proposal for A with no record of A takes A\'s first member, never B\'s', async () => {
+    records = []
+    localStorage.setItem('konclave.selectedVault', 'B')
+    expect(await actingAs('A')).toEqual({ ok: true, seat: 0, name: 'Amara' })
+  })
+  it('with a record of A the name still comes from the record', async () => {
+    records = [{ id: 'A', myName: 'Alba' }]
+    localStorage.setItem('konclave.selectedVault', 'B')
+    expect(await actingAs('A')).toEqual({ ok: true, seat: 0, name: 'Alba' })
+  })
+  it('getVault() with no id still reads the selected vault', async () => {
+    localStorage.setItem('konclave.selectedVault', 'B')
+    expect((await getVault())?.member_list?.[0]?.name).toBe('Bruno')
   })
 })
