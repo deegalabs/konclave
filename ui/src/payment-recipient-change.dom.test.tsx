@@ -112,7 +112,7 @@ describe('payment: a new recipient does not inherit the previous payee\'s memo (
     expect(sent).toMatchObject({ to_address: UC, memo: 'typed note' })
   })
 
-  it('an address changed while the save is on its way loses the memo written for it, as on a payroll line', async () => {
+  it('an address changed while the save is on its way stays, with its memo, and the saved payee is not selected (#1242)', async () => {
     let answer: (v: unknown) => void = () => {}
     addBeneficiary.mockImplementation(() => new Promise((r) => { answer = r }))
     mount()
@@ -121,11 +121,34 @@ describe('payment: a new recipient does not inherit the previous payee\'s memo (
     fireEvent.click(screen.getByRole('button', { name: new RegExp(en('rec.saveSuggest')) }))
     fireEvent.change(screen.getByPlaceholderText(en('rec.saveNamePlaceholder')), { target: { value: 'Ana' } })
     fireEvent.click(screen.getByRole('button', { name: en('rec.saveUse') }))
+    // The member corrects the address before the save answers, and writes a memo for it.
     await typeTo(UD)
     fireEvent.click(screen.getByRole('option'))
     fireEvent.change(memoField(), { target: { value: 'for D' } })
     answer({ ok: true, beneficiary: { id: 'n', name: 'Ana', address: UC, memo: '' } })
-    await waitFor(() => expect(document.querySelector('.rcb-picked')?.textContent).toContain('Ana'))
-    expect(memoField().value).toBe('')
+    await waitFor(() => expect(addBeneficiary).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 0))
+    expect(document.querySelector('.rcb-picked')).toBeNull()
+    expect(memoField().value).toBe('for D')
+    const sent = await propose()
+    expect(sent).toMatchObject({ to_address: UD, memo: 'for D' })
+  })
+
+  it('a new payee saved from a name does not replace a payee picked while the save is on its way (#1242)', async () => {
+    let answer: (v: unknown) => void = () => {}
+    addBeneficiary.mockImplementation(() => new Promise((r) => { answer = r }))
+    mount()
+    await typeTo('Zed')
+    fireEvent.click(screen.getByRole('option', { name: /Zed/ }))
+    fireEvent.change(screen.getByPlaceholderText(en('rec.addAddr')), { target: { value: UC } })
+    fireEvent.click(screen.getByRole('button', { name: en('rec.saveUse') }))
+    // Before the save answers, the member picks Bruno instead.
+    await typeTo(UB)
+    await waitFor(() => expect(document.querySelector('.rcb-picked')?.textContent).toContain('Bruno'))
+    answer({ ok: true, beneficiary: { id: 'n', name: 'Zed', address: UC, memo: '' } })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(document.querySelector('.rcb-picked')?.textContent).toContain('Bruno')
+    const sent = await propose()
+    expect(sent.to_address).toBe(UB)
   })
 })
