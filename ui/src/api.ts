@@ -40,6 +40,7 @@ import { signGovernanceWrite, type WriteProof } from './device-key'
 import { ensureWasm } from './wasm-ready'
 import { decodeBundle } from './signing'
 import { addressText } from './approved-payment'
+import { OWN_VAULT_ERROR, ownAddressFor } from './own-address'
 import { mustCompareCode, protocolOfRecord, verifiedAddress } from './creation-protocol'
 import { PAYROLL_TITLE_MAX } from './proposal-name'
 import type { Stance } from './stance'
@@ -196,6 +197,8 @@ import { getSelectedVault, refusalError, refusalFromError, refusalKey, shownVaul
 const refusedVault = (s: { gone?: true }): CreateResult => ({ ok: false, error: refusalError(s) })
 /** The sentence for a refused write that names no payment (a person, a vote, a name); null for any other error. */
 export function vaultRefusalText(t: TFn, error: string | undefined): string | null {
+  // #1231: a payee save that names the vault's own address, worded as the payment screen words it.
+  if (error === OWN_VAULT_ERROR) return t('payment.toOwnVault')
   const r = refusalFromError(error)
   return r ? t(refusalKey(r, 'settings')) : null
 }
@@ -1070,6 +1073,9 @@ export async function addBeneficiary(
   // Before anything is read or sent: the vault the screen showed, or nothing is written.
   const sv = shownVault(shown)
   if (!sv.ok) return refusedVault(sv) as { ok: false; error: string }
+  // #1231: every save of a payee comes through here, so the vault's own address is refused here,
+  // once, with the receivers and comparison the payment screens and the signing gate use (#691).
+  if ((await ownAddressFor(sv.id))(address)) return { ok: false, error: OWN_VAULT_ERROR }
   if (NET) {
     const addr = address.trim()
     if (!name.trim() || !addr) return { ok: false, error: 'invalidAddress' }
