@@ -5,7 +5,7 @@ defects, measured from the first failed send to the first successful one after t
 **Impact:** every vault on the hosted path. Any vault that had already sent once could not send
 again until its relay room aged out an hour later. No funds were lost and nothing was broadcast
 that should not have been - the failure mode was always a refusal to sign.
-**Status:** all three fixed and live (#355, #357, #359). One hardening item deferred and named below.
+**Status:** all three fixed and live (#355, #357, #359). One hardening item deferred and named below. (Two items are listed below, not one; their status was added on 2026-12-09.)
 
 ---
 
@@ -70,8 +70,20 @@ First successful send afterwards: `78fe7dfa…`, ceremony start to signature res
    separates two transactions is erased at the exact boundary meant to enforce it, and its
    `onMessage` never takes the `historical` flag. Whether its consumed-seq set incidentally saves it
    is **unknown** and needs a live two-tab session with a relay capture.
+   **Narrowed since (2026-12-09):** from 0.21.0 the `/net` page signs no payments; a device on an
+   older app still signs from it. #363 stays open.
 2. **Origin authentication** (#63). Everything here bound the *content* of a request. Nothing
    authenticates who sent it.
+   **Mostly done since (2026-12-09):** since #401 (closing #392) a rejoin can take a seat another
+   device holds only with a proof signed by that seat's share; #432 (closing #424) does the same on
+   `/net`; since #433 (closing #425) the arming tally messages carry that proof; and since #520
+   (closing #519) round 2 checks who sent the signing package. An unproven rejoin can still take an
+   empty seat, on purpose, so older builds keep working; since #515 (closing #399) the member that
+   assembles round 2 waits for the whole batch of commitments and prefers seats that proved
+   themselves, so such a seat is not picked while enough proven seats take part. A vault where fewer
+   seats than the threshold can prove themselves still picks as before. The #63 above sealed the signing request to the devices and did not
+   authenticate the sender. Still open: a flood that evicts a live ceremony's messages from the room
+   (#400).
 
 ## Honest notes
 
