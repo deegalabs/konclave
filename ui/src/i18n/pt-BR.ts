@@ -249,6 +249,7 @@ export const ptBR: Record<string, string> = {
   'registration.seatRetryDone': "Este aparelho agora está registrado no seu assento.",
   'registration.seatRetryNotYet': "Tentamos de novo: este aparelho ainda não está registrado no seu assento.",
   'registration.seatRetryStill': "O servidor do cofre ainda não deu uma resposta utilizável. Tente de novo daqui a pouco.",
+  'registration.seatRetryUnchecked': "Este aparelho está registrado no seu assento, mas ainda não conferiu o endereço deste cofre, então não pode assinar pagamentos nem votar daqui. Tente de novo daqui a pouco.",
   'vaults.resumeBadge': 'Ainda sem endereço de depósito.',
   'vaults.resumeHint': 'Este cofre ainda não está registrado no coordenador, então não tem endereço. Não deposite até estar.',
   'vaults.resumeOldFlow': 'Este cofre foi feito por uma versão anterior da criação e não pode ser terminado daqui. Não deposite: crie um cofre novo.',

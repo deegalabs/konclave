@@ -17,7 +17,9 @@ export { failureOf, isWrongPassphrase }
 import { setUnlockedShare, getUnlockedShare } from './session'
 import { noteSeatRefused, noteSeatRegistered } from './seat-registration'
 import { registerThisDevice } from './device-registration'
-import { adoptVaultReceivers } from './vault-receivers'
+import { adoptVaultReceivers, type ReceiversVerdict } from './vault-receivers'
+import { listVaults } from './storage'
+import { mayContribute } from './approved-payment'
 
 /** Where a vault lives, and therefore how its unlock works. Mirrors the picker's `Src`. */
 export type VaultSrc = 'net' | 'local'
@@ -118,34 +120,57 @@ export async function unlockWith(
 
 const REAL: UnlockDeps = { loadVault, setUnlockedShare, markVaultUnlocked, unlockVault, registerThisDevice, adoptVaultReceivers }
 
+/** What `afterShareOpens` learned: the registration's outcome (also in the store) and, when it ran, the
+ *  address check's verdict (`failed` when the check threw). */
+export type AfterShare = {
+  registered: boolean | { refused: string }
+  receivers?: ReceiversVerdict['state'] | 'failed'
+}
+
 /** What follows the moment this device holds its share for `id`: the seat's registration, then, on a
  *  protocol-3 vault, the check of its own address. ONE sequence, run by the unlock and by "Try again"
  *  (#588), so a retry that lands leaves the device where an unlock would, not registered but still
- *  without its receivers. The registration's outcome is returned; it is also in the store. */
+ *  without its receivers. Both outcomes are returned (#1236): a registration that landed is not yet a
+ *  device that can take part. */
 export async function afterShareOpens(
   deps: Pick<UnlockDeps, 'registerThisDevice' | 'adoptVaultReceivers'>,
   id: string,
   share: VaultLoaded,
-): Promise<boolean | { refused: string }> {
+): Promise<AfterShare> {
   const r = await deps.registerThisDevice(id, share)
   if (typeof r === 'object' && r && 'refused' in r) noteSeatRefused(id, 'registration.seatRefused', r.refused)
   else if (r === true) noteSeatRegistered(id)
   // A protocol-3 device checks its address on every unlock, and a restored one for the first time.
   // Never on a creation that has not finished or was stopped: only its registration finishes it.
   if ((share.cp ?? 0) >= 3 && !share.pending && !share.abandoned) {
-    try { await deps.adoptVaultReceivers(id, share) } catch (error) {
+    try {
+      const verdict = await deps.adoptVaultReceivers(id, share)
+      return { registered: r, receivers: verdict?.state ?? 'failed' }
+    } catch (error) {
       console.error('[konclave] this device could not check its address', { id: id.slice(0, 8), error })
+      return { registered: r, receivers: 'failed' }
     }
   }
-  return r
+  return { registered: r }
 }
+
+/** A press on "Try again": the registration's outcome, `locked` when this session holds no share,
+ *  and, when the seat registered but this device still cannot take part, why: its address is not
+ *  checked yet (`addressUnchecked`, worth another press) or the check refused it (`addressRefused`). */
+export type RetryOutcome = boolean | { refused: string } | 'locked' | 'addressUnchecked' | 'addressRefused'
 
 /** "Try again" on the seat notice (#588): the same sequence as the unlock, from the share this session
  *  already holds. `locked` when it holds none (a passkey unlock opens the books, not the share). */
-export async function retrySeatRegistration(id: string): Promise<boolean | { refused: string } | 'locked'> {
+export async function retrySeatRegistration(id: string): Promise<RetryOutcome> {
   const share = getUnlockedShare(id)
   if (!share) return 'locked'
-  return afterShareOpens(REAL, id, share)
+  const { registered, receivers } = await afterShareOpens(REAL, id, share)
+  if (registered !== true || receivers === undefined || receivers === 'verified') return registered
+  if (receivers === 'refused') return 'addressRefused'
+  // No answer from the check, or it failed: whether this device can take part is what its record says,
+  // read by the one predicate the signer uses. A record that cannot be read is not a yes.
+  const rec = await listVaults().then((l) => l.find((v) => v.id === id), () => undefined)
+  return mayContribute(rec, undefined) ? true : 'addressUnchecked'
 }
 
 /** `unlockWith` against the real storage/session/bridge. What the app calls. */

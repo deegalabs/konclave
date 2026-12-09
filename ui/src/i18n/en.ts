@@ -249,6 +249,7 @@ export const en: Record<string, string> = {
   'registration.seatRetryDone': "This device is now registered for your seat.",
   'registration.seatRetryNotYet': "Tried again: this device is still not registered for your seat.",
   'registration.seatRetryStill': "The vault's server still did not give a usable answer. Try again in a moment.",
+  'registration.seatRetryUnchecked': "This device is registered for your seat, but it has not checked this vault's address yet, so it cannot sign payments or vote from here. Try again in a moment.",
   'vaults.resumeBadge': 'No deposit address yet.',
   'vaults.resumeHint': 'This vault is not registered with the coordinator yet, so it has no address. Do not fund it until it does.',
   'vaults.resumeOldFlow': 'This vault was made by an earlier version of the creation and cannot be finished from here. Do not fund it: make a new vault.',

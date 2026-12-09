@@ -61,6 +61,16 @@ export const COORDINATOR_CODE_KEYS = {
   seat_required: 'error.seatRequired',
 } as const
 
+/** The refusals a later press may get past: nothing was changed and the cause can pass (#1236). Kept
+ *  here, beside the codes, so the notice and the shell read one list. Every other code is permanent,
+ *  and "Try again" for it would mislead. */
+const RETRYABLE_CODES: ReadonlySet<string> = new Set<CoordinatorCode>(['vault_unreadable', 'vault_closed'])
+
+/** Whether "Try again" is worth offering for a refusal with this coordinator code. */
+export function retryableCode(code: string | undefined): boolean {
+  return code !== undefined && RETRYABLE_CODES.has(code)
+}
+
 /** The refusal of a vote or a proposal that names no seat where several hold the name (#575). The vote
  *  and the proposal screens word it; `COORDINATOR_CODE_KEYS` stays the one place that names the code. */
 export const SEAT_REQUIRED: CoordinatorCode = 'seat_required'
