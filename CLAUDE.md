@@ -688,7 +688,7 @@ out **sealed** to the vault's devices, with the plaintext path closing per vault
   the relay's 128 KiB cap - fixed by hybrid sealing). The **ORIGIN-AUTHENTICATION** follow-on has since
   landed: **#392 is closed** (#401 authenticated signing-room seating and #425 the arming tally, so an outsider can no
   longer hijack a seat or forge the tally); the residual ceremony-DoS vectors - an unproven rejoin
-  grabbing an empty seat, or flooding the room - are tracked as **#399/#400**.
+  grabbing an empty seat, or flooding the room - are tracked as **#399/#400** (#399 closed on 2026-09-15 by #515; #400 is still open).
   **That sentence was true of one driver only, and is true of both since 2026-09-05.** #401 authenticated
   the background signer and nothing else: `/net`, a second ceremony driver that was still registered and
   still signed real proposals (until v0.21.0), deleted whatever tag held an announced seat unconditionally and sent its
