@@ -10,7 +10,7 @@ vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 import init, { pkpDigestHex, uaReceiver } from './wasm-pkg/konclave_wasm.js'
 import { saveVault, listVaults, loadVault, importVault, exportVault, changePassphrase, updateVaultMeta, recordChangeReceiver, type VaultData } from './storage'
 import { adoptVaultReceivers, checkedViewingKey, repairVaultReceivers } from './vault-receivers'
-import { buildVaultBackup } from './build-backup'
+import { buildVaultBackup, incompleteNotices } from './build-backup'
 import { ourReceiversFrom, mayContribute } from './approved-payment'
 import { receiversFingerprint } from './format'
 import { unb64 } from './net'
@@ -114,6 +114,43 @@ describe('real wasm, real storage, stub only the answer', () => {
     await importVault(good, 'river stone maple lantern', { overwrite: true })
     const c = await buildVaultBackup(GK, 'river stone maple lantern', 'V'); const q = await openBackup(c)
     expect(q.ufvk).toBe(U.K); expect(c.complete).toBe(true)
+  })
+  it('S6d an older vault with no receiver recorded: no key it holds is checked, so none goes and the backup is not complete', async () => {
+    // Protocol 2, neither receiver recorded: a key of the same `ak` with another nk cannot be told
+    // from the vault's own, so neither is carried.
+    for (const k of [U.K2, U.K]) {
+      await reset({ cp: 2, address: '' })
+      await importVault(await exportVault(GK, 'river stone maple lantern', k, 5), 'river stone maple lantern', { overwrite: true })
+      const r = await rec(); expect(r.address).toBeFalsy(); expect(r.changeReceiver).toBeFalsy(); expect(r.cp).toBe(2)
+      expect((await loadVault(GK, 'river stone maple lantern')).ufvk).toBe(k)
+      h.answer = null
+      const b = await buildVaultBackup(GK, 'river stone maple lantern', 'V')
+      expect((await openBackup(b)).ufvk).toBeUndefined(); expect(b.complete).toBe(false)
+      expect(incompleteNotices(b)).toEqual(['vaults.resumeBackupIncomplete'])
+    }
+    // What the notice tells the member clears it: a read of the vault records its receivers, and
+    // then the key that derives them goes.
+    await updateVaultMeta(GK, { address: U.externalK }); await recordChangeReceiver(GK, U.internalK)
+    const c = await buildVaultBackup(GK, 'river stone maple lantern', 'V')
+    expect((await openBackup(c)).ufvk).toBe(U.K); expect(c.complete).toBe(true)
+  })
+  it('S6e a restore with no creation time: the key goes, the floor is not called checked, the backup is not complete', async () => {
+    const later = Date.now() + 3 * 86_400_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    let exp: Awaited<ReturnType<typeof exportVault>>
+    try { await reset(); exp = await exportVault(GK, 'river stone maple lantern') } finally { clock.mockRestore() }
+    await importVault(exp, 'river stone maple lantern', { overwrite: true })
+    expect((await loadVault(GK, 'river stone maple lantern')).createdAt).toBe(0)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      h.answer = { ufvk: U.K, birthday: 5 }
+      await adoptVaultReceivers(GK, await loadVault(GK, 'river stone maple lantern'))
+      expect((await rec()).receiversState).toBe('verified')
+      const b = await buildVaultBackup(GK, 'river stone maple lantern', 'V')
+      expect((await openBackup(b)).ufvk).toBe(U.K)
+      expect(b.complete).toBe(false); expect(b.floorUnchecked).toBe(true); expect(b.keyMissing).toBeUndefined()
+      expect(incompleteNotices(b)).toEqual(['export.floorUnchecked'])
+    } finally { warn.mockRestore() }
   })
   it('S6c an older vault with only its change receiver recorded: a sealed key that does not derive it is not carried', async () => {
     await reset({ cp: 2, address: '' })

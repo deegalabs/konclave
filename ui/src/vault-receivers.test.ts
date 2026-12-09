@@ -180,23 +180,28 @@ describe('the viewing key a backup carries', () => {
     // The key this device sealed, when it fits, is what goes, with its own scan floor.
     expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toEqual({ ufvk: 'stored', birthday: 7 })
   })
-  it('an older vault whose record holds no receivers carries only the key this device sealed, never a served one', async () => {
+  it('an older vault whose record holds no receivers carries no key: neither a served one nor the one this device sealed', async () => {
+    // With no receiver recorded, a key of this vault's `ak` with another `nk` cannot be told from its
+    // own, so nothing goes, even a sealed key that derives this vault's `ak`.
     h.rec = { id: V, cp: 2 }
     h.ufvk = { ufvk: 'foreign', birthday: 1 }
     expect(await checkedViewingKey(V, share)).toBe(null)
-    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toEqual({ ufvk: 'stored', birthday: 7 })
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toBe(null)
     expect(h.check).not.toHaveBeenCalled()
-    // The group key it is held to is this package's, and the key checked is the sealed one.
+    // With one receiver recorded, the sealed key goes when it derives it, checked against this package.
+    h.rec = { id: V, cp: 2, address: 'ua-of-ee' }
+    h.derive.mockReturnValue(JSON.stringify({ external: 'raw-ua-of-ee', internal: 'raw-ua-of-dd', externalUa: 'ua-of-ee', internalUa: 'ua-of-dd' }))
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toEqual({ ufvk: 'stored', birthday: 7 })
     expect(h.derive).toHaveBeenLastCalledWith('stored', DECODED.pubkeys)
     // ...and only when that key is this vault's: another vault's sealed key stays out.
     h.derive.mockImplementationOnce(() => { throw new Error('NotThisVault') })
     expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'other', birthday: 7 } as never)).toBe(null)
   })
-  it('an older vault whose record’s group key is not the package’s carries no key, receivers or none', async () => {
+  it('an older vault whose record’s group key is not the package’s carries no key, whichever receiver it records', async () => {
     // The derived receivers equal the recorded ones (the mock decodes 'ua-of-ee' to 'raw-ua-of-ee'), so
     // only the group key decides each case.
     h.derive.mockReturnValue(JSON.stringify({ external: 'raw-ua-of-ee', internal: 'raw-ua-of-dd', externalUa: 'ua-of-ee', internalUa: 'ua-of-dd' }))
-    const records = [{ id: V, cp: 2 }, { id: V, cp: 2, address: 'ua-of-ee' }, { id: V, cp: 2, changeReceiver: 'ua-of-dd' }]
+    const records = [{ id: V, cp: 2, address: 'ua-of-ee' }, { id: V, cp: 2, changeReceiver: 'ua-of-dd' }]
     const stored = { ...(share as object), ufvk: 'stored', birthday: 7 } as never
     for (const r of records) { h.rec = r; expect(await checkedViewingKey(V, stored)).toEqual({ ufvk: 'stored', birthday: 7 }) }
     h.groupKey.mockImplementation(() => { throw new Error('[vaultkey] not the package key') })
