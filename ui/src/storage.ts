@@ -791,7 +791,7 @@ export async function exportVault(
   passphrase: string,
   ufvk?: string,
   birthday?: number,
-  opts: { storedKey?: boolean; report?: { peopleLeftOut?: boolean } } = {},
+  opts: { storedKey?: boolean; report?: { peopleLeftOut?: boolean; floorUnchecked?: boolean } } = {},
 ): Promise<VaultExportV2> {
   if (!storageAvailable()) throw storageError('no-storage', 'This browser cannot read the vault (no IndexedDB/WebCrypto)')
   if (!passphrase) throw storageError('passphrase-required', 'A passphrase is required to export the vault')
@@ -800,7 +800,8 @@ export async function exportVault(
   // is guaranteed usable and we never touch ciphertext we could not open.
   const loaded = await loadVault(id, passphrase)
   await ensureWasm() // the scan floor's ceiling is read from the one rule, in the wasm
-  const floor = boundedFloor(id, birthday ?? loaded.birthday, loaded.createdAt)
+  const { floor, unchecked } = boundedFloor(id, birthday ?? loaded.birthday, loaded.createdAt)
+  if (unchecked && opts.report) opts.report.floorUnchecked = true
 
   const payload: V2Payload = {
     id,
@@ -1070,7 +1071,11 @@ async function decodeV1(b: VaultExportV1, passphrase: string): Promise<DecodedIm
     // edit the file can change it, and the record's address is the one the screens show for deposits
     // over the coordinator's (A9). An empty one is filled by the coordinator's first answer, the same
     // first-answer trust as a record made before the address was kept (#501).
-    groupKey: unhex(groupKeyText), address: '', roster: v.roster, createdAt: importedCreatedAt(v.createdAt),
+    groupKey: unhex(groupKeyText), address: '', roster: v.roster,
+    // Nor its creation time, cleartext beside the address: an edited one would decide how high a
+    // scan floor the restore may keep (`boundedFloor`). 0 bounds nothing, and every later backup
+    // says so.
+    createdAt: 0,
     share: new Uint8Array(shareBuf), accessSecret,
     // Not the payee book either: in v1 it is cleartext, so an edited file could put an address of
     // its own under a payee's name. A member who restores an old backup adds payees again.
@@ -1317,13 +1322,6 @@ export async function recordChangeReceiver(id: string, receiver: unknown): Promi
   }
 }
 
-/**
- * The scan floor a vault may carry: never above the height of its own creation, as the one rule
- * (`floorCeiling`, in the wasm) reads it from the record's `createdAt`. A floor above it would make a
- * restored wallet start scanning after the vault's notes and show none of them; one below only costs
- * scan time. A record with no usable creation time has no ceiling: the floor passes, with a warning.
- * The wasm must be ready (`ensureWasm`).
- */
 // A backup's creation time bounds the scan floor its restore may keep (`boundedFloor`), so it is read
 // as a time: a missing, non-numeric or future one (more than a day past this device's clock) becomes 0,
 // which bounds nothing and says so, instead of "now", which would pass as a real creation time. How
@@ -1334,14 +1332,22 @@ function importedCreatedAt(value: unknown): number {
     : 0
 }
 
-function boundedFloor(id: string, birthday: number | undefined, createdAt: number): number | undefined {
-  if (birthday === undefined) return undefined
+/**
+ * The scan floor a vault may carry: never above the height of its own creation, as the one rule
+ * (`floorCeiling`, in the wasm) reads it from the record's `createdAt`. A floor above it would make a
+ * restored wallet start scanning after the vault's notes and show none of them; one below only costs
+ * scan time. A record with no usable creation time has no ceiling: the floor passes, with a warning,
+ * and `unchecked` says so, so a backup carrying it is not called complete. The wasm must be ready
+ * (`ensureWasm`).
+ */
+function boundedFloor(id: string, birthday: number | undefined, createdAt: number): { floor?: number; unchecked?: true } {
+  if (birthday === undefined) return {}
   const ceiling = floorCeiling(createdAt)
   if (ceiling < 0) {
     console.warn(`vault ${id.slice(0, 8)}: no usable creation time, its scan floor is not bounded`)
-    return birthday
+    return { floor: birthday, unchecked: true }
   }
-  return Math.min(birthday, ceiling)
+  return { floor: Math.min(birthday, ceiling) }
 }
 
 /** The receivers of a protocol-3 vault, from `adoptVaultReceivers` alone. */
@@ -1360,7 +1366,7 @@ export async function recordVerifiedReceivers(
     if (readAs && ((rec.address ?? '') !== readAs.address || (rec.changeReceiver ?? '') !== readAs.change)) return undefined
     // The scan floor is kept from the first answer: a later, higher one would bury the vault's notes.
     // It is bounded by the stored record's creation time, read here: a caller's copy may carry none.
-    const bounded = rec.birthday === undefined ? boundedFloor(id, birthday, rec.createdAt) : undefined
+    const bounded = rec.birthday === undefined ? boundedFloor(id, birthday, rec.createdAt).floor : undefined
     const floor = bounded !== undefined ? { birthday: bounded } : {}
     return { ...rec, ...floor, address, changeReceiver, viewingFingerprint, receiversState: 'verified' as const }
   })

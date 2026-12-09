@@ -79,6 +79,7 @@ export const ptBR: Record<string, string> = {
   'error.storageUnreadable': 'As pessoas salvas deste cofre não puderam ser abertas neste dispositivo. Foram guardadas à parte, não apagadas.',
   'error.storageFailed': 'Este navegador não conseguiu salvar a alteração (armazenamento cheio ou bloqueado). Tente de novo.',
   'toast.peopleNotSaved': 'O cofre foi restaurado, mas as pessoas salvas não puderam ser salvas neste dispositivo. Guarde o arquivo de backup: ele ainda as leva.',
+  'export.floorUnchecked': 'Este backup não pôde conferir o ponto a partir do qual lê o cofre: este dispositivo foi restaurado de um backup que não registra quando o cofre foi criado. Ele ainda restaura o seu lugar. Nada neste dispositivo resolve isso, então um novo backup feito aqui dirá o mesmo.',
   'export.peopleLeftOut': 'Este backup foi feito sem as pessoas salvas: essa lista não pôde ser aberta neste dispositivo. A lista ficou guardada à parte neste dispositivo, e o arquivo leva uma cópia dela.',
   'error.noDestination': 'A proposta está sem endereço de destino.',
   'error.emptyPayroll': 'A folha não tem nenhuma linha válida.',

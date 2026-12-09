@@ -79,6 +79,7 @@ export const en: Record<string, string> = {
   'error.storageUnreadable': 'The saved people of this vault could not be opened on this device. They were kept aside, not deleted.',
   'error.storageFailed': 'This browser could not save the change (storage full or blocked). Try again.',
   'toast.peopleNotSaved': 'The vault was restored, but its saved people could not be saved on this device. Keep the backup file: it still carries them.',
+  'export.floorUnchecked': "This backup could not check the point it starts reading the vault from: this device was restored from a backup that does not record when the vault was created. It still restores your seat. Nothing on this device clears this, so a new backup made here will say the same.",
   'export.peopleLeftOut': 'This backup was made without the saved people: that list could not be opened on this device. The list was kept aside on this device, and the file carries a copy of it.',
   'error.noDestination': 'The proposal has no destination address.',
   'error.emptyPayroll': 'The payroll has no valid lines.',

@@ -109,8 +109,9 @@ export async function repairVaultReceivers(vaultId: string, passphrase: string, 
  *
  * An older vault whose record does not hold both receivers carries only the key this device sealed,
  * never one served at this click, and only when that key derives each receiver the record does hold
- * (`olderKeyFits`, which the payment never reaches); with none recorded, when its `ak` is this vault's
- * group key. A protocol-3 record holds them only once its receivers are verified, so one not yet verified
+ * (`olderKeyFits`, which the payment never reaches). With none recorded it carries none: a key of
+ * the vault's `ak` with another `nk` cannot be told from its own, and the first read of the vault
+ * records them (`getVault`). A protocol-3 record holds them only once its receivers are verified, so one not yet verified
  * (refused, or restored and not yet adopted) carries none until they are. A recorded address that
  * does not decode carries none either.
  */
@@ -137,9 +138,9 @@ export async function checkedViewingKey(vaultId: string, share: VaultLoaded): Pr
   const floor = share.birthday
   if (!receivers) {
     if ((rec?.cp ?? 0) >= 3 || !share.ufvk) return null
-    // An older vault without both receivers: the key must still derive the one it records, and with
-    // none recorded at least be this vault's (its `ak` is this package's group key), or another key
-    // could ride in a backup called complete.
+    // An older vault without both receivers: the key must still derive the one it records, or
+    // another key could ride in a backup called complete. With none recorded nothing checks it.
+    if (!recorded.external && !recorded.internal) return null
     return olderKeyFits(share.ufvk, bundle, recorded) ? { ufvk: share.ufvk, birthday: floor } : null
   }
   const served = keys?.ufvk && keyFits(keys.ufvk, bundle, receivers) ? keys : null
@@ -166,7 +167,7 @@ function keyFits(ufvk: string, bundle: ReturnType<typeof deviceOf>['bundle'], re
 /** The same rule for the backup of an older vault whose record lacks the pair, and only for it: the
  *  payment never reaches this. The record's group key must be the package's, and the key's own
  *  receivers (`vaultReceivers`, which checks its `ak` too) must equal each receiver the record holds,
- *  in its place; with none recorded it fits on the `ak` alone. */
+ *  in its place. The caller asks only with at least one recorded. */
 function olderKeyFits(ufvk: string, bundle: ReturnType<typeof deviceOf>['bundle'], recorded: Recorded): boolean {
   try {
     deviceGroupKey(bundle)

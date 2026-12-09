@@ -281,7 +281,6 @@ export function examine(payload, v1 = false) {
 
 const yes = (v) => (v ? '  yes' : '  NO')
 
-/** The report, one string per block the program prints. */
 /** The creation time beside the scan floor: the app bounds the floor by it, so a reader comparing the
  *  two can see a floor that sits after the vault was made. */
 export function createdText(createdAt) {
@@ -290,6 +289,7 @@ export function createdText(createdAt) {
     : 'no creation time recorded'
 }
 
+/** The report, one string per block the program prints. */
 export function reportLines(bundle, env, v1, payload, showSecrets = false) {
   const { share, quorum, problems } = examine(payload, v1)
   const lines = []

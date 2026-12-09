@@ -287,17 +287,15 @@ describe('storage - portable vault export/import (v2 opaque + v1 compat, #214/#3
     return { file: { format: 'konclave-vault-export', version: 1, exportedAt: Date.now(), vault: { id: id ?? gk, name: 'Family', groupKey: gk, roster: ['A', 'B'], createdAt: 1, salt: hx(salt), iv: hx(iv), cipher: hx(cipher), ...extra } }, gk, iv: hx(iv), cipher: hx(cipher) }
   }
 
-  it('a v1 with no usable creation time restores with none, not with the time of the restore', async () => {
-    for (const createdAt of [undefined, 0, -5, 'yesterday', Number.NaN]) {
+  it('a v1 restores with no creation time, whatever it records, not with the time of the restore', async () => {
+    // A v1 keeps its creation time outside the passphrase's protection, as it keeps the address and
+    // the payee book: none of them is taken from the file.
+    for (const createdAt of [undefined, 0, -5, 'yesterday', Number.NaN, 1_700_000_000_000]) {
       const { file, gk } = await genuineV1({ createdAt })
       const meta = await importVault(parseVaultExport(JSON.stringify(file)), pass)
       expect((await loadVault(gk, pass)).createdAt, String(createdAt)).toBe(0)
       await deleteVault(meta.id)
     }
-    const { file, gk } = await genuineV1({ createdAt: 1_700_000_000_000 })
-    await importVault(parseVaultExport(JSON.stringify(file)), pass)
-    expect((await loadVault(gk, pass)).createdAt).toBe(1_700_000_000_000)
-    await deleteVault(gk)
   })
 
   it('refuses a v1 whose vault id is not its group key', async () => {
@@ -1339,12 +1337,16 @@ describe('a scan floor is never above the vault\'s own creation (#1224)', () => 
     expect(await restored(await exportVault(ID, PASS, 'stored', 3_459_814))).toBe(3_459_814)
   })
 
-  it('a backup whose creation time is past this device\'s clock restores with none, and its floor is not taken as bounded', async () => {
+  it('a backup whose creation time is past this device\'s clock restores with none, and a backup of it says its floor is unchecked', async () => {
     const DAY = 86_400_000
     await at(AT_TIP + 2 * DAY, () => saveVault(ID, { ...data, groupKey: new Uint8Array(32).fill(10), address: '', cp: 3 }, PASS))
     const ahead = await exportVault(ID, PASS)
     await at(AT_TIP, () => importVault(ahead, PASS, { overwrite: true }))
     expect((await loadVault(ID, PASS)).createdAt).toBe(0)
+    // ...and a backup made from that record passes its floor as given, and says it is unchecked.
+    const report: { floorUnchecked?: boolean } = {}
+    await quiet(async () => { await at(AT_TIP, () => exportVault(ID, PASS, undefined, 9_999_999, { report })) })
+    expect(report.floorUnchecked).toBe(true)
     // Within a day of the clock is a clock that runs a little fast, and is kept.
     await at(AT_TIP + DAY / 2, () => saveVault(ID, { ...data, groupKey: new Uint8Array(32).fill(10), address: '', cp: 3 }, PASS))
     const near = await exportVault(ID, PASS)
@@ -1360,6 +1362,20 @@ describe('a scan floor is never above the vault\'s own creation (#1224)', () => 
     expect(await floorOf()).toBe(9_999_999)
     expect(warned.some((w) => w.includes(ID.slice(0, 8)))).toBe(true)
     expect(warned.every((w) => !w.includes(ID))).toBe(true)
+  })
+
+  it('a backup says when its floor could not be bounded, and only then', async () => {
+    const reportOf = async (birthday?: number) => {
+      const report: { floorUnchecked?: boolean } = {}
+      await quiet(async () => { await exportVault(ID, PASS, undefined, birthday, { report }) })
+      return report.floorUnchecked
+    }
+    await madeAt(0)
+    expect(await reportOf(9_999_999)).toBe(true)
+    expect(await reportOf(undefined)).toBeUndefined() // no floor travels, so none is unchecked
+    await madeAt(AT_TIP)
+    expect(await reportOf(9_999_999)).toBeUndefined() // bounded to the ceiling
+    expect(await reportOf(3_459_814)).toBeUndefined()
   })
 })
 

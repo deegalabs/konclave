@@ -82,4 +82,14 @@ describe('buildVaultBackup', () => {
     expect(incompleteNotices({ complete: false, peopleLeftOut: true, keyMissing: true })).toEqual(['export.peopleLeftOut', 'vaults.resumeBackupIncomplete'])
     expect(incompleteNotices({ complete: false, peopleLeftOut: true })).toEqual(['export.peopleLeftOut'])
   })
+
+  it('a backup whose floor could not be bounded gets its own notice, which says nothing clears it', async () => {
+    const { incompleteNotices } = await import('./build-backup')
+    const { en } = await import('./i18n/en')
+    const { ptBR } = await import('./i18n/pt-BR')
+    expect(incompleteNotices({ complete: false, floorUnchecked: true })).toEqual(['export.floorUnchecked'])
+    expect(incompleteNotices({ complete: false, floorUnchecked: true, keyMissing: true })).toEqual(['export.floorUnchecked', 'vaults.resumeBackupIncomplete'])
+    expect(en['export.floorUnchecked']).toMatch(/nothing on this device clears/i)
+    expect(ptBR['export.floorUnchecked']).toMatch(/nada neste dispositivo/i)
+  })
 })
