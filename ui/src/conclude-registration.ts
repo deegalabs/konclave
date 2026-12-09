@@ -62,7 +62,7 @@ export const COORDINATOR_CODE_KEYS = {
 } as const
 
 /** The refusals a later press may get past: nothing was changed and the cause can pass (#1236). Kept
- *  here, beside the codes, so the notice and the shell read one list. Every other code is permanent,
+ *  here, beside the codes, so the notice reads this one list. Every other code is permanent,
  *  and "Try again" for it would mislead. */
 const RETRYABLE_CODES: ReadonlySet<string> = new Set<CoordinatorCode>(['vault_unreadable', 'vault_closed'])
 
@@ -84,6 +84,10 @@ export function coordinatorCode(code: string | undefined): CoordinatorCode | nul
 /** The sentence for a seat registration the coordinator refused with `code` (#821, #588): the code's own
  *  sentence when it is one we know, else the generic refusal. The ONE wording of a coded seat refusal,
  *  read by the shell (`Layout`) and by the vault list's notice (`SeatNotice`, `quiet`). */
+/** The id of the shell's sentence for a coded refusal (`Layout`), so the notice's "Try again" on a
+ *  vault's screen is described by the reason it would retry (#1236). */
+export const SEAT_REASON_ID = 'seat-reason'
+
 export function seatCodeKey(code: string | undefined): string {
   const known = coordinatorCode(code)
   return known ? refusalKey({ refused: 'coded', code: known }) : 'registration.seatRefused'

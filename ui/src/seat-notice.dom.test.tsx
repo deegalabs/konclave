@@ -32,6 +32,7 @@ const { registerThisDevice } = await import('./device-registration')
 const { seatRefusal, noteSeatRegistered, noteSeatRefused, noteSeatUnreached } = await import('./seat-registration')
 const { setUnlockedShare, clearUnlockedShare } = await import('./session')
 const { SeatNotice } = await import('./SeatNotice')
+const { SEAT_REASON_ID } = await import('./conclude-registration')
 const { I18nProvider } = await import('./i18n')
 const notice = (props: { vaultId?: string | null; quiet?: boolean } = {}) =>
   render(<I18nProvider><main><h1>Vault</h1><input aria-label="elsewhere" /><SeatNotice vaultId={props.vaultId === undefined ? V : props.vaultId} quiet={props.quiet} /></main></I18nProvider>)
@@ -443,8 +444,85 @@ describe('"Try again" says what this device can do after the press (#1236)', () 
     store.recs = [{ id: V, cp: 3, receiversState: 'refused' }]
     helper.next = [{ ok: true }]
     await act(async () => { fireEvent.click(retryButton()); await settle() })
-    expect(status().textContent).toBe(en['receive.addressRefused']!.replace(/\*\*/g, ''))
+    // The sentence for this place: the address does not match, and the repair is in Settings.
+    expect(status().textContent).toBe(en['registration.seatRetryAddressRefused']!.replace(/\*\*/g, ''))
     expect(noButton()).toBeNull()
+    // The line just said it: focus goes to the heading, so it is not read a second time.
+    expect(document.activeElement?.tagName).toBe('H1')
+  })
+
+  it('on a vault screen the retry for a passing coded refusal is described by the shell\'s reason', () => {
+    noteSeatRefused(V, 'registration.seatRefused', 'vault_unreadable')
+    notice()
+    expect(retryButton().getAttribute('aria-describedby')).toBe(SEAT_REASON_ID)
+  })
+
+  it('in a list a press refused again for the same passing cause does not repeat the banner', async () => {
+    quiet()
+    await unlock3()
+    noteSeatRefused(V, 'registration.seatRefused', 'vault_unreadable')
+    notice({ quiet: true })
+    helper.next = [{ failure: { status: 503, code: 'vault_unreadable' } }]
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+    expect(warning()!.textContent).toContain(en['registration.vaultUnreadable'])
+    expect(status().textContent).toBe(en['registration.seatRetryNotYet'])
+  })
+
+  it('"not checked yet" about one vault is not kept on the next', async () => {
+    quiet()
+    await unlock3()
+    const r = notice()
+    adopt.verdict = { state: 'unavailable' }
+    store.recs = [{ id: V, cp: 3 }]
+    helper.next = [{ ok: true }]
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+    expect(retryButton()).toBeTruthy()
+    r.rerender(<I18nProvider><main><h1>Vault</h1><input aria-label="elsewhere" /><SeatNotice vaultId={'ef'.repeat(32)} quiet={undefined} /></main></I18nProvider>)
+    expect(noButton()).toBeNull()
+    expect(document.querySelector('p[role="status"]')).toBeNull()
+  })
+
+  const pressUnchecked = async () => {
+    quiet()
+    await unlock3()
+    notice()
+    adopt.verdict = { state: 'unavailable' }
+    store.recs = [{ id: V, cp: 3 }]
+    helper.next = [{ ok: true }]
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+  }
+
+  it('a record that cannot be read after a check with no answer is not called done', async () => {
+    quiet()
+    await unlock3()
+    notice()
+    adopt.verdict = { state: 'unavailable' }
+    // A verified record, so only the failed read can make this "not checked".
+    store.recs = [{ id: V, cp: 3, receiversState: 'verified' }]
+    vi.spyOn(await import('./storage'), 'listVaults').mockRejectedValue(new Error('idb'))
+    helper.next = [{ ok: true }]
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+    expect(status().textContent).toBe(en['registration.seatRetryUnchecked'])
+    expect(retryButton()).toBeTruthy()
+  })
+
+  it('"not checked yet" is described by its own line, and goes when a refusal arrives without a press', async () => {
+    await pressUnchecked()
+    expect(retryButton().getAttribute('aria-describedby')).toBe(status().id)
+    act(() => noteSeatRefused(V, 'registration.seatRefused', 'seat_bound'))
+    expect(noButton()).toBeNull()
+  })
+
+  it('on a vault screen a passing coded refusal has no banner of its own: the shell words it', () => {
+    noteSeatRefused(V, 'registration.seatRefused', 'vault_closed')
+    notice()
+    expect(warning()).toBeNull()
+  })
+
+  it('in a list the passing coded refusal is not a live region', () => {
+    noteSeatRefused(V, 'registration.seatRefused', 'vault_closed')
+    notice({ quiet: true })
+    expect(warning()!.getAttribute('role')).toBeNull()
   })
 
   it('a retry whose check answers verified says done and removes the button', async () => {

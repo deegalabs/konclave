@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { BannerWarn } from './components'
-import { retryableCode, seatCodeKey } from './conclude-registration'
+import { SEAT_REASON_ID, retryableCode, seatCodeKey } from './conclude-registration'
 import { useT, useTr } from './i18n'
 import { focusHeading, routeHeading } from './route-heading'
 import { seatRefusal, seatRefusalCode, useSeatRefusal, useSeatRefusalCode } from './seat-registration'
@@ -60,6 +60,7 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
   const retry = async () => {
     if (busy) return
     focusHere.current = !!wrap.current?.contains(document.activeElement)
+    const before = code
     setBusy(true)
     setSaid(null)
     setUnchecked(false)
@@ -67,7 +68,16 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
       const r = await retrySeatRegistration(vaultId)
       if (r === 'locked') { setSaid({ text: t('registration.seatRetryLocked'), warn: false }); return }
       if (r === 'addressUnchecked') { setUnchecked(true); setSaid({ text: t('registration.seatRetryUnchecked'), warn: true }); return }
-      if (r === 'addressRefused') { setSaid({ text: tr('receive.addressRefused'), warn: true }); return }
+      if (r === 'addressRefused') {
+        setSaid({ text: tr('registration.seatRetryAddressRefused'), warn: true })
+        // The button goes and the line just said it: focus goes to the heading, not to the line again.
+        const at = document.activeElement
+        if (!at || at === document.body || wrap.current?.contains(at)) {
+          const h = routeHeading()
+          if (h) { focusHere.current = false; focusHeading(h) }
+        }
+        return
+      }
       // The press's own answer and the whole store decide together: a refusal that carries the
       // coordinator's code is kept out of the banner, and is still no success.
       const now = seatRefusal(vaultId)
@@ -82,7 +92,8 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
         return
       }
       const coded = seatRefusalCode(vaultId)
-      if (coded !== undefined) setSaid({ text: t(quiet ? seatCodeKey(coded) : 'registration.seatRetryNotYet'), warn: true })
+      // On the list the banner already says an unchanged cause: the line says only that it stays.
+      if (coded !== undefined) setSaid({ text: t(quiet && coded !== before ? seatCodeKey(coded) : 'registration.seatRetryNotYet'), warn: true })
       else if (now === null || now === 'registration.seatUnreached') setSaid({ text: t('registration.seatRetryStill'), warn: false })
       // On the vault list the warning is not live, so the line says the refusal itself.
       else setSaid({ text: t(quiet ? now : 'registration.seatRetryNotYet'), warn: true })
@@ -93,7 +104,8 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
   const live = quiet ? 'off' : key === 'registration.seatUnreached' ? 'status' : 'alert'
   // On the vault list there is no shell to word a coded refusal, so the notice says it, not live.
   const codedText = retryable && quiet ? t(seatCodeKey(code!)) : null
-  const describedBy = key || codedText ? textId : unchecked ? statusId : undefined
+  // On a vault's screen a coded refusal is worded by the shell: the button points at that sentence.
+  const describedBy = key || codedText ? textId : retryable && !quiet ? SEAT_REASON_ID : unchecked ? statusId : undefined
   return (
     <div ref={wrap} data-notice="">
       {key && <BannerWarn key={key} id={textId} live={live}>{t(key)}</BannerWarn>}
@@ -106,7 +118,7 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
           {busy ? t('registration.seatRetrying') : t('registration.seatRetry')}
         </button>
       )}
-      <p ref={status} id={statusId} role="status" tabIndex={-1} className={said?.warn ? 'hint warn' : 'hint'}>{said?.text ?? ''}</p>
+      <p ref={status} id={statusId} role="status" aria-atomic="true" tabIndex={-1} className={said?.warn ? 'hint warn' : 'hint'}>{said?.text ?? ''}</p>
     </div>
   )
 }
