@@ -35,7 +35,7 @@ describe('the refused-seat hooks follow the store after the first render', () =>
     expect(layout).toMatch(/\{t\(seatCodeKey\(refusedCode\)\)\}/)
     expect(layout).not.toMatch(/COORDINATOR_CODE_KEYS|refusalKey\(/)
     // The notice hands focus to this reason after a press, so a reader hears it rather than losing it.
-    expect(layout).toMatch(/role="alert" tabIndex=\{-1\} data-seat-reason=""/)
+    expect(layout).toMatch(/role="alert" id=\{SEAT_REASON_ID\} tabIndex=\{-1\} data-seat-reason=""/)
   })
 
   it('a coded seat refusal has one wording: the code\'s own sentence, else the generic refusal', () => {

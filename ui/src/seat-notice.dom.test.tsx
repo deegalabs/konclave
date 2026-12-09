@@ -451,6 +451,31 @@ describe('"Try again" says what this device can do after the press (#1236)', () 
     expect(document.activeElement?.tagName).toBe('H1')
   })
 
+  const pressRefused = async (focus: () => void) => {
+    quiet()
+    await unlock3()
+    notice()
+    adopt.verdict = { state: 'refused' }
+    store.recs = [{ id: V, cp: 3, receiversState: 'refused' }]
+    helper.next = [{ ok: true }]
+    focus()
+    await act(async () => { fireEvent.click(retryButton()); await settle() })
+  }
+
+  it('a keyboard press refused on the address moves focus from the button to the heading', async () => {
+    await pressRefused(() => retryButton().focus())
+    expect(document.activeElement?.tagName).toBe('H1')
+  })
+
+  it('a refused address leaves focus alone when it is outside the notice', async () => {
+    const elsewhere = document.createElement('button')
+    document.body.appendChild(elsewhere)
+    try {
+      await pressRefused(() => elsewhere.focus())
+      expect(document.activeElement).toBe(elsewhere)
+    } finally { elsewhere.remove() }
+  })
+
   it('on a vault screen the retry for a passing coded refusal is described by the shell\'s reason', () => {
     noteSeatRefused(V, 'registration.seatRefused', 'vault_unreadable')
     notice()

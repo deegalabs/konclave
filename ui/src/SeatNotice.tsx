@@ -65,17 +65,21 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
     setSaid(null)
     setUnchecked(false)
     try {
+      // The button goes; focus moves to the page heading only if it was still in the notice.
+      const headingIfHere = () => {
+        const at = document.activeElement
+        if (!at || at === document.body || wrap.current?.contains(at)) {
+          const h = routeHeading()
+          if (h) { focusHere.current = false; focusHeading(h) }
+        }
+      }
       const r = await retrySeatRegistration(vaultId)
       if (r === 'locked') { setSaid({ text: t('registration.seatRetryLocked'), warn: false }); return }
       if (r === 'addressUnchecked') { setUnchecked(true); setSaid({ text: t('registration.seatRetryUnchecked'), warn: true }); return }
       if (r === 'addressRefused') {
         setSaid({ text: tr('registration.seatRetryAddressRefused'), warn: true })
         // The button goes and the line just said it: focus goes to the heading, not to the line again.
-        const at = document.activeElement
-        if (!at || at === document.body || wrap.current?.contains(at)) {
-          const h = routeHeading()
-          if (h) { focusHere.current = false; focusHeading(h) }
-        }
+        headingIfHere()
         return
       }
       // The press's own answer and the whole store decide together: a refusal that carries the
@@ -83,12 +87,7 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
       const now = seatRefusal(vaultId)
       if (r === true && now === null) {
         setSaid({ text: t('registration.seatRetryDone'), warn: false })
-        // The button goes; focus moves to the page heading only if it was still in the notice.
-        const at = document.activeElement
-        if (!at || at === document.body || wrap.current?.contains(at)) {
-          const h = routeHeading()
-          if (h) { focusHere.current = false; focusHeading(h) }
-        }
+        headingIfHere()
         return
       }
       const coded = seatRefusalCode(vaultId)
