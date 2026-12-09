@@ -68,6 +68,11 @@ export function RecipientCombobox({
   const inputRef = useRef<HTMLInputElement>(null)
 
   const picked = !!name && !!address
+  // The field's address as of the latest render. A save answers later, and by then the member may
+  // have changed the field: the answer selects the saved payee only if the field still holds what it
+  // held at the click, so an edit made meanwhile is never undone (#1242).
+  const addressRef = useRef(address)
+  addressRef.current = address
   const kind = address.trim().length > 1 ? classifyAddress(address.trim()) : null
   // An address the vault cannot pay is said by the screen that refuses it (the payment field, the
   // payroll line), by the same rule; this field does not say it a second time beside it (#294).
@@ -127,12 +132,16 @@ export function RecipientCombobox({
     setSaveErr(null)
     if (!nm || !ad) { setSaveErr(t('rec.errFill')); return }
     if (classifyAddress(ad) === 'unknown') { setSaveErr(t('rec.errAddr')); return }
+    const fieldAtClick = address
     setSaving(true)
     const res = await addBeneficiary(vaultId, nm, ad, newMemo.trim() || undefined)
     setSaving(false)
     if (res.ok) {
       onReloadBenefs?.()
-      pick({ address: res.beneficiary.address, name: res.beneficiary.name, memo: res.beneficiary.memo || undefined })
+      // Saved either way; selected only if the member has not picked another payee meanwhile.
+      if (addressRef.current === fieldAtClick) {
+        pick({ address: res.beneficiary.address, name: res.beneficiary.name, memo: res.beneficiary.memo || undefined })
+      }
       setNewAddr(''); setNewMemo('')
     } else {
       setSaveErr(vaultRefusalText(t, res.error) ?? t('rec.errSave'))
@@ -150,7 +159,10 @@ export function RecipientCombobox({
     setSavingRaw(false)
     if (res.ok) {
       onReloadBenefs?.()
-      pick({ address: res.beneficiary.address, name: res.beneficiary.name, memo: res.beneficiary.memo || undefined })
+      // Saved either way; selected only if the field still holds the address that was saved.
+      if (addressRef.current.trim() === ad) {
+        pick({ address: res.beneficiary.address, name: res.beneficiary.name, memo: res.beneficiary.memo || undefined })
+      }
     } else {
       setSaveRawErr(vaultRefusalText(t, res.error) ?? t('rec.errSave'))
     }

@@ -4,7 +4,7 @@ import 'fake-indexeddb/auto'
 // A change of recipient on a row kept the previous payee's label and memo when the new one had none,
 // so a row could read "Alice" beside an address that is not Alice's, on the proposal approvers read (#1235).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
@@ -142,7 +142,7 @@ describe('payroll: a new recipient on a row does not inherit the previous payee\
     expect(sent[0]).toMatchObject({ address: C, label: 'Ana', memo: 'typed note' })
   })
 
-  it('an address changed while the save is on its way loses the memo written for it', async () => {
+  it('an address changed while the save is on its way stays on the row, with its memo (#1242)', async () => {
     let answer: (v: unknown) => void = () => {}
     addBeneficiary.mockImplementation(() => new Promise((r) => { answer = r }))
     const { container: c } = await mount()
@@ -155,8 +155,29 @@ describe('payroll: a new recipient on a row does not inherit the previous payee\
     typeAddr(c, 0, D)
     const memo = lines(c)[0]!.querySelector<HTMLInputElement>('input.plr-memo')!
     fireEvent.change(memo, { target: { value: 'for D' } })
-    answer({ ok: true, beneficiary: { id: 'n', name: 'Ana', address: C, memo: '' } })
-    await waitFor(() => expect(lines(c)[0]!.textContent).toContain('Ana'))
-    expect(memoOf(c, 0)).toBe('')
+    await act(async () => { answer({ ok: true, beneficiary: { id: 'n', name: 'Ana', address: C, memo: '' } }) })
+    expect(lines(c)[0]!.textContent).not.toContain('Ana')
+    expect(memoOf(c, 0)).toBe('for D')
+    setVal(c, 0, '0.1')
+    const sent = await submit()
+    expect(sent[0]).toMatchObject({ address: D, memo: 'for D' })
+    expect(sent[0]!.label ?? '').not.toBe('Ana')
+  })
+
+  it('a new payee saved from a name does not replace a payee picked on the row meanwhile (#1242)', async () => {
+    let answer: (v: unknown) => void = () => {}
+    addBeneficiary.mockImplementation(() => new Promise((r) => { answer = r }))
+    const { container: c } = await mount()
+    fireEvent.change(lines(c)[0]!.querySelector('input.rcb-input')!, { target: { value: 'Zed' } })
+    fireEvent.click(screen.getByRole('option', { name: /Zed/ }))
+    fireEvent.change(screen.getByPlaceholderText(dict['rec.addAddr']!), { target: { value: C } })
+    fireEvent.click(screen.getByRole('button', { name: dict['rec.saveUse'] }))
+    // Before the save answers, the row gets Bruno instead.
+    typeAddr(c, 0, B)
+    await waitFor(() => expect(lines(c)[0]!.textContent).toContain('Bruno'))
+    await act(async () => { answer({ ok: true, beneficiary: { id: 'n', name: 'Zed', address: C, memo: '' } }) })
+    setVal(c, 0, '0.1')
+    const sent = await submit()
+    expect(sent[0]).toMatchObject({ address: B, label: 'Bruno' })
   })
 })
