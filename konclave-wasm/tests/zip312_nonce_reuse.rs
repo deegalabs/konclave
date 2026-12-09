@@ -129,8 +129,8 @@ fn s5_three_reuses_of_one_nonce_pair_across_randomizers_reveal_the_share() {
             .unwrap();
         m.swap(col, p);
         let f = inv(&m[col].0[col]);
-        for k in 0..3 {
-            m[col].0[k] *= f;
+        for x in m[col].0.iter_mut() {
+            *x *= f;
         }
         m[col].1 *= f;
         for r in 0..3 {
