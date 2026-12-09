@@ -1073,7 +1073,7 @@ async function decodeV1(b: VaultExportV1, passphrase: string): Promise<DecodedIm
     // first-answer trust as a record made before the address was kept (#501).
     groupKey: unhex(groupKeyText), address: '', roster: v.roster,
     // Nor its creation time, cleartext beside the address: an edited one would decide how high a
-    // scan floor the restore may keep (`boundedFloor`). 0 bounds nothing, and every later backup
+    // scan floor a later backup made from this record may carry (`boundedFloor`). 0 bounds nothing, and every later backup
     // says so.
     createdAt: 0,
     share: new Uint8Array(shareBuf), accessSecret,
@@ -1322,7 +1322,7 @@ export async function recordChangeReceiver(id: string, receiver: unknown): Promi
   }
 }
 
-// A backup's creation time bounds the scan floor its restore may keep (`boundedFloor`), so it is read
+// A backup's creation time bounds the scan floor a later backup of the restored record may carry (`boundedFloor`), so it is read
 // as a time: a missing, non-numeric or future one (more than a day past this device's clock) becomes 0,
 // which bounds nothing and says so, instead of "now", which would pass as a real creation time. How
 // early is too early is decided once, in the module (`floorCeiling` answers -1 before Orchard).

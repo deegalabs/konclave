@@ -239,6 +239,15 @@ describe('the offline checker reads a real backup the way the app wrote it', () 
     expect(createdText(undefined)).toBe('no creation time recorded')
   })
 
+  it('says when the scan floor could not be checked against the creation time, as the app does', async () => {
+    const bundle = await backupOf('oe-unchecked', 1, 3, 2)
+    const { env, v1, payload } = await openExport(bundle, PASS)
+    const said = (p: typeof payload) => reportLines(bundle, env, v1, p).join('\n')
+    expect(said(payload)).not.toContain('could not be checked')
+    expect(said({ ...payload, createdAt: 0 })).toMatch(/scan floor could not be checked/)
+    expect(said({ ...payload, createdAt: 0, birthday: undefined })).not.toContain('could not be checked')
+  })
+
   it('says once that it does not check the share against its seat, which needs the app (#965)', async () => {
     const r = await checked('oe-says-limit', 1, 3, 2)
     expect(r.report.match(/does not check the share against its seat/g)).toHaveLength(1)

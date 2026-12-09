@@ -331,6 +331,12 @@ export function reportLines(bundle, env, v1, payload, showSecrets = false) {
 `)
   }
 
+  if (payload.birthday !== undefined && createdText(payload.createdAt) === 'no creation time recorded') {
+    lines.push(`  The scan floor could not be checked against when the vault was made. A backup made
+    on a device that still holds the vault from before does not have this gap.
+`)
+  }
+
   if (!payload.ufvk || payload.birthday === undefined) {
     lines.push(`  This backup restores the SEAT but not the whole vault.
 
