@@ -4,7 +4,7 @@ import 'fake-indexeddb/auto'
 // A change of recipient on a row kept the previous payee's label and memo when the new one had none,
 // so a row could read "Alice" beside an address that is not Alice's, on the proposal approvers read (#1235).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
@@ -155,9 +155,7 @@ describe('payroll: a new recipient on a row does not inherit the previous payee\
     typeAddr(c, 0, D)
     const memo = lines(c)[0]!.querySelector<HTMLInputElement>('input.plr-memo')!
     fireEvent.change(memo, { target: { value: 'for D' } })
-    answer({ ok: true, beneficiary: { id: 'n', name: 'Ana', address: C, memo: '' } })
-    await waitFor(() => expect(addBeneficiary).toHaveBeenCalled())
-    await new Promise((r) => setTimeout(r, 0))
+    await act(async () => { answer({ ok: true, beneficiary: { id: 'n', name: 'Ana', address: C, memo: '' } }) })
     expect(lines(c)[0]!.textContent).not.toContain('Ana')
     expect(memoOf(c, 0)).toBe('for D')
     setVal(c, 0, '0.1')
@@ -177,8 +175,7 @@ describe('payroll: a new recipient on a row does not inherit the previous payee\
     // Before the save answers, the row gets Bruno instead.
     typeAddr(c, 0, B)
     await waitFor(() => expect(lines(c)[0]!.textContent).toContain('Bruno'))
-    answer({ ok: true, beneficiary: { id: 'n', name: 'Zed', address: C, memo: '' } })
-    await new Promise((r) => setTimeout(r, 0))
+    await act(async () => { answer({ ok: true, beneficiary: { id: 'n', name: 'Zed', address: C, memo: '' } }) })
     setVal(c, 0, '0.1')
     const sent = await submit()
     expect(sent[0]).toMatchObject({ address: B, label: 'Bruno' })
