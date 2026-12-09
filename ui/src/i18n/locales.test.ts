@@ -53,3 +53,39 @@ describe('buttons that share a screen do not share a name', () => {
     })
   }
 })
+
+// pt-BR showed "No change" for the refusal that says not to use the vault (`registration.packageDiffers`),
+// and the key check above passed, because it compares keys and not what they say.
+describe('pt-BR values are Portuguese', () => {
+  // Values that are the same in both languages on purpose: language codes, the product name, loanwords
+  // the app uses in Portuguese (Memo, Relay, Total, PIN, txid, PDF), and symbol-only labels.
+  const SAME_IN_BOTH = new Set([
+    'lang.en', 'lang.pt', 'landing.cmpKon', 'settings.relay', 'payment.pvMemo', 'payroll.pvTotal',
+    'proposal.colMemo', 'proposal.txid', 'signing.usdNote', 'ledger.exporting', 'ledger.total', 'ledger.pdf',
+    'ledger.colMemo', 'net.join.pinWord', 'dashboard.movBy', 'ledger.whoProposed',
+  ])
+  // Common English words, with a Unicode word boundary so an accented Portuguese word ("notícia") is not cut.
+  const ENGLISH_ONLY = new RegExp(
+    '(?<![\\p{L}\\p{N}_])(the|and|this|that|your|with|change|you|is|are|not|try|again|device|vault|member|payment|of|to|it|be|will|can|could|has|have|from|was|were|been|please|only|now|when|which|what|there|their|they|should|would|must|yet|still|into|than|then|our|we|if|but|any|each|every|nothing|saved|failed|cancel|loading)(?![\\p{L}\\p{N}_])',
+    'iu',
+  )
+
+  it('no value is left in English, unless it is the same word in both languages', () => {
+    const same = Object.keys(en).filter((k) => ptBR[k] === en[k] && !SAME_IN_BOTH.has(k))
+    expect(same, `pt-BR equals English for: ${same.join(', ')}`).toEqual([])
+  })
+
+  it('no value uses one of a list of common English words', () => {
+    const english = Object.entries(ptBR)
+      .filter(([, v]) => ENGLISH_ONLY.test(v.replace(/\{\w+\}/g, '')))
+      .map(([k, v]) => `${k}: ${v}`)
+    expect(english).toEqual([])
+  })
+
+  it('the same-in-both list names keys that exist and still match', () => {
+    for (const k of SAME_IN_BOTH) {
+      expect(k in en, k).toBe(true)
+      expect(ptBR[k], k).toBe(en[k])
+    }
+  })
+})

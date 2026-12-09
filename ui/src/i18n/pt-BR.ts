@@ -200,7 +200,7 @@ export const ptBR: Record<string, string> = {
   'registration.needsProofs': 'Não chegaram ao coordenador confirmações suficientes dos membros para registrar este cofre. Peça a um membro cujo aparelho terminou a criação para terminar o registro pela lista de cofres. Não deposite até ele mostrar um endereço.',
   'registration.bundleInvalid': 'O coordenador não aceitou o registro deste cofre como foi enviado. Sua parte está salva neste aparelho. Atualize o app e tente de novo. Se continuar, avise os outros membros e não deposite neste cofre.',
   'registration.secretSplit': 'Os aparelhos dos membros não ficaram com os mesmos dados deste cofre, então a criação parou. Não use este cofre: criem um novo juntos.',
-  'registration.packageDiffers': 'No change',
+  'registration.packageDiffers': 'O coordenador guarda este cofre com dados diferentes dos deste aparelho. Não use este cofre e avise os outros membros.',
   'registration.vaultClosed': 'A criação deste cofre ainda não terminou. Peça a um membro cujo aparelho terminou a criação para terminar o registro pela lista de cofres. Não deposite até lá.',
   'registration.vaultUnreadable': 'O coordenador não consegue ler os registros deste cofre agora. Nada foi alterado. Tente de novo mais tarde e avise os outros membros se continuar.',
   'registration.seatNeedsProof': 'Este aparelho ainda não pôde ser adicionado ao cofre. Abra o cofre com sua frase-senha e tente de novo. Se continuar, avise os outros membros.',
