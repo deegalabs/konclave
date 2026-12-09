@@ -13,6 +13,7 @@ vi.mock('./wasm-pkg/konclave_wasm.js', () => ({
 }))
 const sent = vi.hoisted(() => ({ device: vi.fn(async (..._a: unknown[]) => ({ ok: true })) }))
 vi.mock('./helper', () => ({
+  DEVICE_REGISTRATION_TIMEOUT_MS: 30_000,
   registerReadKeyResult: async () => ({ ok: true }),
   registerDeviceKeyResult: sent.device,
 }))

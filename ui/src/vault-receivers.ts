@@ -4,7 +4,7 @@
 // not that it is the key the members hold: a first answer is taken on trust, and the viewing code is
 // how members find out they were not given the same one.
 import { deviceCommsKey } from './device-key'
-import { getUfvk } from './helper'
+import { getUfvk, RECEIVERS_CHECK_TIMEOUT_MS } from './helper'
 import { decodeBundle, deviceGroupKey } from './signing'
 import { OpenVaultError } from './signing-refusal'
 import { receiversFingerprint } from './format'
@@ -31,7 +31,8 @@ const deviceOf = (share: VaultLoaded) => {
 export async function adoptVaultReceivers(vaultId: string, share: VaultLoaded): Promise<ReceiversVerdict> {
   await ensureWasm()
   const { bundle, device } = deviceOf(share)
-  const keys = await getUfvk(vaultId, device)
+  // The check that follows every unlock and every "Try again" (unlock.ts), so it has a deadline (#1233).
+  const keys = await getUfvk(vaultId, device, RECEIVERS_CHECK_TIMEOUT_MS)
   if (!keys) return { state: 'unavailable' }
   let derived: Derived
   try {

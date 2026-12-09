@@ -149,11 +149,16 @@ export function busyOf(status: number, body: unknown): BusyKind | null {
 const WRITE_BUSY = { tries: 3, ms: 20_000 }
 const SEND_BUSY = { tries: Infinity, ms: 120_000 }
 
-/** How long the write that registers this device's seat may take in all (#1233): the write's busy
- *  budget (`WRITE_BUSY`, 20 s) plus 10 s for the answer that ends it, so a busy coordinator is still
- *  retried as before and only one that holds the answer open is cut off. Other writes pass none:
- *  the send above all keeps its two minutes while a quorum signs. */
+/** How long each write of this device's registration may take in all (#1233), the read key's and
+ *  the seat's: the write's busy budget (`WRITE_BUSY`, 20 s) plus 10 s for the answer that ends it, so
+ *  a busy coordinator is still retried as before and only one that holds the answer open is cut off.
+ *  Other writes pass none; the send above all keeps no deadline while a quorum signs. */
 export const DEVICE_REGISTRATION_TIMEOUT_MS = 30_000
+
+/** How long the read of the viewing key may take when it is the check that follows a registration
+ *  (#1233): one answer, no busy retries, so the 10 s the registration allows for its last answer. A
+ *  read cut off leaves the check `unavailable`, as an unreachable coordinator does. */
+export const RECEIVERS_CHECK_TIMEOUT_MS = 10_000
 
 /** A busy that means "this write was not served": `vault` or `service`. `wallet` is a read's. */
 function busyWrite(kind: BusyKind | null): kind is 'vault' | 'service' {
@@ -198,15 +203,24 @@ type ReadResult<T> = { ok: T } | { failure: ReadFailure | null; saturated?: bool
 // Every read asks the browser not to store the answer (`cache: 'no-store'`), as the coordinator
 // also says: a private read lives under a URL with the vault id, and a stored copy would outlive
 // the session, the lock and a removal of the vault from the device.
+/** A call's deadline, if it has one: the signal to pass to `fetch` (it also ends a body still being
+ *  read), and the timer to clear when the call ends. ONE mechanism for the reads (#1234) and the
+ *  writes (#1233) that carry a deadline; each decides what an abort means for its own answer. */
+function deadline(timeoutMs: number | undefined): { signal: AbortSignal | undefined; clear: () => void } {
+  if (timeoutMs === undefined) return { signal: undefined, clear: () => {} }
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  return { signal: ctrl.signal, clear: () => clearTimeout(timer) }
+}
+
 async function readJsonResult<T>(path: string, timeoutMs?: number): Promise<ReadResult<T>> {
   const base = helperBase()
   if (!base) return { failure: null }
   // A deadline, for the reads a screen waits on before it can act (#1234). It covers the body too:
   // aborting the signal ends a `res.json()` still reading. An abort reads as `timeout` (classifyRead).
-  const ctrl = timeoutMs === undefined ? null : new AbortController()
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : undefined
+  const due = deadline(timeoutMs)
   try {
-    const res = await fetch(`${base}${path}`, { headers: await readAuthHeaders(path), cache: 'no-store', signal: ctrl?.signal })
+    const res = await fetch(`${base}${path}`, { headers: await readAuthHeaders(path), cache: 'no-store', signal: due.signal })
     if (res.status === 503) {
       // A saturated coordinator is read like a busy wallet: the screen keeps what it shows.
       const kind = busyOf(res.status, await res.json().catch(() => null))
@@ -223,7 +237,7 @@ async function readJsonResult<T>(path: string, timeoutMs?: number): Promise<Read
     recordRead(path, failure, 'coordinator')
     return { failure }
   } finally {
-    clearTimeout(timer)
+    due.clear()
   }
 }
 
@@ -300,16 +314,15 @@ async function postJsonResult<T>(path: string, body: unknown, extra: Record<stri
   if (!base) return { failure: null }
   // An optional deadline for the whole write, busy retries and body included (#1233). Absent, the
   // write waits as it always did. A write that reaches it ends as `{ failure: null }`, not reached.
-  const ctrl = timeoutMs === undefined ? null : new AbortController()
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : undefined
+  const due = deadline(timeoutMs)
   try {
     const sent = JSON.stringify(body)
     const { res, body: answer } = await fetchRetryingBusy(() => fetch(`${base}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...extra },
       body: sent,
-      signal: ctrl?.signal,
-    }), WRITE_BUSY, undefined, ctrl?.signal)
+      signal: due.signal,
+    }), WRITE_BUSY, undefined, due.signal)
     if (!res.ok) {
       const j = answer as { error?: string; code?: unknown; update_required?: unknown } | null
       // Still busy after the retries: `vault busy` is the code `humanError` words, so no caller
@@ -323,7 +336,7 @@ async function postJsonResult<T>(path: string, body: unknown, extra: Record<stri
   } catch {
     return { failure: null }
   } finally {
-    clearTimeout(timer)
+    due.clear()
   }
 }
 
@@ -506,7 +519,7 @@ export async function registerReadKey(groupKeyHex: string, readKeyHex: string): 
 }
 
 /** `registerReadKey`, with the failure of THIS call returned beside it (device-registration reads it). */
-export async function registerReadKeyResult(groupKeyHex: string, readKeyHex: string): Promise<PostResult<boolean>> {
+export async function registerReadKeyResult(groupKeyHex: string, readKeyHex: string, timeoutMs?: number): Promise<PostResult<boolean>> {
   // The current key rides along, so ROTATING one works: the coordinator accepts the first
   // registration from anyone (a new vault has no key to prove) and a change only from whoever holds
   // the present one. At the DKG, where this is called today, there is nothing to send and nothing
@@ -514,7 +527,7 @@ export async function registerReadKeyResult(groupKeyHex: string, readKeyHex: str
   const r = await postJsonResult<{ ok: boolean }>('/api/vault/readkey', {
     group_key: groupKeyHex,
     read_key: readKeyHex,
-  }, await readAuthFor(groupKeyHex))
+  }, await readAuthFor(groupKeyHex), timeoutMs)
   return 'ok' in r ? { ok: r.ok?.ok ?? false } : r
 }
 
@@ -657,11 +670,12 @@ export async function voteProposal(
 export async function getUfvk(
   groupKeyHex: string,
   device?: Pick<DeviceKey, 'readUfvkAnswer'>,
+  timeoutMs?: number,
 ): Promise<{ ufvk: string; birthday?: number } | null> {
   // The scan floor comes back WITH the key, from the same gated call (#480). Two calls would be two
   // chances for a restore path to make only one - which is how the birthday came to be missing from
   // the export while sitting on the helper the whole time.
-  const raw = await getJson<unknown>(`/api/vault/ufvk?vault=${q(groupKeyHex)}`)
+  const raw = await getJson<unknown>(`/api/vault/ufvk?vault=${q(groupKeyHex)}`, timeoutMs)
   if (!raw) return null
 
   // #481: once the vault has a registered device the helper seals this, so an extension or a

@@ -15,6 +15,8 @@ import {
   registerDeviceKeyResult,
   registerReadKeyResult,
   executeProposal,
+  getUfvk,
+  RECEIVERS_CHECK_TIMEOUT_MS,
 } from './helper'
 
 // These tests run with VITE_HELPER_BASE unset (the default), so HELPER_BASE is ''. That is the
@@ -247,7 +249,12 @@ describe('a write deadline is per call, and only the device registration passes 
     expect(answer).toEqual({ failure: null })
   })
 
-  it('a write called without a deadline passes no abort signal', async () => {
+  it('the read-key write ends at the deadline it is given, and passes no signal without one', async () => {
+    vi.stubGlobal('fetch', vi.fn(stalled))
+    let answer: unknown
+    void registerReadKeyResult(VAULT, 'bb', DEVICE_REGISTRATION_TIMEOUT_MS).then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS + 1)
+    expect(answer).toEqual({ failure: null })
     const f = vi.fn(async (_url: string, _init?: RequestInit) => json(200, { ok: true }))
     vi.stubGlobal('fetch', f)
     expect(await registerReadKeyResult(VAULT, 'bb')).toEqual({ ok: true })
@@ -262,6 +269,39 @@ describe('a write deadline is per call, and only the device registration passes 
     await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS * 4)
     expect(f.mock.calls[0]?.[1]?.signal).toBeUndefined()
     expect(answer).toBe('pending')
+  })
+
+  it('the full busy budget (three tries over 20 s) still lands under the deadline', async () => {
+    const busy = () => json(503, { busy: 'vault', retry_after: 10 })
+    const f = vi.fn()
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(json(200, { ok: true, added: true }))
+    vi.stubGlobal('fetch', f)
+    let answer: unknown
+    void registerDeviceKeyResult(VAULT, 'aa').then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS + 1)
+    expect(f).toHaveBeenCalledTimes(3)
+    expect(answer).toEqual({ ok: true })
+  })
+
+  it('a refusal whose body is cut off by the deadline reads as not reached, not as refused', async () => {
+    const cutOff = (_url: string, init?: RequestInit) => Promise.resolve(new Response(new ReadableStream({
+      start(c) { init?.signal?.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError'))) },
+    }), { status: 403, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', vi.fn(cutOff))
+    let answer: unknown
+    void registerDeviceKeyResult(VAULT, 'aa').then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS + 1)
+    expect(answer).toEqual({ failure: null })
+  })
+
+  it('the viewing-key read ends at the deadline it is given', async () => {
+    vi.stubGlobal('fetch', vi.fn(stalled))
+    let answer: unknown = 'pending'
+    void getUfvk(VAULT, undefined, RECEIVERS_CHECK_TIMEOUT_MS).then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(RECEIVERS_CHECK_TIMEOUT_MS + 1)
+    expect(answer).toBeNull()
   })
 
   it('a busy answer inside the deadline is still retried, and the retry lands', async () => {

@@ -9,28 +9,35 @@ import { en } from './i18n/en'
 // against a fetch that never answers and ends only when its signal aborts, as a real fetch does.
 vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 vi.mock('./signing', () => ({ decodeBundle: () => ({ keyPackage: {}, seat: 2 }) }))
-vi.mock('./device-key', () => ({ devicePubHex: () => 'aa', deviceWriteKeyHex: () => 'bb' }))
+vi.mock('./device-key', () => ({ devicePubHex: () => 'aa', deviceWriteKeyHex: () => 'bb', deviceCommsKey: () => ({ readUfvkAnswer: () => null }) }))
 vi.mock('./vault-secret', () => ({ deriveReadKey: async () => new Uint8Array([1]) }))
-vi.mock('./wasm-pkg/konclave_wasm.js', () => ({ seatCertificateFromBundle: () => 'cert' }))
-vi.mock('./vault-receivers', () => ({ adoptVaultReceivers: async () => ({ state: 'verified' }) }))
+// S would seal this device's local records through the real module; not what these tests are about.
+vi.mock('./vault-local', async (orig) => ({ ...(await orig<typeof import('./vault-local')>()), vaultLocalUnlocked: () => {} }))
+vi.mock('./wasm-pkg/konclave_wasm.js', () => ({
+  seatCertificateFromBundle: () => '{"cert":1}', checkViewingKey: () => '', uaIsExactly: () => false, uaReceiver: () => '', vaultReceivers: () => '{}',
+}))
 
 const { unlockWith } = await import('./unlock')
 const { registerThisDevice } = await import('./device-registration')
 const { seatRefusal, noteSeatRegistered } = await import('./seat-registration')
 const { setUnlockedShare, clearUnlockedShare } = await import('./session')
-const { setCoordMode, DEVICE_REGISTRATION_TIMEOUT_MS } = await import('./helper')
+const { setCoordMode, DEVICE_REGISTRATION_TIMEOUT_MS, RECEIVERS_CHECK_TIMEOUT_MS } = await import('./helper')
+const { adoptVaultReceivers } = await import('./vault-receivers')
 const { SeatNotice } = await import('./SeatNotice')
 const { I18nProvider } = await import('./i18n')
 
 const V = 'cd'.repeat(32)
 const share = { groupKey: new Uint8Array([3]) } as never
-const deps = () => ({
-  loadVault: vi.fn(async () => share),
+// A vault of the current creation: it holds S and records its quorum, so the registration writes the
+// read key first, and every unlock and "Try again" then checks the vault's own address.
+const p3 = { groupKey: new Uint8Array([3]), accessSecret: new Uint8Array(32).fill(7), threshold: 2, total: 2, cp: 3 } as never
+const deps = (opened: unknown = share) => ({
+  loadVault: vi.fn(async () => opened),
   setUnlockedShare,
   markVaultUnlocked: vi.fn(),
   unlockVault: vi.fn(),
   registerThisDevice,
-  adoptVaultReceivers: vi.fn(async () => {}),
+  adoptVaultReceivers,
 }) as never
 const notice = () => render(<I18nProvider><main><h1>Vault</h1><SeatNotice vaultId={V} /></main></I18nProvider>)
 const warning = () => document.querySelector('.banner-warn') as HTMLElement | null
@@ -40,6 +47,7 @@ const status = () => document.querySelector('p[role="status"]') as HTMLElement
 const stalled = (_url: string, init?: RequestInit) => new Promise<Response>((_, reject) => {
   init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
 })
+const calls = (path: string) => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(([u]) => String(u).includes(path)).length
 const devicekeyCalls = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(([u]) => String(u).endsWith('/api/vault/devicekey')).length
 
 beforeEach(() => {
@@ -79,6 +87,29 @@ describe('a registration write the coordinator never answers ends at its deadlin
     expect(devicekeyCalls()).toBe(2)
     expect(screen.queryByRole('button', { name: en['registration.seatRetrying'] })).toBeNull()
     expect(screen.getByRole('button', { name: en['registration.seatRetry'] })).toBeTruthy()
+    expect(status().textContent).toBe(en['registration.seatRetryStill'])
+  })
+
+  it('on a vault of the current creation, the read-key write and the address check end too', async () => {
+    expect(await unlockWith(deps(p3), V, 'net', 'pass')).toEqual({ ok: true })
+    // The read key is written first, and ends at its own deadline before the seat's write is sent.
+    await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS + 1)
+    expect(calls('/api/vault/readkey')).toBe(1)
+    expect(devicekeyCalls()).toBe(1)
+    expect(seatRefusal(V)).toBeNull()
+    await vi.advanceTimersByTimeAsync(DEVICE_REGISTRATION_TIMEOUT_MS)
+    expect(seatRefusal(V)).toBe('registration.seatUnreached')
+    await vi.advanceTimersByTimeAsync(RECEIVERS_CHECK_TIMEOUT_MS)
+    expect(calls('/api/vault/ufvk')).toBe(1)
+    setUnlockedShare(V, p3)
+    notice()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['registration.seatRetry'] })); await vi.advanceTimersByTimeAsync(0) })
+    const whole = 2 * DEVICE_REGISTRATION_TIMEOUT_MS + RECEIVERS_CHECK_TIMEOUT_MS
+    await act(async () => { await vi.advanceTimersByTimeAsync(whole - 1) })
+    expect(screen.getByRole('button', { name: en['registration.seatRetrying'] })).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2) })
+    expect(calls('/api/vault/ufvk')).toBe(2)
+    expect(screen.queryByRole('button', { name: en['registration.seatRetrying'] })).toBeNull()
     expect(status().textContent).toBe(en['registration.seatRetryStill'])
   })
 })
