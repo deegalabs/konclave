@@ -149,6 +149,12 @@ export function busyOf(status: number, body: unknown): BusyKind | null {
 const WRITE_BUSY = { tries: 3, ms: 20_000 }
 const SEND_BUSY = { tries: Infinity, ms: 120_000 }
 
+/** How long the write that registers this device's seat may take in all (#1233): the write's busy
+ *  budget (`WRITE_BUSY`, 20 s) plus 10 s for the answer that ends it, so a busy coordinator is still
+ *  retried as before and only one that holds the answer open is cut off. Other writes pass none:
+ *  the send above all keeps its two minutes while a quorum signs. */
+export const DEVICE_REGISTRATION_TIMEOUT_MS = 30_000
+
 /** A busy that means "this write was not served": `vault` or `service`. `wallet` is a read's. */
 function busyWrite(kind: BusyKind | null): kind is 'vault' | 'service' {
   return kind === 'vault' || kind === 'service'
@@ -161,11 +167,15 @@ async function fetchRetryingBusy(
   doFetch: () => Promise<Response>,
   budget: { tries: number; ms: number },
   onBusy?: () => void,
+  /** The write's deadline, if it has one: a body cut off by it is not read as an answer. The waits
+   *  need no check, since a wait is taken only while the busy budget (shorter) has room. */
+  signal?: AbortSignal,
 ): Promise<{ res: Response; body: unknown }> {
   const start = Date.now()
   for (let attempt = 1; ; attempt++) {
     const res = await doFetch()
     const body: unknown = await res.json().catch(() => null)
+    signal?.throwIfAborted()
     // A busy that also names a txid or a state is not a clean busy: the payment may be on the
     // network, so it is never retried and reaches `readReply`, which puts the txid first.
     const b = body as { retry_after?: unknown; txid?: unknown; state?: unknown } | null
@@ -285,16 +295,21 @@ function postJson<T>(path: string, body: unknown, extra: Record<string, string> 
   return viaSlot(postJsonResult<T>(path, body, extra))
 }
 
-async function postJsonResult<T>(path: string, body: unknown, extra: Record<string, string> = {}): Promise<PostResult<T>> {
+async function postJsonResult<T>(path: string, body: unknown, extra: Record<string, string> = {}, timeoutMs?: number): Promise<PostResult<T>> {
   const base = helperBase()
   if (!base) return { failure: null }
+  // An optional deadline for the whole write, busy retries and body included (#1233). Absent, the
+  // write waits as it always did. A write that reaches it ends as `{ failure: null }`, not reached.
+  const ctrl = timeoutMs === undefined ? null : new AbortController()
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : undefined
   try {
     const sent = JSON.stringify(body)
     const { res, body: answer } = await fetchRetryingBusy(() => fetch(`${base}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...extra },
       body: sent,
-    }), WRITE_BUSY)
+      signal: ctrl?.signal,
+    }), WRITE_BUSY, undefined, ctrl?.signal)
     if (!res.ok) {
       const j = answer as { error?: string; code?: unknown; update_required?: unknown } | null
       // Still busy after the retries: `vault busy` is the code `humanError` words, so no caller
@@ -307,6 +322,8 @@ async function postJsonResult<T>(path: string, body: unknown, extra: Record<stri
     return { ok: answer as T }
   } catch {
     return { failure: null }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -475,7 +492,7 @@ export async function registerDeviceKeyResult(
     ...(write ? { seat: write.seat, write_pub: write.pub } : {}),
     ...(proof ? { proof: JSON.parse(proof) } : {}),
     ...(feeFrom !== undefined ? { fee_from: feeFrom } : {}),
-  }, await readAuthFor(groupKeyHex))
+  }, await readAuthFor(groupKeyHex), DEVICE_REGISTRATION_TIMEOUT_MS)
   if ('failure' in r) return r
   // An answer without a boolean `added` is no answer: it is not read blindly.
   return typeof r.ok?.added === 'boolean' ? { ok: r.ok.added } : { failure: null }
