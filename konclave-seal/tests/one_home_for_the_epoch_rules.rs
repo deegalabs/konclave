@@ -240,20 +240,24 @@ fn a_testnet_table_is_not_in_production_code() {
     }
 }
 
-/// Added 2026-11-06 (#847, PR A). The coordinator's builder still pays the crate's 5,000 until it
-/// reads the fee table (#847, PR B):
-/// these two files keep their own fee rule until then, and nothing else may. Each entry is removed
-/// when PR B moves that file onto `konclave_seal::epochs`; an entry that no longer matches anything
-/// fails the test, so the list cannot outlive what it excuses.
-const FEE_RULE_UNTIL_PR_B: &[(&str, &str)] = &[
+/// Added 2026-11-06 (#847), rewritten 2026-12-09. The local bridge's fee estimate
+/// (`validation::estimate_fee_orchard`) still writes ZIP 317's numbers itself, at 5,000 a logical
+/// action. The bridge refuses a payment or payroll proposal on it (`server.rs`,
+/// `PayrollPlan::validate`) and shows it in the payroll preview. The hosted coordinator does not use
+/// it, because it builds the real transaction (`send::funding_check`). The builder no longer writes a
+/// rule. Since #847 (B3b) it takes it from `konclave_seal::epochs` (`FEE_RULE_BUILDERS`, below).
+/// Moving the estimate onto the fee table belongs to tightening it (#206). These two entries are the
+/// only fee rule excused until then; an entry that no longer matches anything fails the test, so the
+/// list cannot outlive what it excuses.
+const EXCUSED_FEE_ESTIMATE: &[(&str, &str)] = &[
     ("orchestrator/src/validation.rs", "constMARGINAL_FEE:"),
     ("orchestrator/src/validation.rs", "constGRACE_ACTIONS:"),
 ];
 
-/// Added 2026-11-12 (#847, B3b). The ONE place a builder's fee rule is constructed: the signer's
-/// `build_payroll`, from the marginal `konclave_seal::epochs::fee_rule_for` gives it. Permanent, not
-/// an excuse: nothing else may construct a rule, and the entry must still match (a rule moved
-/// elsewhere, or a builder that stopped building one, fails here).
+/// Added 2026-11-12 (#847, B3b). The ONE place a builder's fee rule is constructed is the signer's
+/// `build_fee_rule`, which `build_payroll` calls with the marginal `konclave_seal::epochs::fee_rule_for`
+/// gives it. Permanent, not an excuse. Nothing else may construct a rule, and the entry must still
+/// match (a rule moved elsewhere, or a builder that stopped building one, fails here).
 const FEE_RULE_BUILDERS: &[(&str, &str)] =
     &[("konclave-signer/src/main.rs", "FeeRule::non_standard(")];
 
@@ -300,7 +304,7 @@ fn the_fee_scan_would_find_a_planted_rule() {
 
 #[test]
 fn no_second_fee_rule_exists() {
-    let mut excused_seen = vec![false; FEE_RULE_UNTIL_PR_B.len()];
+    let mut excused_seen = vec![false; EXCUSED_FEE_ESTIMATE.len()];
     let mut builder_seen = vec![false; FEE_RULE_BUILDERS.len()];
     for (path, text) in production_sources() {
         let code = code_only(&text);
@@ -312,7 +316,7 @@ fn no_second_fee_rule_exists() {
                 builder_seen[i] = true;
                 continue;
             }
-            let excused = FEE_RULE_UNTIL_PR_B
+            let excused = EXCUSED_FEE_ESTIMATE
                 .iter()
                 .position(|(p, n)| path.ends_with(p) && *n == needle);
             match excused {
@@ -330,8 +334,8 @@ fn no_second_fee_rule_exists() {
     for (i, seen) in excused_seen.iter().enumerate() {
         assert!(
             seen,
-            "{:?} is excused but no longer there: remove it from FEE_RULE_UNTIL_PR_B",
-            FEE_RULE_UNTIL_PR_B[i]
+            "{:?} is excused but no longer there: remove it from EXCUSED_FEE_ESTIMATE",
+            EXCUSED_FEE_ESTIMATE[i]
         );
     }
 }
