@@ -254,26 +254,48 @@ pub fn random_key() -> [u8; 32] {
 
 /// Encrypt `plaintext` under a raw 32-byte key (XChaCha20-Poly1305). Wire: `nonce(24) ‖ ciphertext`.
 pub fn seal_body(key: &[u8; 32], plaintext: &[u8]) -> Vec<u8> {
-    let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
-    let mut nonce = [0u8; NONCE_LEN];
-    OsRng.fill_bytes(&mut nonce);
-    let ct = cipher
-        .encrypt(
-            XNonce::from_slice(&nonce),
-            Payload {
-                msg: plaintext,
-                aad: b"",
-            },
-        )
-        .expect("xchacha20-poly1305 encryption never fails");
-    let mut out = Vec::with_capacity(NONCE_LEN + ct.len());
-    out.extend_from_slice(&nonce);
-    out.extend_from_slice(&ct);
-    out
+    seal_body_aad(key, plaintext, b"")
 }
 
 /// Decrypt what `seal_body` produced. A wrong key or any tampering is an error, never a bad open.
 pub fn open_body(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, String> {
+    open_body_aad(key, sealed, b"")
+}
+
+/// The one body AEAD: [`seal_body`] with associated data. The hybrid envelope binds its kind, its
+/// recipient ids and its commit here; `seal_body` is the empty case.
+pub(crate) fn seal_body_aad(key: &[u8; 32], plaintext: &[u8], aad: &[u8]) -> Vec<u8> {
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.fill_bytes(&mut nonce);
+    seal_body_with_nonce(key, &nonce, plaintext, aad)
+}
+
+/// [`seal_body_aad`] with the nonce given. The random entry point above and the known-answer
+/// vectors both go through this, so there is one encryption of a body.
+pub(crate) fn seal_body_with_nonce(
+    key: &[u8; 32],
+    nonce: &[u8; NONCE_LEN],
+    plaintext: &[u8],
+    aad: &[u8],
+) -> Vec<u8> {
+    let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
+    let ct = cipher
+        .encrypt(
+            XNonce::from_slice(nonce),
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
+        .expect("xchacha20-poly1305 encryption never fails");
+    let mut out = Vec::with_capacity(NONCE_LEN + ct.len());
+    out.extend_from_slice(nonce);
+    out.extend_from_slice(&ct);
+    out
+}
+
+/// The one body opening: [`open_body`] with associated data, which must equal what was sealed.
+pub(crate) fn open_body_aad(key: &[u8; 32], sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>, String> {
     if sealed.len() < NONCE_LEN {
         return Err("open_body: message too short".into());
     }
@@ -282,7 +304,7 @@ pub fn open_body(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, String> {
     let ct = &sealed[NONCE_LEN..];
     let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
     cipher
-        .decrypt(XNonce::from_slice(&nonce), Payload { msg: ct, aad: b"" })
+        .decrypt(XNonce::from_slice(&nonce), Payload { msg: ct, aad })
         .map_err(|_| ERR_OPEN_BODY_TAMPERED.to_string())
 }
 
@@ -419,6 +441,24 @@ mod tests {
             !sealed.windows(plaintext.len()).any(|w| w == plaintext),
             "the plaintext never appears in the sealed body",
         );
+    }
+
+    #[test]
+    fn the_body_aad_is_bound_and_the_empty_one_is_the_plain_body() {
+        let k = random_key();
+        let sealed = seal_body_aad(&k, b"body", b"context");
+        assert_eq!(open_body_aad(&k, &sealed, b"context").unwrap(), b"body");
+        assert!(open_body_aad(&k, &sealed, b"other").is_err());
+        assert!(open_body_aad(&k, &sealed, b"").is_err());
+        // seal_body is the empty aad of the same function, in both directions.
+        let plain = seal_body(&k, b"body");
+        assert_eq!(open_body_aad(&k, &plain, b"").unwrap(), b"body");
+        let aad_empty = seal_body_aad(&k, b"body", b"");
+        assert_eq!(open_body(&k, &aad_empty).unwrap(), b"body");
+        // The fixed nonce core writes `nonce || ciphertext`.
+        let fixed = seal_body_with_nonce(&k, &[7u8; NONCE_LEN], b"body", b"c");
+        assert_eq!(&fixed[..NONCE_LEN], &[7u8; NONCE_LEN]);
+        assert_eq!(open_body_aad(&k, &fixed, b"c").unwrap(), b"body");
     }
 
     #[test]
