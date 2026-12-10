@@ -388,9 +388,8 @@ fn the_device_info_is_the_hand_written_literal() {
 fn the_creation_info_is_the_hand_written_literal() {
     let c = committed().creation;
     // sha256 of the second neutral key's public key and its fingerprint (its first 8 bytes) are
-    // taken from sha256sum over the key's bytes, not from this crate.
-    let key_hash = c.recipient_id.clone();
-    assert_eq!(key_hash.len(), 64);
+    // taken from sha256sum over the key's bytes, not from this crate or the vector file.
+    let key_hash = "c42ba5f8430d7d2c83739338203819f090e8303ce9c8b02107c272bfa5376916";
     let want = [
         "00000016",
         "6b6f6e636c6176652d7877696e672d626f782d763100", // konclave-xwing-box-v1 NUL
@@ -399,7 +398,7 @@ fn the_creation_info_is_the_hand_written_literal() {
         "00000004",
         "00000005", // protocol 5
         "00000020",
-        key_hash.as_str(), // SHA-256(xwing_pk)
+        key_hash, // SHA-256(xwing_pk)
         "00000002",
         "7232", // r2
         "00000002",
