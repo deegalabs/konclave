@@ -21,8 +21,13 @@ ml-kem = { version = "=0.3.4", default-features = false }
 x25519-dalek = { version = "=3.0.0", default-features = false, features = ["static_secrets"] }
 rand_core = { version = "=0.10.1", default-features = false }
 # The operating system's randomness (`getrandom` feature, `OsRng`). The 0.2 line the workspace
-# already uses; on wasm32 the caller enables its `js` backend.
+# already uses.
 getrandom = { version = "=0.2.17", default-features = false, optional = true }
+
+# On wasm32 the source is crypto.getRandomValues (`js`), declared here so the box carries its own
+# source rather than relying on a caller to unify it in; the dependency-graph test pins it.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "=0.2.17", default-features = false, features = ["js"], optional = true }
 
 [features]
 # Deterministic entry points for the known-answer vectors (src/kat.rs). For the vectors only: the

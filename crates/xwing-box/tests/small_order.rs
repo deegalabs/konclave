@@ -12,47 +12,41 @@ use xwing_box::{
     check_recipient_key, DecapsulationKey, KeyError, CIPHERTEXT_SIZE, RECIPIENT_KEY_SIZE,
 };
 
-/// Points of order 1, 2, 4 and 8 on Curve25519 and their non-canonical encodings
-/// (the list libsodium and the X25519 test suites use).
-const SMALL_ORDER: [[u8; 32]; 7] = [
-    hex32("0000000000000000000000000000000000000000000000000000000000000000"),
-    hex32("0100000000000000000000000000000000000000000000000000000000000000"),
-    hex32("e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800"),
-    hex32("5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157"),
-    hex32("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
-    hex32("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
-    hex32("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
-];
+mod pinned;
+
+#[derive(Deserialize)]
+struct SmallOrder {
+    points: Vec<String>,
+}
+
+/// Points of order 1, 2, 4 and 8 on Curve25519 and their non-canonical encodings, from
+/// `vectors/small-order.json`: the one list, read here and by the wasm32 run, checked against
+/// SHA256SUMS by both.
+fn small_order() -> Vec<[u8; 32]> {
+    let bytes = include_bytes!("vectors/small-order.json");
+    pinned::check("small-order.json", bytes);
+    let list: SmallOrder = serde_json::from_slice(bytes).unwrap();
+    let points: Vec<[u8; 32]> = list
+        .points
+        .iter()
+        .map(|p| hex::decode(p).unwrap().try_into().unwrap())
+        .collect();
+    assert_eq!(points.len(), 7);
+    points
+}
 
 /// Every spelling of each point: as listed, and with bit 255 set, which X25519 ignores when it
 /// decodes (RFC 7748 §5), so the same point under another encoding.
 fn every_spelling() -> Vec<[u8; 32]> {
-    let mut all = SMALL_ORDER.to_vec();
-    for p in SMALL_ORDER {
+    let base = small_order();
+    let mut all = base.clone();
+    for p in base {
         let mut high = p;
         high[31] |= 0x80;
         all.push(high);
     }
     assert_eq!(all.len(), 14);
     all
-}
-
-const fn hex32(s: &str) -> [u8; 32] {
-    const fn nib(c: u8) -> u8 {
-        match c {
-            b'0'..=b'9' => c - b'0',
-            b'a'..=b'f' => c - b'a' + 10,
-            _ => panic!("hex"),
-        }
-    }
-    let b = s.as_bytes();
-    let mut out = [0u8; 32];
-    let mut i = 0;
-    while i < 32 {
-        out[i] = (nib(b[2 * i]) << 4) | nib(b[2 * i + 1]);
-        i += 1;
-    }
-    out
 }
 
 #[derive(Deserialize)]

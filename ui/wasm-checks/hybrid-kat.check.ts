@@ -90,17 +90,10 @@ describe('ML-KEM-768 ACVP vectors on wasm32', () => {
   })
 })
 
-// The points of order 1, 2, 4 and 8 and their non-canonical encodings (the list of
-// crates/xwing-box/tests/small_order.rs), each also with bit 255 set, which X25519 ignores.
-const SMALL_ORDER = [
-  '0000000000000000000000000000000000000000000000000000000000000000',
-  '0100000000000000000000000000000000000000000000000000000000000000',
-  'e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800',
-  '5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157',
-  'ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
-  'edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
-  'eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
-].flatMap((p) => {
+// The points of order 1, 2, 4 and 8 and their non-canonical encodings: the one list
+// (vectors/small-order.json, which the native tests read too), each also with bit 255 set, which
+// X25519 ignores.
+const SMALL_ORDER = (vectors('small-order.json').points as string[]).flatMap((p) => {
   const high = hex(p)
   high[31] |= 0x80
   return [hex(p), high]

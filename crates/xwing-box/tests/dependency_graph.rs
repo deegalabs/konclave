@@ -38,7 +38,8 @@ fn workspace_root() -> PathBuf {
         .unwrap()
 }
 
-/// `name version [features]` for every crate in the normal graph of this crate on `target`.
+/// `name version [features]` for every crate in the normal graph of this crate on `target`, with the
+/// `getrandom` feature on, so the random source `OsRng` reads is in the snapshot too.
 /// `edges` is `normal`, or `normal,no-proc-macro` for what is compiled into the module.
 fn graph(target: &str, edges: &str) -> BTreeSet<String> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -49,6 +50,8 @@ fn graph(target: &str, edges: &str) -> BTreeSet<String> {
             "--locked",
             "-p",
             "xwing-box",
+            "--features",
+            "getrandom",
             "--target",
             target,
             "-e",
@@ -109,6 +112,18 @@ fn graph_matches_the_reviewed_snapshot_on_native_and_wasm32() {
             "missing: {must}"
         );
     }
+    // OsRng's source: on wasm32 it must read crypto.getRandomValues (the `js` feature).
+    let wasm = now.split("[wasm32-unknown-unknown]").nth(1).unwrap();
+    assert!(
+        wasm.lines()
+            .any(|l| l == "getrandom v0.2.17 [js,js-sys,wasm-bindgen]"),
+        "getrandom on wasm32 without the js source"
+    );
+    let host = now.split("[wasm32-unknown-unknown]").next().unwrap();
+    assert!(
+        host.lines().any(|l| l.starts_with("getrandom v0.2.17 [")),
+        "getrandom missing on the host"
+    );
 }
 
 /// name -> versions, from Cargo.lock.
@@ -155,13 +170,22 @@ fn no_copy_outside_the_allowlist() {
 
 /// The crates of the workspace graph that depend directly on `krate` on `target`, every feature of
 /// every member on: the resolved graph, so a renamed dependency or a table-style entry still shows.
+/// Normal and build edges both count; dev-dependencies do not, because a test links nothing into a
+/// product.
 fn direct_dependents(krate: &str, target: &str) -> BTreeSet<String> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let out = Command::new(cargo)
         .current_dir(workspace_root())
         .args(["tree", "--locked", "--workspace", "--all-features"])
         .args([
-            "--target", target, "-i", krate, "-e", "normal", "--depth", "1",
+            "--target",
+            target,
+            "-i",
+            krate,
+            "-e",
+            "normal,build",
+            "--depth",
+            "1",
         ])
         .args(["--prefix", "none", "--format", "{p}"])
         .output()
@@ -194,6 +218,22 @@ fn only_this_crate_reaches_the_pq_crates() {
             direct_dependents("ml-kem", t),
             BTreeSet::from(["x-wing".to_string(), "xwing-box".to_string()]),
             "ml-kem on {t}"
+        );
+    }
+}
+
+/// The box is a sealing primitive outside `konclave-seal`, so who may link it is held here too:
+/// today only `konclave-wasm` (under `hybrid`, to run the vectors); from slice 3 `konclave-seal`,
+/// whose floored sealers are the only callers. Any other crate (the orchestrator, the coordinator)
+/// would be a way to seal around the floor.
+#[test]
+fn only_named_crates_link_the_box() {
+    let allowed = BTreeSet::from(["konclave-wasm".to_string(), "konclave-seal".to_string()]);
+    for t in TARGETS {
+        let have = direct_dependents("xwing-box", t);
+        assert!(
+            have.is_subset(&allowed),
+            "xwing-box on {t} is linked by {have:?}"
         );
     }
 }
