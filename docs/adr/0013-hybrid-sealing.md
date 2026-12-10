@@ -570,7 +570,10 @@ the second reader is written that way. It also refines D-B in the places named b
      `Family::from_name` reads and `Family::name` writes, from one table; for creation boxes the
      ASCII word `creation`.
   2. **version**: the family's registry version number (Version numbers in this ADR are always the
-     registry's), or the creation protocol, as a 4-byte big-endian integer.
+     registry's), or the creation protocol, as a 4-byte big-endian integer, never 0. The adapter
+     checks the family by its type and refuses version 0; whether a version is one the registry
+     lists for that family is checked by the family writers of slices 8 and 9, which hold the
+     registry's floor.
   3. **recipient id**: 32 raw bytes. After creation it is the recipient device's comms key (the
      X25519 public key the classical box seals to); for creation boxes it is `SHA-256(xwing_pk)` of
      the key sealed to, computed by the sealer from that key and by the opener from its own key,
@@ -604,10 +607,13 @@ the second reader is written that way. It also refines D-B in the places named b
 - **Opening a creation box:** the opener computes its recipient id from its own key, as it does `fp`,
   and takes `from` from the room sender, never from a field it is handed. Every refusal of the box
   (length, small order, tag) is `tampered` to the caller, as in D-C.
-- **Key commitment rules (from the 3a security read).** (a) The box opener has exactly two callers,
+- **Key commitment rules.** (a) The box opener has exactly two callers,
   both in `konclave-seal`: the envelope opener, which checks the commit, and the creation opener,
   typed to creation fields only (rule c). A scan over every workspace crate, `konclave-wasm`
-  included, refuses any other call to the box opener, by name or alias. (b) A caller never opens one
+  included, refuses any other call to the box opener, by name, alias, glob import or a renamed
+  dependency. The deterministic entry points behind the `kat` feature, which open a key box without a
+  commit, are reached only from tests and the wasm32 vector runner of slice 3b-2, which may call them
+  and nothing else of the box. (b) A caller never opens one
   box under more than one candidate set of fields: the fields come from the family's type, never
   tried in turn. (c) A creation box carries its payload directly, with no body and no commit, decided
   here and re-checked in slice 11. That is acceptable only because creation protocol 5 has no phase
@@ -618,17 +624,27 @@ the second reader is written that way. It also refines D-B in the places named b
   under any from. Origin never comes from the box. For `vsec` it comes from the creator's share
   signature over the box; for `r2`, which no share can sign yet, from the check of the share against
   the sender's revealed round-1 commitment (`SecretShare::verify`); after creation, from the room's
-  signed messages (ADR-0012).
-- **Two limits of the box, written down (3a security read).** A degenerate ML-KEM key (all-zero
+  signed messages (ADR-0012). The envelope does not authenticate its sender either: whoever holds the
+  recipients' public keys can build one, and any recipient, who holds `K`, can re-seal another body
+  under the same commit. A family the coordinator writes (the signing request, the viewing-key
+  answer) has no origin at all; what a device trusts in it comes from its own checks (the sighash it
+  recomputes), never from the envelope opening. The commit keeps one envelope from carrying two
+  bodies; it does not keep two envelopes sent to different devices alike.
+- **Two limits of the box, written down.** A degenerate ML-KEM key (all-zero
   `t`) passes the FIPS 203 §7.2 check, so a box sealed to it is only as strong as its X25519 half,
   and an envelope is as confidential as its weakest box. That is no escalation: whoever can register
   such a key for a seat can register a sound one and leak the plaintext. Authority over a seat's key
   comes from the statements its share signs (D-E), and during creation from the code the members
   confirm (ADR-0007), until the pin; the key check replaces neither. And what the hybrid protects
-  against a recorder with a future quantum computer is privacy, not funds: Orchard's proof system and
-  note commitments rest on discrete logarithms over the Pasta curves, so such an adversary could
-  forge spends without any key, sealed or not. What is worth sealing hybrid is `S`, the viewing key,
-  memos and the content of signing requests.
+  against a recorder with a future quantum computer is privacy, not funds, and only the part of it
+  the chain does not already give away. Orchard's proof system and note commitments rest on discrete
+  logarithms over the Pasta curves, so such an adversary could forge spends without any key. The same
+  adversary reads the vault's incoming notes, with their amounts and memos, from the chain alone: the
+  incoming viewing key is a discrete logarithm of any of the vault's addresses, and the receive
+  address is published. A payment the vault makes is readable the same way whenever the payee's
+  address is known. What hybrid sealing keeps from such a recorder is `S`, the parts of the viewing
+  key no address reveals (which notes the vault spent, and its payments to addresses the recorder
+  does not know), and the content of signing requests and memos that never reach the chain.
 - **The Konclave vector's bytes, for a reader to check against** (`box-konclave.json`, inputs in its
   file). The device box's derivation info, for family `sign-request`, version 3, recipient id the
   bytes `0x20` to `0x3f`, and the `fp` of the first neutral vector's key:
