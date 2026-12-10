@@ -45,10 +45,32 @@ impl TryCryptoRng for Fixed<'_> {}
 
 /// The X-Wing public key of a 32-byte seed.
 pub fn xwing_public_key(seed: [u8; 32]) -> [u8; RECIPIENT_KEY_SIZE] {
-    let dk = DecapsulationKey::from(seed);
-    let mut out = [0u8; RECIPIENT_KEY_SIZE];
-    out.copy_from_slice(&x_wing::Decapsulator::encapsulation_key(&dk).to_bytes());
-    out
+    crate::public_key(&seed)
+}
+
+/// Seals a box with the 64-byte `eseed` and the 24-byte `nonce` as its only randomness, in that
+/// order, and checks that the sealer asked for exactly those 88 bytes.
+///
+/// # Errors
+/// What [`crate::seal`] returns.
+pub fn seal_with(
+    recipient_key: &[u8],
+    label: &[u8],
+    fields: &[&[u8]],
+    plaintext: &[u8],
+    eseed: &[u8; 64],
+    nonce: &[u8; crate::NONCE_SIZE],
+) -> Result<alloc::vec::Vec<u8>, crate::BoxError> {
+    let mut bytes = [0u8; 64 + crate::NONCE_SIZE];
+    bytes[..64].copy_from_slice(eseed);
+    bytes[64..].copy_from_slice(nonce);
+    let mut rng = Fixed(&bytes);
+    let sealed = crate::seal_with_rng(&mut rng, recipient_key, label, fields, plaintext)?;
+    assert!(
+        rng.0.is_empty(),
+        "the sealer used less randomness than a box takes"
+    );
+    Ok(sealed)
 }
 
 /// Encapsulates to a checked recipient key with the given randomness source.

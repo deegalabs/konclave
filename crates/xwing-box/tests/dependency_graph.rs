@@ -17,7 +17,7 @@ use std::process::Command;
 
 const TARGETS: [&str; 2] = ["x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"];
 
-/// The duplicates accepted at slice 2. The X25519 split (dalek 2 in konclave-seal, dalek 3 under
+/// The duplicates accepted at slice 2 and slice 3a. The X25519 split (dalek 2 in konclave-seal, dalek 3 under
 /// x-wing) brings curve25519-dalek 4/5 and, with it, the two RustCrypto trait generations
 /// (digest 0.10/0.11, crypto-common 0.1/0.2, cpufeatures 0.2/0.3); rand_core and getrandom each
 /// have three versions in the workspace already.
@@ -29,6 +29,19 @@ const ALLOWED_COPIES: &[(&str, &[&str])] = &[
     ("cpufeatures", &["0.2.17", "0.3.1"]),
     ("rand_core", &["0.6.4", "0.9.5", "0.10.1"]),
     ("getrandom", &["0.2.17", "0.3.4", "0.4.3"]),
+    // Slice 3a. The box's symmetric half is on konclave-seal's lines (chacha20poly1305 0.10,
+    // hkdf 0.12, sha2 0.10); the newer AEAD line comes in through zcash_note_encryption. Both lines
+    // were already in the konclave-wasm module before the box took them, so it adds no copy there.
+    ("aead", &["0.5.2", "0.6.1"]),
+    ("block-buffer", &["0.10.4", "0.12.1"]),
+    ("chacha20", &["0.9.1", "0.10.2"]),
+    ("chacha20poly1305", &["0.10.1", "0.11.0"]),
+    ("cipher", &["0.4.4", "0.5.2"]),
+    ("hmac", &["0.12.1", "0.13.0"]),
+    ("inout", &["0.1.4", "0.2.5"]),
+    ("poly1305", &["0.8.0", "0.9.1"]),
+    ("sha2", &["0.10.9", "0.11.1"]),
+    ("universal-hash", &["0.5.1", "0.6.1"]),
 ];
 
 fn workspace_root() -> PathBuf {

@@ -20,6 +20,12 @@ ml-kem = { version = "=0.3.4", default-features = false }
 # which x-wing does not do.
 x25519-dalek = { version = "=3.0.0", default-features = false, features = ["static_secrets"] }
 rand_core = { version = "=0.10.1", default-features = false }
+# The symmetric half of the box, on the same lines konclave-seal's classical box uses, so linking the
+# box through konclave-seal adds no second copy of them.
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+hkdf = { version = "0.12", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+zeroize = { version = "1", default-features = false }
 # The operating system's randomness (`getrandom` feature, `OsRng`). The 0.2 line the workspace
 # already uses.
 getrandom = { version = "=0.2.17", default-features = false, optional = true }
