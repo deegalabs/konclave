@@ -61,14 +61,10 @@ pub enum BoxContext {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HybridError {
     /// A context the call does not take: version 0, a creation context for a key box, an empty
-    /// kind or recipient list, a repeated recipient id.
+    /// recipient list, a kind that is empty or not ASCII, a repeated recipient id.
     Context,
     /// A recipient key the box refuses.
     Key(KeyError),
-    /// A box shorter than a box is.
-    Length,
-    /// The ciphertext's X25519 half has small order.
-    SmallOrder,
     /// The envelope carries no box for this device.
     NotARecipient,
     /// A tag, the carried commitment or a field does not verify, or a key is not 32 bytes.
@@ -79,9 +75,7 @@ fn from_box(e: BoxError) -> HybridError {
     match e {
         BoxError::EmptyLabel | BoxError::FieldTooLong => HybridError::Context,
         BoxError::Key(k) => HybridError::Key(k),
-        BoxError::Length => HybridError::Length,
-        BoxError::SmallOrder => HybridError::SmallOrder,
-        BoxError::Tampered => HybridError::Tampered,
+        BoxError::Length | BoxError::SmallOrder | BoxError::Tampered => HybridError::Tampered,
     }
 }
 
@@ -108,15 +102,25 @@ fn box_fields(ctx: &BoxContext, pk: &[u8]) -> Result<Vec<Vec<u8>>, HybridError> 
             kind,
             from,
             to,
-        } => vec![
-            CREATION_FAMILY_WORD.as_bytes().to_vec(),
-            version.to_be_bytes().to_vec(),
-            Sha256::digest(pk).to_vec(),
-            kind.word().to_vec(),
-            from.to_be_bytes().to_vec(),
-            to.to_be_bytes().to_vec(),
-        ],
+        } => {
+            if version == 0 {
+                return Err(HybridError::Context);
+            }
+            vec![
+                CREATION_FAMILY_WORD.as_bytes().to_vec(),
+                version.to_be_bytes().to_vec(),
+                Sha256::digest(pk).to_vec(),
+                kind.word().to_vec(),
+                from.to_be_bytes().to_vec(),
+                to.to_be_bytes().to_vec(),
+            ]
+        }
     })
+}
+
+/// The one rule for an envelope's kind, read by the sealer and the opener: not empty, ASCII.
+fn kind_ok(kind: &str) -> bool {
+    !kind.is_empty() && kind.is_ascii()
 }
 
 fn refs(v: &[Vec<u8>]) -> Vec<&[u8]> {
@@ -279,7 +283,7 @@ fn seal_hybrid_core(
     recipients: &[(&[u8], [u8; 32])],
     seal_for: &KeyBoxSealer<'_>,
 ) -> Result<HybridEnvelope, HybridError> {
-    if recipients.is_empty() || !kind.is_ascii() {
+    if recipients.is_empty() || !kind_ok(kind) {
         return Err(HybridError::Context);
     }
     let mut boxes = BTreeMap::new();
@@ -344,6 +348,9 @@ pub(crate) fn xwing_open_hybrid(
         .boxes
         .get(my_recipient_id)
         .ok_or(HybridError::NotARecipient)?;
+    if !kind_ok(&envelope.kind) {
+        return Err(HybridError::Tampered);
+    }
     let ctx = BoxContext::Device {
         family,
         version,
@@ -353,7 +360,8 @@ pub(crate) fn xwing_open_hybrid(
     if !bool::from(body_commit(&k).ct_eq(&envelope.commit)) {
         return Err(HybridError::Tampered);
     }
-    let aad = body_aad(&envelope.kind, envelope.boxes.keys(), &envelope.commit)?;
+    let aad = body_aad(&envelope.kind, envelope.boxes.keys(), &envelope.commit)
+        .map_err(|_| HybridError::Tampered)?;
     open_body_aad(&k, &envelope.body, &aad)
         .map(Zeroizing::new)
         .map_err(|_| HybridError::Tampered)
@@ -603,6 +611,43 @@ mod tests {
         );
         assert_eq!(
             xwing_open_key_box(&s, &c, &sealed).map(|k| *k),
+            Err(HybridError::Context)
+        );
+    }
+
+    #[test]
+    fn an_envelope_kind_is_one_rule_for_sealer_and_opener() {
+        let (s1, p1) = key(1);
+        let list: [(&[u8], [u8; 32]); 1] = [(&p1, [0xa1; 32])];
+        let good = xwing_seal_hybrid(Family::SignRequest, 3, "k", b"body", &list).unwrap();
+        // The opener refuses a kind the sealer refuses, and says so as it says every refusal. The
+        // envelope is built by hand, as anyone holding the public keys can, so that its body opens
+        // under the kind it carries and only the kind rule can refuse it.
+        for bad in ["", "k\u{e9}"] {
+            let k = [7u8; 32];
+            let commit = body_commit(&k);
+            let ctx = dev(0xa1);
+            let mut e = good.clone();
+            e.boxes
+                .insert([0xa1; 32], xwing_seal_key_box(&p1, &ctx, &k).unwrap());
+            e.commit = commit;
+            let fields = [&[0xa1u8; 32][..], &commit[..]];
+            let aad = xwing_box::encode_fields(bad.as_bytes(), &fields).unwrap_or_default();
+            e.body = seal_body_with_nonce(&k, &[3u8; NONCE_LEN], b"body", &aad);
+            e.kind = bad.to_string();
+            assert_eq!(
+                xwing_open_hybrid(&e, &s1, &[0xa1; 32], Family::SignRequest, 3).map(|p| p.to_vec()),
+                Err(HybridError::Tampered),
+                "kind {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_creation_box_refuses_version_0() {
+        let (_, p) = key(4);
+        assert_eq!(
+            xwing_seal_direct(&p, 0, CreationKind::VaultSecret, 2, 3, b"S"),
             Err(HybridError::Context)
         );
     }
