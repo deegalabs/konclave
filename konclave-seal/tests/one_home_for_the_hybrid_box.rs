@@ -277,6 +277,32 @@ fn the_home_calls_the_box_from_one_place_each() {
     assert_eq!(flat.matches("xwing_box::open(").count(), 1);
     assert_eq!(flat.matches("xwing_box::seal(").count(), 1);
     assert_eq!(flat.matches("xwing_box::kat::seal_with(").count(), 1);
+    assert!(
+        home_reexports(&flat).is_empty(),
+        "{:?}",
+        home_reexports(&flat)
+    );
+}
+
+/// What in the home names the box's `open`, `seal` or `kat` other than as the one call each: an
+/// import or re-export would hand the box to a caller the scan does not read.
+fn home_reexports(flat: &str) -> Vec<String> {
+    let calls = [
+        ("xwing_box::open", "xwing_box::open("),
+        ("xwing_box::seal", "xwing_box::seal("),
+        ("xwing_box::kat", "xwing_box::kat::seal_with("),
+    ];
+    let mut found: Vec<String> = calls
+        .iter()
+        .filter(|(name, call)| flat.matches(name).count() != flat.matches(call).count())
+        .map(|(name, _)| name.to_string())
+        .collect();
+    found.extend(
+        box_uses(flat)
+            .into_iter()
+            .filter(|u| !calls.iter().any(|(name, _)| u == name)),
+    );
+    found
 }
 
 #[test]
@@ -313,11 +339,10 @@ fn the_scans_would_see_a_violation() {
     );
     assert!(renamed_box(r#"xwing-box = { path = "../crates/xwing-box" }"#).is_empty());
     // A nested group, and the home's module aliased.
-    assert!(!seen("use xwing_box::{kat::{seal_with, xwing_public_key}, open};").is_empty());
     assert!(!seen("use konclave_seal::hybrid as h;").is_empty());
     assert!(!seen("use konclave_seal::hybrid::{self as h};").is_empty());
     assert!(!seen("use konclave_seal::{hybrid as h, domains};").is_empty());
-    assert!(seen("use konclave_seal::hybrid::xwing_open_hybrid;").is_empty());
+    assert!(seen("use konclave_seal::hybrid::xwing_open_hybrid as open_it;").is_empty());
     // The vector runner may reach the deterministic entry points, and nothing else of the box.
     let runner = |s: &str| runner_offences(&box_uses(s));
     assert!(runner("xwing_box::kat::seal_with(a)").is_empty());
@@ -326,4 +351,11 @@ fn the_scans_would_see_a_violation() {
     assert!(!runner("xwing_box::seal(pk, L, &f, m)").is_empty());
     assert!(!runner("use xwing_box::{kat::{seal_with, xwing_public_key}, open};").is_empty());
     assert!(!runner("use konclave_seal::hybrid as h; h::kat::open_key_box(a)").is_empty());
+    // The home re-exporting the box.
+    assert!(!home_reexports("pub use xwing_box::open as raw_open; xwing_box::open(a)").is_empty());
+    assert!(!home_reexports("pub use xwing_box::{seal};").is_empty());
+    assert!(
+        home_reexports("xwing_box::open(a) xwing_box::seal(b) use xwing_box::{BoxError};")
+            .is_empty()
+    );
 }
