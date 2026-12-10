@@ -30,8 +30,10 @@ const ALLOWED_COPIES: &[(&str, &[&str])] = &[
     ("rand_core", &["0.6.4", "0.9.5", "0.10.1"]),
     ("getrandom", &["0.2.17", "0.3.4", "0.4.3"]),
     // Slice 3a. The box's symmetric half is on konclave-seal's lines (chacha20poly1305 0.10,
-    // hkdf 0.12, sha2 0.10); the newer AEAD line comes in through zcash_note_encryption. Both lines
-    // were already in the konclave-wasm module before the box took them, so it adds no copy there.
+    // hkdf 0.12, sha2 0.10). The newer lines come in through zcash_note_encryption (the AEAD chain),
+    // bip32 (hmac, sha2) and the 0.11 digest line (block-buffer). Eight of the ten pairs were already
+    // in the konclave-wasm module, and hmac and sha2 have one version there, so the box adds no copy
+    // to the module.
     ("aead", &["0.5.2", "0.6.1"]),
     ("block-buffer", &["0.10.4", "0.12.1"]),
     ("chacha20", &["0.9.1", "0.10.2"]),

@@ -11,9 +11,9 @@
 # It also opens the box vectors (box-neutral.json, box-refusal.json): HKDF-SHA256 from RFC 5869 over
 # the standard library's HMAC, and XChaCha20-Poly1305 written here from RFC 8439 and
 # draft-irtf-cfrg-xchacha-03. The box layout and the order of the derivation inputs (the label and each
-# field length-prefixed, the fingerprint last) follow the crate, as docs/adr/0013-hybrid-sealing.md
-# records them in its second amendment: this reader checks the primitives independently, not that
-# layout, which it shares with the Rust by construction.
+# field length-prefixed, the fingerprint last) follow crates/xwing-box/src/lib.rs: this reader checks
+# the primitives independently, not that layout, which it shares with the Rust by construction. The
+# layout is held instead by a hand-written `info` literal in crates/xwing-box/tests/sealed_box.rs.
 #
 # Requirements: Python 3.9+ and kyber-py 1.0.1, installed by hash:
 #   python3 -m venv .venv-xwing
@@ -278,8 +278,22 @@ def self_test_boxes(boxes: dict) -> int:
     if not check_box({**v0, "plaintext": "00" + v0["plaintext"]}):
         print("self-test: a changed plaintext was not caught")
         missed += 1
+    # The forged vector must still be a forgery: its fingerprint names another key, and its tag is
+    # valid for a key derived from that fingerprint, so only refusing the wire fingerprint stops it.
     forged = next(r for r in boxes[BOX_FILES[1]]["vectors"] if r["name"].startswith("fingerprint of"))
-    if check_refusal({**forged, "refusal": "small_order"}) == []:
+    seed, label, fields = _hexes(forged)
+    box = bytes.fromhex(forged["box"])
+    ct, wire_fp = box[:XWING_CT], box[XWING_CT:XWING_CT + FP]
+    nonce, body = box[XWING_CT + FP:XWING_CT + FP + NONCE], box[XWING_CT + FP + NONCE:]
+    _, dk_m, sk_x, pk_x = expand(seed)
+    ss = combiner(ML_KEM_768.decaps(dk_m, ct[:MLKEM_CT]), x25519(sk_x, ct[MLKEM_CT:]), ct[MLKEM_CT:], pk_x)
+    if wire_fp == hashlib.sha256(public_key(seed)).digest()[:FP]:
+        print("self-test: the forged vector names the recipient's own fingerprint")
+        missed += 1
+    if xchacha20poly1305_open(hkdf_sha256(ss, encode_fields(label, fields + [wire_fp])), nonce, body) is None:
+        print("self-test: the forged vector's tag is not valid for its own fingerprint")
+        missed += 1
+    if open_box(seed, label, fields, box) != (None, "tampered"):
         print("self-test: the forged fingerprint was not refused as tampered")
         missed += 1
     if not check_refusal({**r0, "refusal": "tampered"}):

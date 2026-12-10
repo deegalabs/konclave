@@ -49,6 +49,32 @@ fn the_encoder_prefixes_every_input_with_its_length() {
     assert_ne!(encode_fields(b"L", &[]), encode_fields(b"L", &[b""]));
 }
 
+/// The worked example: the `info` of neutral vector 0, written by hand from the layout (label,
+/// then each field, then the recipient's fingerprint, each after its length as a big-endian u32).
+#[test]
+fn the_first_neutral_vector_derives_from_the_hand_written_info() {
+    let v: File<BoxVector> = serde_json::from_slice(NEUTRAL).unwrap();
+    let v = &v.vectors[0];
+    let fp = fingerprint(&xwing_public_key(v.seed.clone().try_into().unwrap()));
+    let mut all = fields(&v.fields);
+    all.push(fp.to_vec());
+    let expected = hex::decode(concat!(
+        "00000019",
+        "7877696e672d626f782d6e65757472616c2d746573742d7631", // xwing-box-neutral-test-v1
+        "00000006",
+        "66616d696c79", // family
+        "00000004",
+        "00000001",
+        "0000000b",
+        "726563697069656e742d30", // recipient-0
+        "00000008",
+        "2e816deebcd76c5c", // fp
+    ))
+    .unwrap();
+    assert_eq!(expected.len(), 74);
+    assert_eq!(encode_fields(&v.label, &refs(&all)).unwrap(), expected);
+}
+
 #[test]
 fn a_box_opens_with_its_seed_label_and_fields_only() {
     let pk = public_key(&seed(1));
@@ -211,7 +237,8 @@ fn refs(v: &[Vec<u8>]) -> Vec<&[u8]> {
 }
 
 /// The inputs: the three upstream X-Wing vectors' randomness, a fixed nonce each, and fields and
-/// plaintexts that cover an empty field, an empty plaintext and a 32-byte key.
+/// plaintexts that cover an empty field first and in the middle, no field at all, an empty
+/// plaintext and a 32-byte key.
 fn neutral_inputs() -> Vec<BoxVector> {
     let bytes = include_bytes!("vectors/xwing-draft06.json");
     pinned::check("xwing-draft06.json", bytes);
@@ -221,7 +248,7 @@ fn neutral_inputs() -> Vec<BoxVector> {
             &[b"family", b"\x00\x00\x00\x01", b"recipient-0"],
             &[0x42; 32],
         ),
-        (&[b"", b"x"], b""),
+        (&[b"", b"x", b"", b"y"], b""),
         (
             &[],
             b"a plaintext longer than one ChaCha20 block, so the counter moves past one.",

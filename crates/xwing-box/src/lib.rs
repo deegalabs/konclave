@@ -4,8 +4,13 @@
 //! [`encode_fields`] from the caller's label, the caller's fields and `fp`, then XChaCha20-Poly1305
 //! with a random 24-byte nonce. On the wire:
 //! `ciphertext (1,120) ‖ fp (8) ‖ nonce (24) ‖ AEAD output (plaintext + 16)`, where
-//! `fp = SHA-256(pk)[..8]` is an addressing aid: the opener binds the `fp` it reads, so a changed
-//! `fp` fails the tag, and `fp` alone never decides why a box was refused.
+//! `fp = SHA-256(pk)[..8]` is an addressing aid: the opener derives the box key from its own key's
+//! `fp`, never from the one it reads, and refuses a box whose `fp` names another key.
+//!
+//! The box does not commit to its key: XChaCha20-Poly1305 lets a dishonest sealer make one box that
+//! opens under two different sets of fields. A caller therefore never tries one box under more than
+//! one candidate label or set of fields, and commits separately to what must not change (as the
+//! classical box's adapter does with the body commit).
 //!
 //! The crate names no product: whoever uses the box passes its own label, so the bytes do not change
 //! if the crate later moves to another repository.
