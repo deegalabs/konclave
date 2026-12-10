@@ -409,7 +409,9 @@ without the floor.
   The features, like the whole tree, are pinned by the snapshot
   `crates/xwing-box/tests/dependency-graph.txt`, not by the manifest.
 
-## Amendment 1: the crate seam and the RNG of step 0 (slice 2, proposed 2026-12-10)
+## Amendment 1: the crate seam and the RNG of step 0 (slice 2, 2026-12-10)
+
+**Status:** ratified by the maintainer, 2026-12-10. The rest of this ADR keeps its own status above.
 
 Slice 2 found seven places where this file's words and the built step 0 differ. Each is decided here
 rather than left to the code.
