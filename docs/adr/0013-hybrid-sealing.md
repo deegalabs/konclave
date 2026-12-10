@@ -52,15 +52,16 @@ that registry. Version numbers in this ADR are always the registry's.
 
 | Gate | Slice 2 (step 0) | Slice 3 (box) | Slice 4 (statement) | Slice 8 (request v3) | Slice 10 (answer v2) | Slice 11 (cp 5) |
 |---|---|---|---|---|---|---|
-| Pins | `ml-kem`, `x-wing` (with its `zeroize` feature on), `rand_core 0.10`, `x25519-dalek 3` and their tree pinned exactly; a dependency-graph test on native AND wasm32 fails on a version or feature change, or on any copy beyond an allowlist that names the duplicates at slice 2 (dalek 2/3 once `x-wing` brings 3; the three `rand_core` and the three `getrandom` versions) | inherits | inherits | inherits | inherits | inherits |
+| Pins | `ml-kem`, `x-wing` (with its `zeroize` feature on), `rand_core 0.10`, `x25519-dalek 3` and their tree pinned exactly; a dependency-graph test on native AND wasm32 fails on a version or feature change, or on any copy beyond an allowlist that names the duplicates at slice 2 (dalek 2/3 once `x-wing` brings 3; the three `rand_core` and the three `getrandom` versions; amended: Amendment 1 names the seven the allowlist holds) | inherits | inherits | inherits | inherits | inherits |
 | Known-answer vectors | upstream ML-KEM-768 and X-Wing vectors, both draft 06 (what the crate implements) and draft 11 (to prove no wire change; if draft 11 changes the wire, slice 2 stops and this ADR is decided again); a small-order X25519 component refused on both encapsulation and decapsulation; run natively AND on wasm32 through vitest over the built `wasm-pkg` | box vectors: fixed seed, ephemeral, nonce, expected bytes | statement message vectors | v3 wire vectors | v2 answer vectors | hello and round-2 vectors |
-| Second reader | an independent opener of the upstream X-Wing vectors (a short script in a different language over a reference X-Wing implementation, in `scripts/` with a test) | opens our box vectors | verifies our statement vectors | opens our v3 vectors | opens our v2 vectors | opens our round-2 vectors |
+| Second reader | an independent opener of the upstream X-Wing vectors (a short script in a different language, written from the draft text over an ML-KEM implementation independent of the draft's reference, in `scripts/` with a self-test; amended: Amendment 1) | opens our box vectors | verifies our statement vectors | opens our v3 vectors | opens our v2 vectors | opens our round-2 vectors |
 
 **Enforcement:** one test walks the `konclave_seal::formats` registry **and** a closed list of hybrid
 primitives in `konclave-seal` (`HYBRID_PRIMITIVES`: the upstream vectors, the box
 `konclave-xwing-box-v1`, the statement `konclave-device-key-v1`), and requires, for every hybrid
 family version and every listed primitive, a hash-pinned vector file and a passing second-reader run
-in the same CI job. A version or primitive with no vectors fails CI, from slice 2 on.
+in the same CI job. A version or primitive with no vectors fails CI, from slice 3 on (amended: Amendment 1, which names
+slice 2's gate).
 
 Two gates are about what runs in production, which CI cannot see: #1205 in production before slice 7,
 and the coordinator tripwire (4b) in a release before slice 9. Both go in the release preflight
@@ -111,7 +112,8 @@ any coordinator writes it, and no build writes v3 without the floor.
 
 - **KEM: X-Wing (MLKEM768-X25519)**, `x-wing 0.1.1`, implementing draft 06, pinned. Decapsulation only
   through `DecapsulationKeyRejectNonContrib`; a **source scan** (not a type guarantee) fails if
-  `konclave-seal` names the accepting `DecapsulationKey`.
+  `konclave-seal` names the accepting `DecapsulationKey` (amended: Amendment 1, the scan runs over
+  `crates/xwing-box/src`, the only code that decapsulates).
 - **Encapsulation keys are always parsed and checked.** `EncapsulationKey::try_from` checks only the
   ML-KEM half, so registration and sealing also refuse an X-Wing key whose X25519 half has small
   order, with the same check as `seal` today.
@@ -133,7 +135,8 @@ any coordinator writes it, and no build writes v3 without the floor.
 - **Box size:** 1,120 (KEM ciphertext) + 8 (`fp`) + 24 (nonce) + 32 + 16 (body key and tag) = 1,200
   bytes.
 - **RNG path:** `x-wing` uses `rand_core 0.10`; slice 2 names the RNG it is given on native and wasm32
-  (`getrandom` with its wasm backend) and pins it in the dependency-graph test.
+  (`getrandom` with its wasm backend) and pins it in the dependency-graph test (amended: Amendment 1,
+  `xwing_box::OsRng`).
 - **New domains** (`konclave-xwing-box-v1`, `konclave-body-commit-v1`, `konclave-device-key-v1`, the
   cp 5 certificate domain, `konclave-sign-request-v3`) live in `konclave_seal::domains` with its `\0`
   terminator convention, under its one-home scan.
@@ -413,13 +416,21 @@ rather than left to the code.
 
 - **Where the box lives.** The KEM crates are reached through one crate, `crates/xwing-box`, not
   through a `hybrid` feature of `konclave-seal`. It owns the pins, the small-order check on a
-  recipient key and the upstream vectors; `konclave-seal` depends on it from slice 3, and a test
-  refuses `x-wing` or `ml-kem` in `konclave-seal`'s manifest, so the box has one way in. The `hybrid`
-  feature named in slice 2 is a feature of `konclave-wasm`, off by default, that links `xwing-box`
-  only to run the vectors on wasm32; no product code calls it, and the module built without it is
-  byte-identical to one built from a tree without the feature. The refusal reads the resolved graph
-  (`cargo tree -i`, every feature on, native and wasm32), so a renamed or optional entry is caught
-  too: `x-wing` is reached only from `xwing-box`, `ml-kem` only from `x-wing` and `xwing-box`.
+  recipient key and the upstream vectors; `konclave-seal` depends on it from slice 3. A test reads
+  the resolved graph of the whole workspace (`cargo tree -i`, every feature of every member on,
+  normal and build edges, native and wasm32), so a renamed or optional entry is caught too: `x-wing`
+  is reached only from `xwing-box`, `ml-kem` only from `x-wing` and `xwing-box`, and `xwing-box` only
+  from `konclave-wasm` and (from slice 3) `konclave-seal`. The box is a sealing primitive outside
+  `konclave-seal`, so that last rule keeps D-F's floor whole: no other crate can seal around it. The
+  `hybrid` feature named in slice 2 is a feature of `konclave-wasm`, off by default, that links
+  `xwing-box` only to run the vectors on wasm32; no product code calls it, and a test holds that the
+  module built without it carries no `xwing-box`. The module the app ships still changes in slice 2,
+  for one reason: `module-lattice 0.2.6` (under `ml-kem`) needs `ctutils >= 0.4.7`, which moves the
+  lockfile's `ctutils` from 0.4.6 to 0.4.7 for every crate that links it, the module included. The
+  module built from the base tree with only that bump is byte-identical to slice 2's (checked
+  2026-12-10, sha256 `2580b0fc…`, 1,653,087 bytes). From slice 3, when the default build links the
+  box through `konclave-seal`, a test holds that it resolves `xwing-box` without its `kat` feature
+  (randomness given by the caller), replacing the feature-off assertion rather than deleting it.
 - **Where D-B's source scan runs.** The scan that refuses x-wing's accepting `DecapsulationKey` runs
   over `crates/xwing-box/src`, the only code that decapsulates (`tests/accepting_key.rs`), not over
   `konclave-seal`, which never names `x-wing`. The X-Wing key check has one home,
@@ -439,7 +450,9 @@ rather than left to the code.
 - **What the allowlist covers in the module.** The duplicates the `hybrid` feature adds to the module
   are three: `x25519-dalek` 2/3, `curve25519-dalek` 4/5 and `digest` 0.10/0.11. The module already
   links two `crypto-common`, `cpufeatures` and `rand_core` without it. A test fails if the feature
-  adds any other second copy, on native or wasm32.
+  adds any other second copy, on native or wasm32. The lock-wide allowlist names seven crates: these
+  three, plus `crypto-common`, `cpufeatures`, `rand_core` and `getrandom`, which the workspace already
+  carried in two or three versions.
 - **The second reader.** The gate row asks for "a short script in a different language over a
   reference X-Wing implementation". The script built (`scripts/xwing-second-reader.py`) is not over
   the reference: it writes the X-Wing key derivation, encapsulation, decapsulation and combiner, and
@@ -453,4 +466,9 @@ rather than left to the code.
   first depends on the box, so the Enforcement paragraph's "from slice 2 on" reads "from slice 3 on"
   for the walk. Until then the gate is the `xwing-box` tests, the wasm32 vitest run and the second
   reader, all three reading the vector files against one list of hashes,
-  `crates/xwing-box/tests/vectors/SHA256SUMS`.
+  `crates/xwing-box/tests/vectors/SHA256SUMS`. They run in one CI job, `Hybrid box (vectors on
+  wasm32, second reader)`, with the Rust tests also in the workspace job. That job blocks a merge
+  only as a required check: ratifying this amendment makes it one on `staging` and `main`, set once
+  slice 2 is merged; until then it is not a merge gate. From slice 3 the same job also runs the walk
+  (`cargo test -p konclave-seal` over `HYBRID_PRIMITIVES`), so the walk and the second reader keep
+  sharing one job as the Enforcement paragraph asks.
