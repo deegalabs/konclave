@@ -540,3 +540,80 @@ box differ. Each is decided here rather than left to the code.
   `konclave-wasm` module, and `hmac` and `sha2` have one version there, so the module's duplicates
   stay the three Amendment 1 names, and the test that fails on any other copy in the module is
   unchanged.
+
+## Amendment 3: the Konclave fields, the envelope and the commit (slice 3b-1, 2026-12-10)
+
+**Status:** proposed with slice 3b-1, for the maintainer's ratification. The rest of this ADR keeps its own status above.
+
+Amendment 2 left three things to 3b: the label's bytes, the encoding of each field, and the body AAD
+and key commitment of D-B. This amendment fixes them. A reader can rebuild every byte of a Konclave
+box and of a hybrid envelope from this text and Amendment 2 alone; the second reader is written that
+way. It also refines D-B in the places named below.
+
+- **Slice 3b is two PRs.** 3b-1 is this text, the adapter in `konclave-seal`, the Konclave vector and
+  the second reader of the whole envelope. 3b-2 is the `kat` split of `konclave-wasm`, the box
+  vectors on wasm32 and the `HYBRID_PRIMITIVES` walk. The adapter is behind a `hybrid` feature of
+  `konclave-seal` that no product crate turns on, so 3b-1 changes no production build, no wire and
+  no existing vault. Product use starts with the family writers of slices 8 to 11.
+- **The label** is the 22 bytes `konclave-xwing-box-v1` followed by one zero byte, the
+  `konclave_seal::domains::XWING_BOX_V1` constant passed to the encoder as it stands, terminator
+  included. The length prefix already ends the label; the terminator is kept so the constant has one
+  spelling everywhere. This refines D-B, which writes the label without it.
+- **The fields, in order,** each passed to the one encoder of Amendment 2 (4-byte big-endian length,
+  then the bytes), with `fp` after them:
+  1. **family**: the family's registry name in ASCII (`sign-request`, `ufvk-answer`, ...), the name
+     `Family::from_name` reads; for creation boxes the ASCII word `creation`.
+  2. **version**: the family's version, or the creation protocol, as a 4-byte big-endian integer.
+  3. **recipient id**: 32 raw bytes. After creation it is the recipient device's comms key (the
+     X25519 public key the classical box seals to); for creation boxes it is `SHA-256(xwing_pk)` of
+     the key sealed to, computed by the sealer from that key, never passed in. This refines D-B,
+     which names the comms key in its 64-hex wire spelling: the field is the key, the hex is how JSON
+     carries it.
+  4. for creation boxes only: **kind**, the payload kind in ASCII (`r2` for a round-2 package,
+     `vsec` for the vault secret), then **from** and **to**, the sending and receiving seats, each a
+     2-byte big-endian integer.
+  Every value the classical sealing binds through its associated data is one of these: the key
+  box's associated data (the recipient's public key) is the recipient id; the creation sealing's
+  (`konclave-dkg-v2 {kind} ` then from and to) is the label, family, version, kind, from and to.
+- **The hybrid envelope** carries one body to several devices. The sealer draws a random 32-byte body
+  key `K` and computes `commit = SHA-256(c || K)`, where `c` is the 24 bytes `konclave-body-commit-v1`
+  followed by one zero byte (`konclave_seal::domains::BODY_COMMIT_V1`). This refines D-B, which writes
+  the domain without the terminator. The body is XChaCha20-Poly1305 under `K` with a random 24-byte
+  nonce, written `nonce (24) || ciphertext`, with associated data
+  `enc(kind) || enc(id_1) || ... || enc(id_n) || enc(commit)`: `kind` is the envelope's kind string,
+  `id_1 < ... < id_n` are the recipient ids of its boxes as raw 32 bytes sorted ascending, and `enc`
+  is the same encoder. Each recipient gets the box of Amendment 2 over the plaintext `K` (1,200
+  bytes), with the device fields above. The envelope is the kind, the body, the commit and the boxes
+  keyed by recipient id; its JSON spelling belongs to each family's writer (slice 8 and on).
+- **Opening an envelope**, in this order: open this device's box under the one set of fields its
+  family fixes, which gives `K` (32 bytes, else `tampered`); recompute the commit from `K` and compare
+  it with the carried one in constant time, refusing a difference as `tampered`, before the body is
+  touched; rebuild the associated data from the kind, the ids of the boxes the envelope carries and
+  the commit; open the body. A body moved under another box set, another kind or another commit does
+  not open.
+- **Key commitment rules (from the 3a security read).** (a) Every envelope opener goes through the
+  one function that checks the commit; a scan refuses a call to the box opener anywhere else. (b) A
+  caller never opens one box under more than one candidate set of fields: the fields come from the
+  family's type, never tried in turn. (c) A creation box carries its payload directly, with no body
+  and no commit (D-G). That is acceptable only because creation protocol 5 has no phase that reveals
+  a box key to a third party, so a box that opens two ways under two field sets gives a dishonest
+  sender nothing it could not send openly; slice 11 re-checks this when it builds protocol 5.
+- **The box does not authenticate its sender.** The from and to seats in a creation box, like every
+  field, say what the box is for, not who sealed it. Whoever holds the recipient's public key can seal
+  under any from. Origin comes from the room's signed messages (ADR-0012), not from the box.
+- **Two limits of the box, written down (3a security read).** A degenerate ML-KEM key (all-zero
+  `t`) passes the FIPS 203 §7.2 check, so a box sealed to it is only as strong as its X25519 half,
+  and an envelope is as confidential as its weakest box. That is no escalation: whoever can register
+  such a key for a seat can register a sound one and leak the plaintext. Authority over a seat's key
+  comes from the statements its share signs (D-E), which the key check does not replace. And what
+  the hybrid protects against a recorder with a future quantum computer is privacy, not funds: each
+  Orchard spend's `rk` is on chain, so such an adversary takes spend authority from the chain, not
+  from a sealed share or a round-2 package. What is worth sealing hybrid is `S`, the viewing key,
+  memos and the content of signing requests.
+- **A refinement of D-B, recorded late.** D-B says the carried `fp` "is bound by the derivation, so a
+  changed `fp` makes the box fail to open". The effect holds; since Amendment 2 the mechanism on the
+  opening side is that the opener derives with its own key's `fp` and refuses a carried one that
+  differs. The sealer still binds `fp` through the derivation.
+- **Not changed:** the box itself (Amendment 2), its size, and every classical form. The opener of
+  Amendment 2 derives the public key from the seed on each open; a caller that opens many boxes may
+  keep its own key's `fp`, which is public.
