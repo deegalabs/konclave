@@ -4,41 +4,10 @@
 //! can run the pinned X-Wing and ML-KEM-768 vectors over a wasm32 build of the same crates the
 //! native tests run (`crates/xwing-box`). Nothing in the app calls them.
 
-use core::convert::Infallible;
-
-use rand_core10::{utils, TryCryptoRng, TryRng};
-
-/// The randomness the box is given on every target: the operating system's, through the `getrandom`
-/// 0.2 this crate already uses (its `js` backend, `crypto.getRandomValues`, on wasm32). An adapter
-/// rather than a fourth `getrandom` stack. A failure of the source panics: there is no randomness
-/// to fall back on, and a box sealed without it must not exist.
-pub struct OsRng10;
-
-impl TryRng for OsRng10 {
-    type Error = Infallible;
-    fn try_next_u32(&mut self) -> Result<u32, Infallible> {
-        utils::next_word_via_fill(self)
-    }
-    fn try_next_u64(&mut self) -> Result<u64, Infallible> {
-        utils::next_word_via_fill(self)
-    }
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Infallible> {
-        getrandom::getrandom(dest).expect("the operating system's randomness source failed");
-        Ok(())
-    }
-}
-impl TryCryptoRng for OsRng10 {}
-
-/// A fresh key, encapsulated to with [`OsRng10`] and opened: true when both sides agree. Proves the
-/// randomness path, which the fixed-randomness vectors do not touch.
+/// Two fresh keys round-tripped with the box's `OsRng`, which must differ: see
+/// `xwing_box::kat::os_rng_round_trip`. Proves the randomness path the vectors do not touch.
 pub fn os_rng_round_trip() -> bool {
-    let mut seed = [0u8; 32];
-    OsRng10.try_fill_bytes(&mut seed).unwrap();
-    let pk = xwing_box::kat::xwing_public_key(seed);
-    match xwing_box::kat::xwing_encapsulate_with(&pk, &mut OsRng10) {
-        Ok((ct, ss)) => xwing_box::kat::xwing_decapsulate(seed, &ct) == Some(ss) && ss != [0u8; 32],
-        Err(_) => false,
-    }
+    xwing_box::kat::os_rng_round_trip()
 }
 
 #[cfg(target_arch = "wasm32")]

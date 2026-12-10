@@ -131,3 +131,22 @@ pub fn ml_kem_768_decapsulate(dk: &[u8], ct: &[u8]) -> Option<[u8; 32]> {
     k.copy_from_slice(&dk.decapsulate(&ct));
     Some(k)
 }
+
+/// Two fresh keys, each encapsulated to with [`crate::OsRng`] and opened. True when each pair
+/// agrees AND the two runs differ in seed, ciphertext and shared key, so a source that returns
+/// constant bytes fails here; the fixed-randomness vectors never touch this path.
+#[cfg(feature = "getrandom")]
+pub fn os_rng_round_trip() -> bool {
+    use rand_core::TryRng;
+    let run = || {
+        let mut seed = [0u8; 32];
+        crate::OsRng.try_fill_bytes(&mut seed).unwrap();
+        let pk = xwing_public_key(seed);
+        let (ct, ss) = xwing_encapsulate_with(&pk, &mut crate::OsRng).ok()?;
+        (xwing_decapsulate(seed, &ct) == Some(ss)).then_some((seed, ct, ss))
+    };
+    match (run(), run()) {
+        (Some(a), Some(b)) => a.0 != b.0 && a.1 != b.1 && a.2 != b.2,
+        _ => false,
+    }
+}

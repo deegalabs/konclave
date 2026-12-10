@@ -5,8 +5,8 @@
 //!    committed snapshot, once for the host and once for wasm32 (`tests/dependency-graph.txt`);
 //! 2. no crate of that graph has a second version in the workspace's Cargo.lock unless the allowlist
 //!    names exactly that set of versions;
-//! 3. konclave-seal does not depend on x-wing or ml-kem directly: the box reaches it only through
-//!    this crate.
+//! 3. no other crate of the workspace depends on x-wing or ml-kem directly, read from the resolved
+//!    graph with every feature on: the box reaches the rest only through this crate.
 //!
 //! To accept a deliberate change, regenerate the snapshot with
 //! `XWING_BOX_WRITE_GRAPH=1 cargo test -p xwing-box --test dependency_graph` and review the diff.
@@ -153,14 +153,47 @@ fn no_copy_outside_the_allowlist() {
     }
 }
 
+/// The crates of the workspace graph that depend directly on `krate` on `target`, every feature of
+/// every member on: the resolved graph, so a renamed dependency or a table-style entry still shows.
+fn direct_dependents(krate: &str, target: &str) -> BTreeSet<String> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let out = Command::new(cargo)
+        .current_dir(workspace_root())
+        .args(["tree", "--locked", "--workspace", "--all-features"])
+        .args([
+            "--target", target, "-i", krate, "-e", "normal", "--depth", "1",
+        ])
+        .args(["--prefix", "none", "--format", "{p}"])
+        .output()
+        .expect("cargo tree runs");
+    assert!(
+        out.status.success(),
+        "cargo tree failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.split(' ').next())
+        .filter(|n| *n != krate)
+        .map(str::to_string)
+        .collect()
+}
+
+/// One way in: across the whole workspace, with every feature on, only this crate depends on
+/// x-wing, and only this crate and x-wing depend on ml-kem, on the host and on wasm32.
 #[test]
-fn konclave_seal_does_not_reach_the_pq_crates_directly() {
-    let manifest =
-        std::fs::read_to_string(workspace_root().join("konclave-seal/Cargo.toml")).unwrap();
-    for name in ["x-wing", "ml-kem"] {
-        assert!(
-            !manifest.lines().any(|l| l.trim_start().starts_with(name)),
-            "konclave-seal names {name}; the box reaches it only through xwing-box"
+fn only_this_crate_reaches_the_pq_crates() {
+    for t in TARGETS {
+        assert_eq!(
+            direct_dependents("x-wing", t),
+            BTreeSet::from(["xwing-box".to_string()]),
+            "x-wing on {t}"
+        );
+        assert_eq!(
+            direct_dependents("ml-kem", t),
+            BTreeSet::from(["x-wing".to_string(), "xwing-box".to_string()]),
+            "ml-kem on {t}"
         );
     }
 }

@@ -24,6 +24,19 @@ const SMALL_ORDER: [[u8; 32]; 7] = [
     hex32("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
 ];
 
+/// Every spelling of each point: as listed, and with bit 255 set, which X25519 ignores when it
+/// decodes (RFC 7748 §5), so the same point under another encoding.
+fn every_spelling() -> Vec<[u8; 32]> {
+    let mut all = SMALL_ORDER.to_vec();
+    for p in SMALL_ORDER {
+        let mut high = p;
+        high[31] |= 0x80;
+        all.push(high);
+    }
+    assert_eq!(all.len(), 14);
+    all
+}
+
 const fn hex32(s: &str) -> [u8; 32] {
     const fn nib(c: u8) -> u8 {
         match c {
@@ -66,7 +79,7 @@ fn an_honest_key_is_accepted() {
 #[test]
 fn encapsulation_refuses_a_small_order_x25519_half() {
     let v = first_vector();
-    for (i, p) in SMALL_ORDER.iter().enumerate() {
+    for (i, p) in every_spelling().iter().enumerate() {
         let mut pk = v.pk.clone();
         pk[RECIPIENT_KEY_SIZE - 32..].copy_from_slice(p);
         // x-wing alone takes it.
@@ -86,12 +99,12 @@ fn encapsulation_refuses_a_small_order_x25519_half() {
 fn decapsulation_refuses_a_small_order_x25519_half() {
     let v = first_vector();
     let sk: [u8; 32] = v.sk.as_slice().try_into().unwrap();
-    for (i, p) in SMALL_ORDER.iter().enumerate() {
+    for (i, p) in every_spelling().iter().enumerate() {
         let mut ct = v.ct.clone();
         ct[CIPHERTEXT_SIZE - 32..].copy_from_slice(p);
         let ct = Ciphertext::try_from(ct.as_slice()).unwrap();
-        // x-wing's plain key returns a shared key for it.
-        let _ = x_wing::DecapsulationKey::from(sk).decapsulate(&ct);
+        // x-wing's plain key cannot refuse it: its `decapsulate` is infallible and returns a key.
+        let _accepted: [u8; 32] = x_wing::DecapsulationKey::from(sk).decapsulate(&ct).into();
         assert!(
             DecapsulationKey::from(sk).try_decapsulate(&ct).is_err(),
             "point {i}"

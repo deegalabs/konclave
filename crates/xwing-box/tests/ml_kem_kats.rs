@@ -10,12 +10,11 @@
 use ml_kem::kem::{Decapsulate, KeyExport};
 use ml_kem::{ml_kem_768, Seed, B32};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
+
+mod pinned;
 
 const KEYGEN: &str = include_str!("vectors/acvp-ml-kem-keygen.json");
 const ENCAPDECAP: &str = include_str!("vectors/acvp-ml-kem-encapdecap.json");
-const KEYGEN_SHA256: &str = "0fdca41ed30f49c828af80c73a6424ece3accc1e3430ae14492363aaadeb0e48";
-const ENCAPDECAP_SHA256: &str = "4b5afd6c7075b1ffebc099a70dcf907b189daadd42921223127732e3ec83c333";
 
 #[derive(Deserialize)]
 struct File {
@@ -72,8 +71,8 @@ fn expanded(dk: &[u8]) -> ml_kem_768::DecapsulationKey {
 
 #[test]
 fn vector_files_are_the_pinned_upstream_files() {
-    assert_eq!(hex::encode(Sha256::digest(KEYGEN)), KEYGEN_SHA256);
-    assert_eq!(hex::encode(Sha256::digest(ENCAPDECAP)), ENCAPDECAP_SHA256);
+    pinned::check("acvp-ml-kem-keygen.json", KEYGEN.as_bytes());
+    pinned::check("acvp-ml-kem-encapdecap.json", ENCAPDECAP.as_bytes());
 }
 
 #[test]

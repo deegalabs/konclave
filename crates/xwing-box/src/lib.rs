@@ -19,6 +19,10 @@ pub use x_wing::{CIPHERTEXT_SIZE, DECAPSULATION_KEY_SIZE};
 
 #[cfg(feature = "kat")]
 pub mod kat;
+#[cfg(feature = "getrandom")]
+mod os_rng;
+#[cfg(feature = "getrandom")]
+pub use os_rng::OsRng;
 
 /// Size of a recipient's public key: ML-KEM-768 (1,184) then X25519 (32).
 pub const RECIPIENT_KEY_SIZE: usize = ENCAPSULATION_KEY_SIZE;

@@ -151,8 +151,20 @@ def self_test(vectors: dict) -> int:
     return missed
 
 
+def load(name: str):
+    """A vector file, refused unless it hashes to its line in SHA256SUMS (the one list of hashes
+    the Rust tests and the wasm32 run read too)."""
+    sums = dict(reversed(l.split("  ", 1)) for l in (VECTORS / "SHA256SUMS").read_text().splitlines())
+    data = (VECTORS / name).read_bytes()
+    if name not in sums:
+        raise SystemExit(f"{name} is not in SHA256SUMS")
+    if hashlib.sha256(data).hexdigest() != sums[name]:
+        raise SystemExit(f"{name}: hash does not match SHA256SUMS")
+    return json.loads(data)
+
+
 def main() -> int:
-    vectors = {f: json.loads((VECTORS / f).read_text()) for f in FILES}
+    vectors = {f: load(f) for f in FILES}
     failures = run(vectors)
     if "--self-test" in sys.argv[1:]:
         failures += self_test(vectors)

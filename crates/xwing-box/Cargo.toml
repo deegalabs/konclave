@@ -20,11 +20,16 @@ ml-kem = { version = "=0.3.4", default-features = false }
 # which x-wing does not do.
 x25519-dalek = { version = "=3.0.0", default-features = false, features = ["static_secrets"] }
 rand_core = { version = "=0.10.1", default-features = false }
+# The operating system's randomness (`getrandom` feature, `OsRng`). The 0.2 line the workspace
+# already uses; on wasm32 the caller enables its `js` backend.
+getrandom = { version = "=0.2.17", default-features = false, optional = true }
 
 [features]
 # Deterministic entry points for the known-answer vectors (src/kat.rs). For the vectors only: the
 # wasm32 run (konclave-wasm's `hybrid` feature) and the native test of the same module.
 kat = []
+# `OsRng`: the one randomness adapter, for the wasm32 module and the native sealer alike.
+getrandom = ["dep:getrandom"]
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -32,4 +37,4 @@ serde_json = "1"
 hex = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"
 # The tests always see the `kat` module, so its native run cannot be skipped by a missing flag.
-xwing-box = { path = ".", features = ["kat"] }
+xwing-box = { path = ".", features = ["kat", "getrandom"] }

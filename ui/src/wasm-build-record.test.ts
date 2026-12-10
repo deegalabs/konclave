@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 // source and compares (scripts/build-wasm.mjs --check); this catches the same drift locally, and
 // shows that each comparison the script makes can fail.
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
-import { BEGIN, END, SOURCE_INPUTS, buildEnv, cargoConfigs, compare, configChangesBuild, refusals, outIsSafe, packageFiles, reachableLock, readRecord, sourceDigest, withRecord, workspaceSettings } from '../../scripts/build-wasm.mjs'
+import { BEGIN, END, SOURCE_INPUTS, buildEnv, cargoConfigs, compare, configChangesBuild, refusals, outIsSafe, variantFeatures, packageFiles, reachableLock, readRecord, sourceDigest, withRecord, workspaceSettings } from '../../scripts/build-wasm.mjs'
 
 type Files = Record<string, { sha256: string; bytes: number }>
 type WasmRecord = { wasm_pack?: string; source_digest?: string; files: Files }
@@ -203,6 +203,18 @@ describe('the build cannot be steered by its environment or write outside a pack
   it('reads every cargo config up to the filesystem root, and the cargo home\'s', () => {
     const list = cargoConfigs('/a/b/c', '/h/.cargo') as string[]
     for (const p of ['/h/.cargo/config.toml', '/a/b/c/.cargo/config.toml', '/a/b/.cargo/config.toml', '/a/.cargo/config', '/.cargo/config.toml']) expect(list).toContain(p)
+  })
+
+  it('builds a variant only beside the app\'s package, never in its place or as its check', () => {
+    expect(variantFeatures(['--out', '/tmp/x'])).toEqual([])
+    expect(variantFeatures(['--features', 'hybrid', '--out', '/tmp/x'])).toEqual(['hybrid'])
+    expect(variantFeatures(['--out', '/tmp/x', '--features', 'a,b_c'])).toEqual(['a', 'b_c'])
+    expect(() => variantFeatures(['--features', 'hybrid'])).toThrow(/give --out/)
+    expect(() => variantFeatures(['--features', 'hybrid', '--out', '/tmp/x', '--check'])).toThrow(/without --check/)
+    for (const bad of [[], ['--out'], ['-x'], ['hybrid;rm'], ['Hybrid'], ['a,,b']]) {
+      const argv = ['--out', '/tmp/x', '--features', ...bad.slice(0, 1)]
+      expect(() => variantFeatures(argv), JSON.stringify(bad)).toThrow(/comma-separated list/)
+    }
   })
 
   it('writes only into an empty directory or a package, never over the repository', () => {

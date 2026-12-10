@@ -182,7 +182,7 @@ jobs:
           cargo test --manifest-path vendor/tiny_http-0.12.0/Cargo.toml --locked
           cargo test --manifest-path konclave-seal/Cargo.toml --all-features
           cargo test --manifest-path crates/xwing-box/Cargo.toml --locked
-          cargo test --manifest-path konclave-wasm/Cargo.toml --features hybrid --lib hybrid_kat
+          cargo test --manifest-path konclave-wasm/Cargo.toml --features hybrid --lib
           cargo check --manifest-path konclave-seal/Cargo.toml
           cargo check --manifest-path konclave-seal/Cargo.toml --features pczt
           cargo check --manifest-path konclave-seal/Cargo.toml --features share-sig

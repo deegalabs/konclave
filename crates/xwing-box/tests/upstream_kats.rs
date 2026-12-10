@@ -12,13 +12,13 @@
 use core::convert::Infallible;
 use rand_core::{utils, TryCryptoRng, TryRng};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use x_wing::{Ciphertext, Encapsulate, KeyExport, TryDecapsulate};
 use xwing_box::{check_recipient_key, DecapsulationKey, CIPHERTEXT_SIZE, RECIPIENT_KEY_SIZE};
 
+mod pinned;
+
 const DRAFT06: &str = include_str!("vectors/xwing-draft06.json");
 const DRAFT11: &str = include_str!("vectors/xwing-draft11.json");
-const VECTORS_SHA256: &str = "409efe197550b22985b4a0419418a0c5f2c2b193426c55bd998399ec8d3e614d";
 
 #[derive(Deserialize)]
 struct Vector {
@@ -55,10 +55,6 @@ impl TryRng for Fixed {
     }
 }
 impl TryCryptoRng for Fixed {}
-
-fn sha256_hex(s: &str) -> String {
-    hex::encode(Sha256::digest(s.as_bytes()))
-}
 
 fn run(file: &str) -> usize {
     let vectors: Vec<Vector> = serde_json::from_str(file).expect("vector file parses");
@@ -99,8 +95,25 @@ fn run(file: &str) -> usize {
 
 #[test]
 fn vector_files_are_the_pinned_upstream_files() {
-    assert_eq!(sha256_hex(DRAFT06), VECTORS_SHA256);
-    assert_eq!(sha256_hex(DRAFT11), VECTORS_SHA256);
+    pinned::check("xwing-draft06.json", DRAFT06.as_bytes());
+    pinned::check("xwing-draft11.json", DRAFT11.as_bytes());
+    // Draft 11 changed no byte of the vectors.
+    assert_eq!(DRAFT06, DRAFT11);
+}
+
+/// Every file in `vectors/` is on the list, and the list names no file that is not there.
+#[test]
+fn sha256sums_lists_every_vector_file() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/vectors");
+    let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n != "SHA256SUMS")
+        .collect();
+    on_disk.sort();
+    let mut listed: Vec<String> = pinned::names().into_iter().map(String::from).collect();
+    listed.sort();
+    assert_eq!(on_disk, listed);
 }
 
 #[test]
