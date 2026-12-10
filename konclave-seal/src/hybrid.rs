@@ -177,7 +177,8 @@ fn open_box(
 ) -> Result<Zeroizing<Vec<u8>>, HybridError> {
     let pk = xwing_box::public_key(seed);
     let f = box_fields(ctx, &pk)?;
-    xwing_box::open(seed, XWING_BOX_V1, &refs(&f), sealed).map_err(from_box)
+    // Every refusal of the box (length, small order, tag) is one answer to the caller.
+    xwing_box::open(seed, XWING_BOX_V1, &refs(&f), sealed).map_err(|_| HybridError::Tampered)
 }
 
 fn device_only(ctx: &BoxContext) -> Result<(), HybridError> {
@@ -278,7 +279,7 @@ fn seal_hybrid_core(
     recipients: &[(&[u8], [u8; 32])],
     seal_for: &KeyBoxSealer<'_>,
 ) -> Result<HybridEnvelope, HybridError> {
-    if recipients.is_empty() {
+    if recipients.is_empty() || !kind.is_ascii() {
         return Err(HybridError::Context);
     }
     let mut boxes = BTreeMap::new();
@@ -511,6 +512,36 @@ mod tests {
     }
 
     #[test]
+    fn every_refusal_of_a_box_is_tampered_to_the_caller() {
+        let (seed, pk) = key(1);
+        let ctx = dev(7);
+        let good = xwing_seal_key_box(&pk, &ctx, &[9u8; 32]).unwrap();
+        let short = &good[..good.len() - 1];
+        assert_eq!(
+            xwing_open_key_box(&seed, &ctx, short).map(|p| p.to_vec()),
+            Err(HybridError::Tampered)
+        );
+        assert_eq!(
+            xwing_open_key_box(&seed, &ctx, &[]).map(|p| p.to_vec()),
+            Err(HybridError::Tampered)
+        );
+        // A small-order X25519 half: zero it in the ciphertext's tail point.
+        let mut low = good.clone();
+        let n = xwing_box::CIPHERTEXT_SIZE;
+        low[n - 32..n].fill(0);
+        assert_eq!(
+            xwing_open_key_box(&seed, &ctx, &low).map(|p| p.to_vec()),
+            Err(HybridError::Tampered)
+        );
+        let d = xwing_seal_direct(&pk, 5, CreationKind::Round2, 1, 2, b"pkg").unwrap();
+        assert_eq!(
+            xwing_open_direct(&seed, 5, CreationKind::Round2, 1, 2, &d[..d.len() - 1])
+                .map(|p| p.to_vec()),
+            Err(HybridError::Tampered)
+        );
+    }
+
+    #[test]
     fn an_envelope_seals_with_real_randomness_and_opens_for_each_recipient() {
         let ((s1, p1), (s2, p2)) = (key(1), key(2));
         let list: [(&[u8], [u8; 32]); 2] = [(&p1, [0xa1; 32]), (&p2, [0xb2; 32])];
@@ -538,6 +569,10 @@ mod tests {
         assert_eq!(seal("k", 3, &[]), Err(HybridError::Context));
         assert_eq!(seal("", 3, &[(&p1, [1; 32])]), Err(HybridError::Context));
         assert_eq!(seal("k", 0, &[(&p1, [1; 32])]), Err(HybridError::Context));
+        assert_eq!(
+            seal("k\u{e9}", 3, &[(&p1, [1; 32])]),
+            Err(HybridError::Context)
+        );
         assert_eq!(
             seal("k", 3, &[(&p1, [1; 32]), (&p1, [1; 32])]),
             Err(HybridError::Context)
