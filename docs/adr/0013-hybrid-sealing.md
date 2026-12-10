@@ -629,6 +629,40 @@ the second reader is written that way. It also refines D-B in the places named b
   note commitments rest on discrete logarithms over the Pasta curves, so such an adversary could
   forge spends without any key, sealed or not. What is worth sealing hybrid is `S`, the viewing key,
   memos and the content of signing requests.
+- **The Konclave vector's bytes, for a reader to check against** (`box-konclave.json`, inputs in its
+  file). The device box's derivation info, for family `sign-request`, version 3, recipient id the
+  bytes `0x20` to `0x3f`, and the `fp` of the first neutral vector's key:
+  ```
+  00000016 6b6f6e636c6176652d7877696e672d626f782d763100   label (22)
+  0000000c 7369676e2d72657175657374                       family "sign-request"
+  00000004 00000003                                       version 3
+  00000020 202122232425262728292a2b2c2d2e2f
+           303132333435363738393a3b3c3d3e3f               recipient id
+  00000008 2e816deebcd76c5c                               fp
+  ```
+  The creation box's, for protocol 5, kind `r2`, from 1, to 2, sealed to the second neutral key:
+  ```
+  00000016 6b6f6e636c6176652d7877696e672d626f782d763100   label (22)
+  00000008 6372656174696f6e                               family "creation"
+  00000004 00000005                                       version 5
+  00000020 c42ba5f8430d7d2c83739338203819f0
+           90e8303ce9c8b02107c272bfa5376916               SHA-256(xwing_pk)
+  00000002 7232                                           kind "r2"
+  00000002 0001                                           from 1
+  00000002 0002                                           to 2
+  00000008 c42ba5f8430d7d2c                               fp
+  ```
+  The envelope's body associated data, for kind `net-sign-request-v3`, two ids (the bytes `0x00` to
+  `0x1f` sorts before `0x20` to `0x3f`) and the commit to the body key `0x60` to `0x7f`:
+  ```
+  00000013 6e65742d7369676e2d726571756573742d7633         kind
+  00000020 000102030405060708090a0b0c0d0e0f
+           101112131415161718191a1b1c1d1e1f               id 1
+  00000020 202122232425262728292a2b2c2d2e2f
+           303132333435363738393a3b3c3d3e3f               id 2
+  00000020 810a7530892932a65453ef1c8598a97e
+           60abaadc3a5d455fd44560bb49577c11               commit
+  ```
 - **A refinement of D-B, recorded late.** D-B says the carried `fp` "is bound by the derivation, so a
   changed `fp` makes the box fail to open". The effect holds; since Amendment 2 the mechanism on the
   opening side is that the opener derives with its own key's `fp` and refuses a carried one that
