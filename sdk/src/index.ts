@@ -15,9 +15,10 @@
  *                 member's share without touching the group key.
  *
  * HONESTY NOTE. Konclave does NOT reimplement the cryptography. The primitives here are the
- * Zcash Foundation's `reddsa`/`frost` (rerandomized redpallas) and the `orchard` crate,
- * compiled to WebAssembly. This SDK is the human/integration layer: a clean surface a wallet
- * can call. All credit for the crypto goes to the Zcash Foundation.
+ * Zcash Foundation's `reddsa`/`frost` (rerandomized redpallas) and the zcash org's `orchard`
+ * crate, compiled to WebAssembly. This SDK is the human/integration layer: a clean surface a wallet
+ * can call. All credit for the crypto goes to the Zcash Foundation and to the maintainers of the
+ * zcash org's crates.
  *
  * TRANSPORT-AGNOSTIC. This SDK moves only bytes. It does not open sockets. You choose how the
  * public/sealed wire bytes travel between devices (a relay, WebRTC, QR codes, copy-paste).
