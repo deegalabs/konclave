@@ -49,7 +49,9 @@ pub fn xwing_public_key(seed: [u8; 32]) -> [u8; RECIPIENT_KEY_SIZE] {
 }
 
 /// Seals a box with the 64-byte `eseed` and the 24-byte `nonce` as its only randomness, in that
-/// order, and checks that the sealer asked for exactly those 88 bytes.
+/// order, and checks that the sealer asked for exactly those 88 bytes. `forged_fp`, when given,
+/// replaces the recipient key's fingerprint on the wire and in the derivation, to build the box a
+/// forger would send; an honest box passes `None`.
 ///
 /// # Errors
 /// What [`crate::seal`] returns.
@@ -60,12 +62,14 @@ pub fn seal_with(
     plaintext: &[u8],
     eseed: &[u8; 64],
     nonce: &[u8; crate::NONCE_SIZE],
+    forged_fp: Option<[u8; crate::FP_SIZE]>,
 ) -> Result<alloc::vec::Vec<u8>, crate::BoxError> {
     let mut bytes = [0u8; 64 + crate::NONCE_SIZE];
     bytes[..64].copy_from_slice(eseed);
     bytes[64..].copy_from_slice(nonce);
     let mut rng = Fixed(&bytes);
-    let sealed = crate::seal_with_rng(&mut rng, recipient_key, label, fields, plaintext)?;
+    let sealed =
+        crate::seal_with_rng(&mut rng, recipient_key, label, fields, plaintext, forged_fp)?;
     assert!(
         rng.0.is_empty(),
         "the sealer used less randomness than a box takes"

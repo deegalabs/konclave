@@ -11,7 +11,10 @@ publish = false
 # decision, not a routine bump: re-run the known-answer vectors and the second reader first.
 [dependencies]
 # X-Wing (MLKEM768-X25519), draft 06 as implemented; draft 11 carries the same vectors byte for byte.
-# `zeroize` is on so the encapsulation randomness and the ML-KEM and X25519 secrets are wiped.
+# `zeroize` is on so x-wing wipes what its own `zeroize` feature covers (its decapsulation key and
+# encapsulation randomness; the wiping inside ml-kem was not re-read). It does not reach every copy:
+# HKDF's internal key, the shared key x-wing returns and the stack copies of a seed are not wiped.
+# This crate wipes the shared secret, the derived box key and the opened plaintext it returns.
 x-wing = { version = "=0.1.1", default-features = false, features = ["zeroize"] }
 # Not called directly: pinned here so the version x-wing resolves is the one the vectors were run on.
 ml-kem = { version = "=0.3.4", default-features = false }

@@ -10,8 +10,10 @@
 #
 # It also opens the box vectors (box-neutral.json, box-refusal.json): HKDF-SHA256 from RFC 5869 over
 # the standard library's HMAC, and XChaCha20-Poly1305 written here from RFC 8439 and
-# draft-irtf-cfrg-xchacha-03, with the box layout and the length-prefixed derivation inputs read from
-# docs/adr/0013-hybrid-sealing.md (decision D-B).
+# draft-irtf-cfrg-xchacha-03. The box layout and the order of the derivation inputs (the label and each
+# field length-prefixed, the fingerprint last) follow the crate, as docs/adr/0013-hybrid-sealing.md
+# records them in its second amendment: this reader checks the primitives independently, not that
+# layout, which it shares with the Rust by construction.
 #
 # Requirements: Python 3.9+ and kyber-py 1.0.1, installed by hash:
 #   python3 -m venv .venv-xwing
@@ -207,11 +209,15 @@ def open_box(seed: bytes, label: bytes, fields: list, box: bytes):
     ct, fp = box[:XWING_CT], box[XWING_CT:XWING_CT + FP]
     nonce, body = box[XWING_CT + FP:XWING_CT + FP + NONCE], box[XWING_CT + FP + NONCE:]
     _, dk_m, sk_x, pk_x = expand(seed)
+    own_fp = hashlib.sha256(public_key(seed)).digest()[:FP]
     ss_x = x25519(sk_x, ct[MLKEM_CT:])
     if ss_x == bytes(32):
         return None, "small_order"
     ss = combiner(ML_KEM_768.decaps(dk_m, ct[:MLKEM_CT]), ss_x, ct[MLKEM_CT:], pk_x)
-    key = hkdf_sha256(ss, encode_fields(label, fields + [fp]))
+    # The key comes from this seed's own fingerprint; a box naming another key is refused.
+    if fp != own_fp:
+        return None, "tampered"
+    key = hkdf_sha256(ss, encode_fields(label, fields + [own_fp]))
     pt = xchacha20poly1305_open(key, nonce, body)
     return (pt, None) if pt is not None else (None, "tampered")
 
@@ -228,8 +234,6 @@ def check_box(v: dict) -> list:
     ct, _ = encapsulate(pk, bytes.fromhex(v["eseed"]))
     if box[:XWING_CT] != ct:
         bad.append("ciphertext")
-    if box[XWING_CT:XWING_CT + FP] != hashlib.sha256(pk).digest()[:FP]:
-        bad.append("fp")
     if box[XWING_CT + FP:XWING_CT + FP + NONCE].hex() != v["nonce"]:
         bad.append("nonce")
     pt, why = open_box(seed, label, fields, box)
@@ -247,8 +251,8 @@ def check_refusal(v: dict) -> list:
 def run_boxes(boxes: dict) -> int:
     failures = 0
     neutral, refusal = boxes[BOX_FILES[0]]["vectors"], boxes[BOX_FILES[1]]["vectors"]
-    if len(neutral) != 3 or len(refusal) != 9:
-        print(f"box vectors: expected 3 and 9, found {len(neutral)} and {len(refusal)}")
+    if len(neutral) != 3 or len(refusal) != 11:
+        print(f"box vectors: expected 3 and 11, found {len(neutral)} and {len(refusal)}")
         failures += 1
     for i, v in enumerate(neutral):
         bad = check_box(v)
@@ -262,13 +266,21 @@ def run_boxes(boxes: dict) -> int:
 
 
 def self_test_boxes(boxes: dict) -> int:
-    """A changed byte in a neutral box, or a changed expected refusal, must be caught."""
+    """A changed byte in a neutral box, a changed expected plaintext, a box naming another key, or a
+    changed expected refusal, must be caught."""
     missed = 0
     v0, r0 = boxes[BOX_FILES[0]]["vectors"][0], boxes[BOX_FILES[1]]["vectors"][-1]
     b = bytearray.fromhex(v0["box"])
     b[-1] ^= 1
     if not check_box({**v0, "box": b.hex()}):
         print("self-test: a changed box was not caught")
+        missed += 1
+    if not check_box({**v0, "plaintext": "00" + v0["plaintext"]}):
+        print("self-test: a changed plaintext was not caught")
+        missed += 1
+    forged = next(r for r in boxes[BOX_FILES[1]]["vectors"] if r["name"].startswith("fingerprint of"))
+    if check_refusal({**forged, "refusal": "small_order"}) == []:
+        print("self-test: the forged fingerprint was not refused as tampered")
         missed += 1
     if not check_refusal({**r0, "refusal": "tampered"}):
         print("self-test: a changed refusal was not caught")

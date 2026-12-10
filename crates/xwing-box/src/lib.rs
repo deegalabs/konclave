@@ -159,6 +159,8 @@ fn box_key(
 }
 
 /// Seals with the randomness `rng` gives: 64 bytes for the encapsulation, then the nonce.
+/// `forged_fp` exists only so the known-answer module can build a box that names another key; every
+/// other caller passes `None`.
 #[cfg(any(feature = "getrandom", feature = "kat"))]
 pub(crate) fn seal_with_rng<R: rand_core::CryptoRng + ?Sized>(
     rng: &mut R,
@@ -166,6 +168,7 @@ pub(crate) fn seal_with_rng<R: rand_core::CryptoRng + ?Sized>(
     label: &[u8],
     fields: &[&[u8]],
     plaintext: &[u8],
+    forged_fp: Option<[u8; FP_SIZE]>,
 ) -> Result<Vec<u8>, BoxError> {
     use x_wing::Encapsulate;
     encode_fields(label, fields)?;
@@ -174,7 +177,7 @@ pub(crate) fn seal_with_rng<R: rand_core::CryptoRng + ?Sized>(
     let ss = Zeroizing::new(<[u8; 32]>::from(ss));
     let mut nonce = [0u8; NONCE_SIZE];
     rng.fill_bytes(&mut nonce);
-    let fp = fingerprint(recipient_key);
+    let fp = forged_fp.unwrap_or_else(|| fingerprint(recipient_key));
     let key = box_key(ss.as_ref(), label, fields, &fp)?;
     let sealed = XChaCha20Poly1305::new(Key::from_slice(key.as_ref()))
         .encrypt(
@@ -205,7 +208,7 @@ pub fn seal(
     fields: &[&[u8]],
     plaintext: &[u8],
 ) -> Result<Vec<u8>, BoxError> {
-    seal_with_rng(&mut OsRng, recipient_key, label, fields, plaintext)
+    seal_with_rng(&mut OsRng, recipient_key, label, fields, plaintext, None)
 }
 
 /// Opens a box with the recipient's 32-byte seed, under the label and fields it was sealed with.
@@ -218,7 +221,7 @@ pub fn open(
     label: &[u8],
     fields: &[&[u8]],
     sealed: &[u8],
-) -> Result<Vec<u8>, BoxError> {
+) -> Result<Zeroizing<Vec<u8>>, BoxError> {
     encode_fields(label, fields)?;
     if sealed.len() < OVERHEAD {
         return Err(BoxError::Length);
@@ -231,7 +234,14 @@ pub fn open(
         .try_decapsulate(&ct)
         .map_err(|_| BoxError::SmallOrder)?;
     let ss = Zeroizing::new(<[u8; 32]>::from(ss));
-    let key = box_key(ss.as_ref(), label, fields, fp)?;
+    // The key is derived from this seed's own fingerprint, never from the one on the wire, so a box
+    // sealed under a fingerprint of another key does not open even when its tag matches that
+    // fingerprint; a box naming another key is refused like any other changed byte.
+    let own_fp = fingerprint(&public_key(seed));
+    if fp != own_fp {
+        return Err(BoxError::Tampered);
+    }
+    let key = box_key(ss.as_ref(), label, fields, &own_fp)?;
     XChaCha20Poly1305::new(Key::from_slice(key.as_ref()))
         .decrypt(
             XNonce::from_slice(nonce),
@@ -240,5 +250,6 @@ pub fn open(
                 aad: b"",
             },
         )
+        .map(Zeroizing::new)
         .map_err(|_| BoxError::Tampered)
 }
