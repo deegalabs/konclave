@@ -36,9 +36,9 @@ coordinator (`helper-server/`), the relay (`relay-server/`), the browser signer
 (`konclave-wasm/`), the shared crates `konclave-seal/` and `konclave-http/`, the SDK
 (`sdk/`), and the MCP server (`mcp-server/`).
 
-Out of scope: the upstream tools and libraries. That means the Zcash Foundation's `frost`, `frostd`,
-`frost-client` and `zcash-sign`, and the zcash org's `zcash-devtool` and `librustzcash`. Report those
-to their maintainers.
+Out of scope: the upstream tools and libraries. That includes the Zcash Foundation's `frost`,
+`reddsa`, `frostd`, `frost-client` and `zcash-sign`, and the `zcash` GitHub organisation's `orchard`,
+`zcash-devtool` and `librustzcash`. Report those to their maintainers.
 
 ## Our practices
 
