@@ -647,10 +647,15 @@ mod tests {
     /// sits once in the PCZT's global section, as a postcard varint (5 bytes for either id), so the
     /// patch changes no length. The proofs and the signatures do not depend on it; the sighash does.
     fn as_nu7(bytes: &[u8]) -> Vec<u8> {
-        let (nu6_3, nu7) = (
-            [0xdb, 0xac, 0x94, 0xbd, 0x03],
-            [0xd9, 0x95, 0xe4, 0xb8, 0x07],
-        );
+        let nu7 = [0xd9, 0x95, 0xe4, 0xb8, 0x07];
+        let at = nu6_3_branch_at(bytes);
+        [&bytes[..at], &nu7[..], &bytes[at + 5..]].concat()
+    }
+
+    /// Where the NU6.3 branch id (a 5-byte postcard varint) sits in a fixture. It
+    /// occurs once, in the global section.
+    fn nu6_3_branch_at(bytes: &[u8]) -> usize {
+        let nu6_3 = [0xdb, 0xac, 0x94, 0xbd, 0x03];
         let at: Vec<usize> = bytes
             .windows(5)
             .enumerate()
@@ -662,7 +667,7 @@ mod tests {
             1,
             "the NU6.3 branch id occurs once in the fixture"
         );
-        [&bytes[..at[0]], &nu7[..], &bytes[at[0] + 5..]].concat()
+        at[0]
     }
 
     #[test]
@@ -707,6 +712,56 @@ mod tests {
             IW_SIGNED,
             "injecting the aggregate signature must reproduce the exact signed PCZT",
         );
+    }
+
+    /// The proven Ironwood fixture with `Global.tx_modifiable` set to `flags`. The fixture carries 0,
+    /// which is what an IO Finalizer leaves, so a test of the Signer's update needs the bits set first.
+    /// The flags are a raw byte after the branch id, the optional lock time, the expiry height and the
+    /// coin type (postcard varints), so the patch changes no length.
+    fn with_tx_modifiable(bytes: &[u8], flags: u8) -> Vec<u8> {
+        let mut at = nu6_3_branch_at(bytes) + 5;
+        let skip_varint = |at: &mut usize| {
+            while bytes[*at] & 0x80 != 0 {
+                *at += 1;
+            }
+            *at += 1;
+        };
+        if bytes[at] == 1 {
+            at += 1;
+            skip_varint(&mut at); // fallback_lock_time
+        } else {
+            at += 1;
+        }
+        skip_varint(&mut at); // expiry_height
+        skip_varint(&mut at); // coin_type
+        let mut out = bytes.to_vec();
+        out[at] = flags;
+        assert_eq!(
+            *parse(&out).global().tx_modifiable(),
+            flags,
+            "the patched byte is the flags field"
+        );
+        out
+    }
+
+    /// ZIP 374: "Having produced a signature, the Signer MUST update `Global.tx_modifiable` as
+    /// specified in that field's description." A shielded signature commits to every input and
+    /// output, so bits 0 (transparent inputs), 1 (transparent outputs) and 7 (shielded) go to 0. Bit
+    /// 2 (a SIGHASH_SINGLE input is present) is not a Signer's to clear and stays as it was.
+    #[test]
+    fn inject_clears_the_modifiable_flags_zip_374_asks_a_signer_to_clear() {
+        let all = 0b1000_0111;
+        let signed = inject_sigs(
+            parse(&with_tx_modifiable(IW_PROVEN, all)),
+            &[(0, sig64(IW_SIG0))],
+        )
+        .unwrap();
+        let global = signed.global();
+        assert!(!global.inputs_modifiable(), "bit 0");
+        assert!(!global.outputs_modifiable(), "bit 1");
+        assert!(!global.shielded_modifiable(), "bit 7");
+        assert!(global.has_sighash_single(), "bit 2 is left alone");
+        assert_eq!(*global.tx_modifiable(), 0b0000_0100);
     }
 
     #[test]
