@@ -278,6 +278,8 @@ fn the_scan_sees_every_spelling() {
         "type K = <<D as x_wing::Decapsulator>::Kem as Kem>::DecapsulationKey;",
         "type K = <x_wing::XWingKem as Kem>::DecapsulationKey;",
         "use ml_kem::{Kem}; fn dk<E: Encapsulate<Kem = K>, K: Kem>() -> K::DecapsulationKey {}",
+        "fn dk<K>() -> K::DecapsulationKey where K: Kem {}",
+        "fn dk<K: Kem + Clone>() -> K::DecapsulationKey {}",
         "type K = <XWingKem as Foo>::DecapsulationKey;",
         "macro_rules! k { ($i:ident) => { x_wing::$i }; }",
         "#[path = \"../other.rs\"] mod other;",
