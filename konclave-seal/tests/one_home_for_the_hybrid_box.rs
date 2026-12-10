@@ -60,7 +60,7 @@ fn box_uses(text: &str) -> Vec<String> {
         let mut rest = flat.as_str();
         while let Some(at) = rest.find(prefix) {
             let tail = &rest[at + prefix.len()..];
-            let group = &tail[..tail.find('}').unwrap_or(tail.len())];
+            let group = &tail[..group_end(tail)];
             let head = &prefix[..prefix.len() - 1];
             for w in words(group) {
                 if names.contains(&w) {
@@ -73,12 +73,43 @@ fn box_uses(text: &str) -> Vec<String> {
             rest = tail;
         }
     }
-    for alias in ["xwing_box as", "xwing_box::{self as", "xwing_box::{self,"] {
-        if flat.contains(alias) {
-            found.push(alias.to_string());
+    // An alias of the crate or of the home's module, by `as` or by `{self as ..}`: words, so
+    // `xwing_open_hybrid as` is not `hybrid as`.
+    let ws = words(&flat);
+    for (i, w) in ws.iter().enumerate() {
+        if (*w == "xwing_box" || *w == "hybrid") && ws.get(i + 1) == Some(&"as") {
+            found.push(format!("{w} as"));
+        }
+    }
+    for prefix in ["xwing_box::{", "hybrid::{"] {
+        let mut rest = flat.as_str();
+        while let Some(at) = rest.find(prefix) {
+            let tail = &rest[at + prefix.len()..];
+            if words(&tail[..group_end(tail)]).contains(&"self") {
+                found.push(format!("{prefix}self"));
+            }
+            rest = tail;
         }
     }
     found
+}
+
+/// Where the brace group that `tail` opens closes, nested groups included.
+fn group_end(tail: &str) -> usize {
+    let mut depth = 1usize;
+    for (i, c) in tail.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => {}
+        }
+    }
+    tail.len()
 }
 
 /// What in `text` names an envelope opener: the name itself, or an `as` alias of it.
@@ -105,7 +136,9 @@ fn renamed_box(manifest: &str) -> Vec<String> {
     manifest
         .lines()
         .filter(|l| !l.trim_start().starts_with('#'))
-        .filter(|l| l.contains("package") && l.contains("\"xwing-box\""))
+        .filter(|l| {
+            l.contains("package") && (l.contains("\"xwing-box\"") || l.contains("'xwing-box'"))
+        })
         .map(|l| l.trim().to_string())
         .collect()
 }
@@ -275,11 +308,22 @@ fn the_scans_would_see_a_violation() {
     assert!(
         !renamed_box(r#"xb = { package = "xwing-box", path = "../crates/xwing-box" }"#).is_empty()
     );
+    assert!(
+        !renamed_box("xb = { package = 'xwing-box', path = '../crates/xwing-box' }").is_empty()
+    );
     assert!(renamed_box(r#"xwing-box = { path = "../crates/xwing-box" }"#).is_empty());
+    // A nested group, and the home's module aliased.
+    assert!(!seen("use xwing_box::{kat::{seal_with, xwing_public_key}, open};").is_empty());
+    assert!(!seen("use konclave_seal::hybrid as h;").is_empty());
+    assert!(!seen("use konclave_seal::hybrid::{self as h};").is_empty());
+    assert!(!seen("use konclave_seal::{hybrid as h, domains};").is_empty());
+    assert!(seen("use konclave_seal::hybrid::xwing_open_hybrid;").is_empty());
     // The vector runner may reach the deterministic entry points, and nothing else of the box.
     let runner = |s: &str| runner_offences(&box_uses(s));
     assert!(runner("xwing_box::kat::seal_with(a)").is_empty());
     assert!(runner("konclave_seal::hybrid::kat::seal_hybrid_with(a)").is_empty());
     assert!(!runner("xwing_box::open(&seed, L, &f, &s)").is_empty());
     assert!(!runner("xwing_box::seal(pk, L, &f, m)").is_empty());
+    assert!(!runner("use xwing_box::{kat::{seal_with, xwing_public_key}, open};").is_empty());
+    assert!(!runner("use konclave_seal::hybrid as h; h::kat::open_key_box(a)").is_empty());
 }
