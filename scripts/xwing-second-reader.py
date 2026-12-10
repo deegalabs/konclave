@@ -407,9 +407,14 @@ def open_envelope(seed: bytes, my_id: bytes, family: str, version: int, envelope
     boxes = envelope["boxes"]
     if my_id not in boxes:
         return None, "not_a_recipient"
-    body_key, refusal = open_box(seed, XWING_BOX_V1, device_fields(family, version, my_id), boxes[my_id])
+    # Past that one answer, every refusal is "tampered" to the caller (Amendment 3), the kind's
+    # included: not empty, ASCII, the rule the sealer holds.
+    kind = envelope["kind"]
+    if not kind or not kind.isascii():
+        return None, "tampered"
+    body_key, _ = open_box(seed, XWING_BOX_V1, device_fields(family, version, my_id), boxes[my_id])
     if body_key is None:
-        return None, refusal
+        return None, "tampered"
     if len(body_key) != 32:
         return None, "tampered"
     if not hmac.compare_digest(body_commit(body_key), envelope["commit"]):
@@ -417,7 +422,7 @@ def open_envelope(seed: bytes, my_id: bytes, family: str, version: int, envelope
     aad = body_aad(envelope["kind"], list(boxes.keys()), envelope["commit"])
     body = envelope["body"]
     if len(body) < NONCE_LEN + TAG_LEN:
-        return None, "length"
+        return None, "tampered"
     pt = xchacha20poly1305_open(body_key, body[:NONCE_LEN], body[NONCE_LEN:], aad)
     return (pt, None) if pt is not None else (None, "tampered")
 
@@ -559,14 +564,18 @@ def self_test_konclave(neutral: list) -> int:
 
     def must_refuse(what: str, env: dict, family=e["family"], version=e["version"]):
         nonlocal missed
-        pt, _ = open_envelope(a_seed, a_id, family, version, env)
-        if pt is not None:
-            print(f"self-test: {what} was not caught")
+        pt, why = open_envelope(a_seed, a_id, family, version, env)
+        if pt is not None or why != "tampered":
+            print(f"self-test: {what} was not refused as tampered ({why})")
             missed += 1
 
     base = envelope_from(e)
     must_refuse("a changed commit byte", {**base, "commit": flip(e["commit"], 5)})
     must_refuse("a changed kind", {**base, "kind": e["kind"][:-1] + "4"})
+    must_refuse("an empty kind", {**base, "kind": ""})
+    must_refuse("a non-ASCII kind", {**base, "kind": e["kind"] + "\u00e9"})
+    must_refuse("a short box", {**base, "boxes": {**base["boxes"], a_id: base["boxes"][a_id][:1100]}})
+    must_refuse("a short body", {**base, "body": base["body"][:NONCE_LEN]})
     must_refuse("a changed box byte", {**base, "boxes": {**base["boxes"], a_id: flip(a["box"], -3)}})
     must_refuse("a changed body byte", {**base, "body": flip(e["body"], NONCE_LEN + 2)})
     must_refuse("a changed body nonce byte", {**base, "body": flip(e["body"], 0)})
