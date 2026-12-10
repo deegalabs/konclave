@@ -20,18 +20,34 @@ pub enum Family {
     PrfWrap,
 }
 
+/// Every family with the word a caller outside Rust asks by. [`Family::name`] and
+/// [`Family::from_name`] both read this table, so they cannot drift apart.
+const NAMES: [(Family, &str); 6] = [
+    (Family::SignRequest, "sign-request"),
+    (Family::UfvkAnswer, "ufvk-answer"),
+    (Family::VaultExport, "vault-export"),
+    (Family::VaultRecord, "vault-record"),
+    (Family::LocalStore, "local-store"),
+    (Family::PrfWrap, "prf-wrap"),
+];
+
+/// The word a creation box carries where a device box carries its family name (ADR-0013
+/// Amendment 3). It is not a family: creation boxes have no registry entry of their own.
+pub const CREATION_FAMILY_WORD: &str = "creation";
+
 impl Family {
     /// The name a caller outside Rust asks by: one fixed word per family.
     pub fn from_name(name: &str) -> Option<Family> {
-        Some(match name {
-            "sign-request" => Family::SignRequest,
-            "ufvk-answer" => Family::UfvkAnswer,
-            "vault-export" => Family::VaultExport,
-            "vault-record" => Family::VaultRecord,
-            "local-store" => Family::LocalStore,
-            "prf-wrap" => Family::PrfWrap,
-            _ => return None,
-        })
+        NAMES.iter().find(|(_, n)| *n == name).map(|(f, _)| *f)
+    }
+
+    /// The inverse of [`Family::from_name`].
+    pub fn name(self) -> &'static str {
+        NAMES
+            .iter()
+            .find(|(f, _)| *f == self)
+            .map(|(_, n)| *n)
+            .expect("every family is in NAMES")
     }
 }
 
@@ -374,6 +390,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_family_name_round_trips_for_every_family() {
+        assert_eq!(NAMES.len(), ALL.len());
+        for s in &ALL {
+            let name = s.family.name();
+            assert_eq!(Family::from_name(name), Some(s.family), "{name}");
+        }
+        assert_eq!(Family::SignRequest.name(), "sign-request");
+        assert_eq!(Family::PrfWrap.name(), "prf-wrap");
+        assert_eq!(Family::from_name(CREATION_FAMILY_WORD), None);
     }
 
     #[test]
