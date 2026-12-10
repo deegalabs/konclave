@@ -46,9 +46,13 @@ pasta_curves_orchard = { package = "pasta_curves", version = "0.6.1", default-fe
 # `getrandom` is its operating-system randomness; the `kat` feature adds its deterministic entry
 # points for the vectors. Neither feature is on by default and no product crate turns them on.
 xwing-box = { path = "../crates/xwing-box", optional = true, features = ["getrandom"] }
+# Only for `hybrid`: the opened plaintext is wiped on drop, and the body commitment is compared in
+# constant time. Both are already in the workspace lock.
+zeroize = { version = "1", default-features = false, features = ["alloc"], optional = true }
+subtle = { version = "2", default-features = false, optional = true }
 
 [features]
-hybrid = ["dep:xwing-box"]
+hybrid = ["dep:xwing-box", "dep:zeroize", "dep:subtle"]
 kat = ["hybrid", "xwing-box/kat"]
 pczt = ["dep:orchard", "dep:ff", "dep:pczt"]
 share-sig = ["dep:reddsa", "dep:pasta_curves", "dep:ed25519-dalek"]

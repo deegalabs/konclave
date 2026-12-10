@@ -15,6 +15,9 @@ pub mod proposal;
 pub mod sign_request;
 pub mod ufvk;
 
+#[cfg(feature = "hybrid")]
+pub mod hybrid;
+
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
