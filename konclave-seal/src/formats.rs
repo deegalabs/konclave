@@ -402,6 +402,10 @@ mod tests {
         assert_eq!(Family::SignRequest.name(), "sign-request");
         assert_eq!(Family::PrfWrap.name(), "prf-wrap");
         assert_eq!(Family::from_name(CREATION_FAMILY_WORD), None);
+        // A name is the whole word: no prefix, extension or case variant of one is a family.
+        for near in ["", "sign", "sign-request-v3", "Sign-Request", "prf-wrap "] {
+            assert_eq!(Family::from_name(near), None, "{near:?}");
+        }
     }
 
     #[test]
