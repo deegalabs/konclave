@@ -598,12 +598,16 @@ the second reader is written that way. It also refines D-B in the places named b
   the body, the commit and the boxes keyed by recipient id; its JSON spelling belongs to each
   family's writer (slice 8 and on), which refuses, as `tampered`, box keys that are not 64 lower-case
   hex or that name one id twice.
-- **Opening an envelope**, in this order: open this device's box under the one set of fields its
-  family fixes, which gives `K` (32 bytes, else `tampered`); recompute the commit from `K` and compare
+- **Opening an envelope**, in this order: check the kind by the sealer's rule (not empty, ASCII,
+  else `tampered`); open this device's box under the one set of fields its family fixes, which gives
+  `K` (32 bytes, else `tampered`); recompute the commit from `K` and compare
   it with the carried one in constant time, refusing a difference as `tampered`, before the body is
   touched; rebuild the associated data from the kind, the ids of the boxes the envelope carries and
   the commit; open the body. A body moved under another box set, another kind or another commit does
-  not open. An envelope with no box for this device is refused before anything is opened.
+  not open. An envelope with no box for this device is refused before anything is opened. Past that
+  answer, every refusal that comes from what the envelope carries is `tampered`; a context the
+  caller passes wrong (a version 0, a field too long) is a caller error, `context`, and depends on
+  no carried byte.
 - **Opening a creation box:** the opener computes its recipient id from its own key, as it does `fp`,
   and takes `from` from the room sender, never from a field it is handed. Every refusal of the box
   (length, small order, tag) is `tampered` to the caller, as in D-C.

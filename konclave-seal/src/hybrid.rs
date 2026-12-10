@@ -147,7 +147,9 @@ fn body_aad<'a>(
     xwing_box::encode_fields(kind.as_bytes(), &fields).map_err(from_box)
 }
 
-/// A box's whole HKDF `info`: the label, the fields, then the key's fingerprint.
+/// A box's whole HKDF `info`: the label, the fields, then the key's fingerprint. `xwing_box` builds
+/// the same inside; this copy serves the vectors (`kat::info`) and stays apart so the box does not
+/// export its layout. The Konclave vector and the second reader bind the two.
 fn box_info(ctx: &BoxContext, pk: &[u8]) -> Result<Vec<u8>, HybridError> {
     let mut f = box_fields(ctx, pk)?;
     f.push(xwing_box::fingerprint(pk).to_vec());
