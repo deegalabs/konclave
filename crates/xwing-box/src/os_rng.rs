@@ -5,7 +5,7 @@ use core::convert::Infallible;
 use rand_core::{utils, TryCryptoRng, TryRng};
 
 /// The operating system's randomness, through getrandom 0.2 (on wasm32 its `js` backend,
-/// `crypto.getRandomValues`, which the caller enables). An adapter to rand_core 0.10 rather than a
+/// `crypto.getRandomValues`, which this crate's manifest enables for wasm32). An adapter to rand_core 0.10 rather than a
 /// fourth `getrandom` version in the workspace. One adapter for every caller: the wasm32 module and
 /// the native sealer take it from here, so the box has a single source of randomness.
 ///

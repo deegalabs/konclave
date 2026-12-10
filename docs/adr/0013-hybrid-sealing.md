@@ -444,7 +444,7 @@ rather than left to the code.
 - **The RNG on native and wasm32.** The RNG `x-wing` is given is `xwing_box::OsRng`, behind the
   crate's `getrandom` feature, so the native sealer of slice 3 and the module use one source. It
   implements `rand_core 0.10` over the `getrandom 0.2` the module already links (`js` backend,
-  `crypto.getRandomValues`, on wasm32, which the caller enables; the OS source natively). No new
+  `crypto.getRandomValues`, on wasm32, which `xwing-box`'s own manifest enables; the OS source natively). No new
   `getrandom` version enters the module. A failure of the source panics, because `rand_core 0.10`'s infallible
   RNG trait has no error to return, and a box sealed without randomness is worse than a refusal.
 - **What the allowlist covers in the module.** The duplicates the `hybrid` feature adds to the module
@@ -453,7 +453,7 @@ rather than left to the code.
   adds any other second copy, on native or wasm32. The lock-wide allowlist names seven crates: these
   three, plus `crypto-common`, `cpufeatures`, `rand_core` and `getrandom`, which the workspace already
   carried in two or three versions.
-- **The second reader.** The gate row asks for "a short script in a different language over a
+- **The second reader.** The gate row asked for "a short script in a different language over a
   reference X-Wing implementation". The script built (`scripts/xwing-second-reader.py`) is not over
   the reference: it writes the X-Wing key derivation, encapsulation, decapsulation and combiner, and
   RFC 7748's X25519, from the draft's text, and runs ML-KEM-768 through `kyber-py` 1.0.1 (pure Python,
@@ -467,7 +467,7 @@ rather than left to the code.
   for the walk. Until then the gate is the `xwing-box` tests, the wasm32 vitest run and the second
   reader, all three reading the vector files against one list of hashes,
   `crates/xwing-box/tests/vectors/SHA256SUMS`. They run in one CI job, `Hybrid box (vectors on
-  wasm32, second reader)`, with the Rust tests also in the workspace job. That job blocks a merge
+  wasm32, second reader)`; the Rust tests also run in the workspace job. That job blocks a merge
   only as a required check: ratifying this amendment makes it one on `staging` and `main`, set once
   slice 2 is merged; until then it is not a merge gate. From slice 3 the same job also runs the walk
   (`cargo test -p konclave-seal` over `HYBRID_PRIMITIVES`), so the walk and the second reader keep

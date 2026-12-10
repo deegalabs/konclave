@@ -175,11 +175,44 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Spellings that reach a type without naming it after `x_wing::`: the KEM's associated types
+/// (`<... as x_wing::Decapsulator>::Kem` leads to the accepting key through allowed names only),
+/// macros that paste an identifier, and source pulled from elsewhere.
+const REFUSED_TOKENS: &[&str] = &[
+    "::Kem",
+    "Kem>",
+    "XWingKem",
+    "macro_rules!",
+    "#[path",
+    "include!",
+];
+
 fn refused(src: &str) -> Vec<String> {
-    x_wing_items(src)
+    let code = code_only(src);
+    let mut bad: Vec<String> = x_wing_items(src)
         .into_iter()
         .filter(|i| !ALLOWED.contains(&i.as_str()))
-        .collect()
+        .collect();
+    bad.extend(
+        REFUSED_TOKENS
+            .iter()
+            .filter(|t| code.contains(**t))
+            .map(|t| t.to_string()),
+    );
+    bad
+}
+
+/// A renamed dependency would hide `x_wing` under another name from the scan above.
+#[test]
+fn the_manifest_renames_no_dependency() {
+    let manifest =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
+    let renames: Vec<&str> = manifest
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter(|l| l.replace(' ', "").contains("package="))
+        .collect();
+    assert!(renames.is_empty(), "a dependency is renamed: {renames:?}");
 }
 
 #[test]
@@ -218,6 +251,11 @@ fn the_scan_sees_every_spelling() {
         "/* x_wing::Ciphertext */ let k = x_wing::DecapsulationKey::new();",
         "let r = r#\"//\"#; let k = x_wing::DecapsulationKey::new();",
         "let c = '\"'; let k = x_wing::DecapsulationKey::new();",
+        "type K = <<D as x_wing::Decapsulator>::Kem as Kem>::DecapsulationKey;",
+        "type K = <x_wing::XWingKem as Kem>::DecapsulationKey;",
+        "macro_rules! k { ($i:ident) => { x_wing::$i }; }",
+        "#[path = \"../other.rs\"] mod other;",
+        "include!(\"other.rs\");",
     ] {
         assert!(!refused(evasion).is_empty(), "not caught: {evasion}");
     }

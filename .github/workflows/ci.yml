@@ -272,6 +272,8 @@ jobs:
           python3 -m venv /tmp/xw
           /tmp/xw/bin/pip install --require-hashes --no-deps -r scripts/xwing-second-reader.requirements.txt
           /tmp/xw/bin/python -I scripts/xwing-second-reader.py --self-test
+      - name: The box's own tests read the same vector hashes
+        run: cargo test --manifest-path crates/xwing-box/Cargo.toml --locked
 
   relay-image:
     name: Relay image (the deploy recipe still builds)
