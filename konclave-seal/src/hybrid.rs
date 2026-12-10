@@ -623,8 +623,9 @@ mod tests {
         let list: [(&[u8], [u8; 32]); 1] = [(&p1, [0xa1; 32])];
         let good = xwing_seal_hybrid(Family::SignRequest, 3, "k", b"body", &list).unwrap();
         // The opener refuses a kind the sealer refuses, and says so as it says every refusal. The
-        // envelope is built by hand, as anyone holding the public keys can, so that its body opens
-        // under the kind it carries and only the kind rule can refuse it.
+        // envelope is built by hand, as anyone holding the public keys can. For the non-ASCII kind
+        // the body opens under the kind it carries, so only the kind rule refuses it; the empty kind
+        // is also refused by the encoder, so that half is not decisive alone.
         for bad in ["", "k\u{e9}"] {
             let k = [7u8; 32];
             let commit = body_commit(&k);

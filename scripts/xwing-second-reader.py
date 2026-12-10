@@ -416,6 +416,8 @@ def open_envelope(seed: bytes, my_id: bytes, family: str, version: int, envelope
     kind = envelope["kind"]
     if not kind or not kind.isascii():
         return None, "tampered"
+    if version == 0:
+        return None, "context"  # a caller error, as the Rust opener's Context
     body_key, _ = open_box(seed, XWING_BOX_V1, device_fields(family, version, my_id), boxes[my_id])
     if body_key is None:
         return None, "tampered"
@@ -586,6 +588,9 @@ def self_test_konclave(neutral: list) -> int:
             missed += 1
         except ValueError:
             pass
+    if open_envelope(a_seed, a_id, e["family"], 0, base)[1] != "context":
+        print("self-test: an envelope opened at version 0 is not a caller error")
+        missed += 1
     must_refuse("a non-ASCII kind", {**base, "kind": e["kind"] + "\u00e9"})
     must_refuse("a short box", {**base, "boxes": {**base["boxes"], a_id: base["boxes"][a_id][:1100]}})
     must_refuse("a short body", {**base, "body": base["body"][:NONCE_LEN]})
