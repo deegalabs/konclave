@@ -382,12 +382,16 @@ def device_fields(family: str, version: int, recipient_id: bytes) -> list:
     """family (ASCII registry name), version (4-byte BE), recipient id (32 raw bytes)."""
     if len(recipient_id) != 32:
         raise ValueError("a recipient id is 32 bytes")
+    if version == 0:
+        raise ValueError("a version is never 0")
     return [family.encode("ascii"), version.to_bytes(4, "big"), recipient_id]
 
 
 def creation_fields(version: int, recipient_pk: bytes, kind: str, sender: int, receiver: int) -> list:
     """`creation`, the creation protocol (4-byte BE), SHA-256(xwing_pk) of the key sealed to, the
     payload kind (ASCII), then from and to (each 2-byte BE)."""
+    if version == 0:
+        raise ValueError("a version is never 0")
     return [b"creation", version.to_bytes(4, "big"), hashlib.sha256(recipient_pk).digest(),
             kind.encode("ascii"), sender.to_bytes(2, "big"), receiver.to_bytes(2, "big")]
 
@@ -572,7 +576,16 @@ def self_test_konclave(neutral: list) -> int:
     base = envelope_from(e)
     must_refuse("a changed commit byte", {**base, "commit": flip(e["commit"], 5)})
     must_refuse("a changed kind", {**base, "kind": e["kind"][:-1] + "4"})
+    # Not decisive alone: an empty kind also fails the body tag. The non-ASCII case below is.
     must_refuse("an empty kind", {**base, "kind": ""})
+    for fields in (lambda: device_fields(e["family"], 0, a_id),
+                   lambda: creation_fields(0, b"k", "r2", 1, 2)):
+        try:
+            fields()
+            print("self-test: a version 0 was accepted")
+            missed += 1
+        except ValueError:
+            pass
     must_refuse("a non-ASCII kind", {**base, "kind": e["kind"] + "\u00e9"})
     must_refuse("a short box", {**base, "boxes": {**base["boxes"], a_id: base["boxes"][a_id][:1100]}})
     must_refuse("a short body", {**base, "body": base["body"][:NONCE_LEN]})
