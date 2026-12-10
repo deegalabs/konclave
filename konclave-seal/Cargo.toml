@@ -42,7 +42,14 @@ blake2b_simd = { version = "1", optional = true }
 blake3 = { version = "1.8.7", default-features = false, optional = true }
 pasta_curves_orchard = { package = "pasta_curves", version = "0.6.1", default-features = false, optional = true }
 
+# Only for the `hybrid` feature (ADR-0013): the neutral hybrid box, called from `hybrid.rs` only.
+# `getrandom` is its operating-system randomness; the `kat` feature adds its deterministic entry
+# points for the vectors. Neither feature is on by default and no product crate turns them on.
+xwing-box = { path = "../crates/xwing-box", optional = true, features = ["getrandom"] }
+
 [features]
+hybrid = ["dep:xwing-box"]
+kat = ["hybrid", "xwing-box/kat"]
 pczt = ["dep:orchard", "dep:ff", "dep:pczt"]
 share-sig = ["dep:reddsa", "dep:pasta_curves", "dep:ed25519-dalek"]
 receivers = ["dep:orchard", "dep:zcash_address", "dep:zcash_protocol"]
