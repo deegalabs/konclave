@@ -3023,9 +3023,11 @@ dependencies = [
  "pczt",
  "rand 0.10.3",
  "rand 0.8.7",
+ "rand_core 0.10.1",
  "reddsa 0.5.2",
  "serde_json",
  "wasm-bindgen",
+ "xwing-box",
  "zcash_address",
  "zcash_note_encryption",
  "zcash_primitives",
@@ -6964,6 +6966,7 @@ dependencies = [
  "sha2 0.10.9",
  "x-wing",
  "x25519-dalek 3.0.0",
+ "xwing-box",
 ]
 
 [[package]]

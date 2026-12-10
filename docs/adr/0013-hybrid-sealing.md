@@ -400,4 +400,36 @@ without the floor.
   for a vault created under creation protocol 5, only about recordings, and with the Known-limits lines
   above. A vault created earlier is described by what is sealed after its floor ("its requests are
   sealed only in hybrid"), never as protected.
-- Pinned versions: filled at slice 2.
+- Pinned versions (slice 2): `x-wing =0.1.1` (feature `zeroize`), `ml-kem =0.3.4` (features
+  `hazmat`, `zeroize`), `x25519-dalek =3.0.0` (features `static_secrets`, `zeroize`), `rand_core
+  =0.10.1`, in `crates/xwing-box/Cargo.toml`; the whole tree is the snapshot
+  `crates/xwing-box/tests/dependency-graph.txt`.
+
+## Amendment 1: the crate seam and the RNG of step 0 (slice 2, proposed 2026-12-10)
+
+Slice 2 found three places where this file's words and the built step 0 differ. Each is decided here
+rather than left to the code.
+
+- **Where the box lives.** The KEM crates are reached through one crate, `crates/xwing-box`, not
+  through a `hybrid` feature of `konclave-seal`. It owns the pins, the small-order check on a
+  recipient key and the upstream vectors; `konclave-seal` depends on it from slice 3, and a test
+  refuses `x-wing` or `ml-kem` in `konclave-seal`'s manifest, so the box has one way in. The `hybrid`
+  feature named in slice 2 is a feature of `konclave-wasm`, off by default, that links `xwing-box`
+  only to run the vectors on wasm32; no product code calls it, and the module built without it is
+  byte-identical to one built from a tree without the feature.
+- **Small order on encapsulation.** `x-wing 0.1.1` checks a non-contributory X25519 result only on
+  decapsulation. `xwing-box` checks the recipient key's X25519 half before it encapsulates
+  (`check_recipient_key`), and the gate's "refused on both encapsulation and decapsulation" is met by
+  that check plus the crate's refusing decapsulation key.
+- **The RNG on native and wasm32.** The RNG `x-wing` is given is an adapter in `konclave-wasm`
+  (`OsRng10`) that implements `rand_core 0.10` over the `getrandom 0.2` the module already links
+  (`js` backend, `crypto.getRandomValues`, on wasm32; the OS source natively). No new `getrandom`
+  version enters the module. A failure of the source panics, because `rand_core 0.10`'s infallible
+  RNG trait has no error to return, and a box sealed without randomness is worse than a refusal.
+- **What the allowlist covers in the module.** The duplicates the `hybrid` feature adds to the module
+  are three: `x25519-dalek` 2/3, `curve25519-dalek` 4/5 and `digest` 0.10/0.11. The module already
+  links two `crypto-common`, `cpufeatures` and `rand_core` without it. A test fails if the feature
+  adds any other second copy, on native or wasm32.
+- **The registry walk.** `HYBRID_PRIMITIVES` in `konclave-seal` starts in slice 3, when `konclave-seal`
+  first depends on the box. Until then the gate is the `xwing-box` tests, the wasm32 vitest run and
+  the second reader.

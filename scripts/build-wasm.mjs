@@ -29,6 +29,10 @@
 //   node scripts/build-wasm.mjs --check [--out DIR]
 //                                               build to DIR (default a temp dir) and fail unless it
 //                                               equals the committed package and the record (CI)
+//   node scripts/build-wasm.mjs --out DIR --features LIST
+//                                               build to DIR with these cargo features of the crate
+//                                               (the hybrid box's vectors, a size comparison); never
+//                                               into the app's package, so --out is required
 //   node scripts/build-wasm.mjs --wasm-pack-version
 //                                               print the pinned wasm-pack version (CI installs it)
 import { execFileSync } from 'node:child_process'
@@ -276,7 +280,7 @@ export function refusals(env, crate, cargoHome) {
 }
 
 /** Build the package into `out` with the pinned tools and fixed paths. Throws on a wrong tool. */
-export function build(out, record) {
+export function build(out, record, features = []) {
   if (!outIsSafe(out)) throw new Error(`${out} is not empty or a package directory, or it holds the repository: choose another --out`)
   const crate = join(ROOT, CRATE)
   const cargoHome = resolve(process.env.CARGO_HOME || join(homedir(), '.cargo'))
@@ -294,7 +298,8 @@ export function build(out, record) {
     throw new Error(`"${wasmPack}" is installed, the pin is ${record.wasm_pack} (cargo install wasm-pack --version ${record.wasm_pack} --locked --force)`)
   }
   rmSync(out, { recursive: true, force: true })
-  execFileSync('wasm-pack', ['build', '--target', 'web', '--out-dir', out, '--', '--locked'], { cwd: crate, env, stdio: 'inherit' })
+  const extra = features.length ? ['--features', features.join(',')] : []
+  execFileSync('wasm-pack', ['build', '--target', 'web', '--out-dir', out, '--', '--locked', ...extra], { cwd: crate, env, stdio: 'inherit' })
   rmSync(join(out, '.gitignore'), { force: true })
 }
 
@@ -310,6 +315,11 @@ function main(argv) {
   if (!record?.wasm_pack) throw new Error(`${LOCK} has no wasm record with a wasm_pack pin`)
   const outAt = argv.indexOf('--out')
   if (outAt >= 0 && !argv[outAt + 1]) throw new Error('--out needs a directory')
+  const featuresAt = argv.indexOf('--features')
+  if (featuresAt >= 0) {
+    if (!argv[featuresAt + 1] || !/^[a-z0-9_-]+(,[a-z0-9_-]+)*$/.test(argv[featuresAt + 1])) throw new Error('--features needs a comma-separated list')
+    if (outAt < 0 || argv.includes('--check')) throw new Error('--features builds a variant, never the app\'s package: give --out, without --check')
+  }
   const temp = outAt < 0 ? mkdtempSync(join(tmpdir(), 'konclave-wasm-')) : null
   try {
     return finish(argv, outAt >= 0 ? resolve(argv[outAt + 1]) : join(temp, 'pkg'), outAt >= 0, lock, record)
@@ -320,7 +330,8 @@ function main(argv) {
 
 function finish(argv, out, keep, lock, record) {
   const lockPath = join(ROOT, LOCK)
-  build(out, record)
+  const featuresAt = argv.indexOf('--features')
+  build(out, record, featuresAt >= 0 ? argv[featuresAt + 1].split(',') : [])
   const built = packageFiles(out)
   const source = sourceDigest()
 

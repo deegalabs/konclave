@@ -12,10 +12,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use x_wing::{EncapsulationKey, ENCAPSULATION_KEY_SIZE};
 use x25519_dalek::{PublicKey, StaticSecret};
+use x_wing::{EncapsulationKey, ENCAPSULATION_KEY_SIZE};
 
 pub use x_wing::{CIPHERTEXT_SIZE, DECAPSULATION_KEY_SIZE};
+
+#[cfg(feature = "kat")]
+pub mod kat;
 
 /// Size of a recipient's public key: ML-KEM-768 (1,184) then X25519 (32).
 pub const RECIPIENT_KEY_SIZE: usize = ENCAPSULATION_KEY_SIZE;

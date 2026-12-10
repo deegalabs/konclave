@@ -8,7 +8,7 @@
 //! their hash is the upstream file's hash.
 
 use ml_kem::kem::{Decapsulate, KeyExport};
-use ml_kem::{ml_kem_768, B32, Seed};
+use ml_kem::{ml_kem_768, Seed, B32};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -55,13 +55,18 @@ struct Case {
 
 fn groups_768(file: &str) -> Vec<Group> {
     let f: File = serde_json::from_str(file).expect("ACVP file parses");
-    f.groups.into_iter().filter(|g| g.parameter_set == "ML-KEM-768").collect()
+    f.groups
+        .into_iter()
+        .filter(|g| g.parameter_set == "ML-KEM-768")
+        .collect()
 }
 
 #[allow(deprecated)]
 fn expanded(dk: &[u8]) -> ml_kem_768::DecapsulationKey {
     use ml_kem::ExpandedKeyEncoding;
-    let arr = dk.try_into().expect("an ML-KEM-768 expanded key is 2,400 bytes");
+    let arr = dk
+        .try_into()
+        .expect("an ML-KEM-768 expanded key is 2,400 bytes");
     ml_kem_768::DecapsulationKey::from_expanded_bytes(&arr).expect("the expanded key validates")
 }
 
@@ -83,7 +88,12 @@ fn keygen_768() {
         seed[..32].copy_from_slice(&t.d);
         seed[32..].copy_from_slice(&t.z);
         let dk = ml_kem_768::DecapsulationKey::from_seed(seed);
-        assert_eq!(&*dk.encapsulation_key().to_bytes(), t.ek.as_slice(), "tc {}: ek", t.id);
+        assert_eq!(
+            &*dk.encapsulation_key().to_bytes(),
+            t.ek.as_slice(),
+            "tc {}: ek",
+            t.id
+        );
         assert_eq!(&*dk.to_expanded_bytes(), t.dk.as_slice(), "tc {}: dk", t.id);
         n += 1;
     }

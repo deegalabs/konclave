@@ -32,7 +32,10 @@ const ALLOWED_COPIES: &[(&str, &[&str])] = &[
 ];
 
 fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
 }
 
 /// `name version [features]` for every crate in the normal graph of this crate on `target`.
@@ -41,11 +44,24 @@ fn graph(target: &str, edges: &str) -> BTreeSet<String> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let out = Command::new(cargo)
         .current_dir(workspace_root())
-        .args(["tree", "--locked", "-p", "xwing-box", "--target", target, "-e", edges])
+        .args([
+            "tree",
+            "--locked",
+            "-p",
+            "xwing-box",
+            "--target",
+            target,
+            "-e",
+            edges,
+        ])
         .args(["--prefix", "none", "--format", "{p} [{f}]"])
         .output()
         .expect("cargo tree runs");
-    assert!(out.status.success(), "cargo tree failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "cargo tree failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout)
         .unwrap()
         .lines()
@@ -74,8 +90,7 @@ fn graph_matches_the_reviewed_snapshot_on_native_and_wasm32() {
         std::fs::write(&path, &now).unwrap();
     }
     let reviewed = std::fs::read_to_string(&path).expect("snapshot is committed");
-    let (a, b): (BTreeSet<_>, BTreeSet<_>) =
-        (reviewed.lines().collect(), now.lines().collect());
+    let (a, b): (BTreeSet<_>, BTreeSet<_>) = (reviewed.lines().collect(), now.lines().collect());
     let gone: Vec<_> = a.difference(&b).collect();
     let new: Vec<_> = b.difference(&a).collect();
     assert!(
@@ -89,7 +104,10 @@ fn graph_matches_the_reviewed_snapshot_on_native_and_wasm32() {
         "x25519-dalek v3.0.0 [static_secrets,zeroize]",
         "rand_core v0.10.1 []",
     ] {
-        assert!(now.lines().filter(|l| *l == must).count() == TARGETS.len(), "missing: {must}");
+        assert!(
+            now.lines().filter(|l| *l == must).count() == TARGETS.len(),
+            "missing: {must}"
+        );
     }
 }
 
@@ -101,7 +119,9 @@ fn lock_versions(lock: &str) -> BTreeMap<String, BTreeSet<String>> {
         if let Some(n) = line.strip_prefix("name = \"") {
             name = Some(n.trim_end_matches('"').to_string());
         } else if let (Some(v), Some(n)) = (line.strip_prefix("version = \""), name.take()) {
-            map.entry(n).or_default().insert(v.trim_end_matches('"').to_string());
+            map.entry(n)
+                .or_default()
+                .insert(v.trim_end_matches('"').to_string());
         }
     }
     map
@@ -142,5 +162,94 @@ fn konclave_seal_does_not_reach_the_pq_crates_directly() {
             !manifest.lines().any(|l| l.trim_start().starts_with(name)),
             "konclave-seal names {name}; the box reaches it only through xwing-box"
         );
+    }
+}
+
+/// name -> versions compiled into konclave-wasm on `target`, with or without the `hybrid` feature.
+fn module_versions(target: &str, hybrid: bool) -> BTreeMap<String, BTreeSet<String>> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let mut cmd = Command::new(cargo);
+    cmd.current_dir(workspace_root())
+        .args([
+            "tree",
+            "--locked",
+            "-p",
+            "konclave-wasm",
+            "--target",
+            target,
+        ])
+        .args([
+            "-e",
+            "normal,no-proc-macro",
+            "--prefix",
+            "none",
+            "--format",
+            "{p}",
+        ]);
+    if hybrid {
+        cmd.args(["--features", "hybrid"]);
+    }
+    let out = cmd.output().expect("cargo tree runs");
+    assert!(
+        out.status.success(),
+        "cargo tree failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for line in String::from_utf8(out.stdout).unwrap().lines() {
+        let mut parts = line.split(' ');
+        let (Some(n), Some(v)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        map.entry(n.to_string())
+            .or_default()
+            .insert(v.trim_start_matches('v').to_string());
+    }
+    map
+}
+
+/// What the module actually links, which is where the X25519 split shows: the box's own graph has
+/// one version of each crate, and the second copies appear only next to konclave-seal. Every crate
+/// the feature gives a second version must be on the allowlist, with versions it names. Without the
+/// feature the module reaches none of the box's crates.
+#[test]
+fn the_hybrid_feature_adds_only_allowed_copies_to_the_module() {
+    let allowed: BTreeMap<_, BTreeSet<String>> = ALLOWED_COPIES
+        .iter()
+        .map(|(n, vs)| (*n, vs.iter().map(|v| v.to_string()).collect()))
+        .collect();
+    for t in TARGETS {
+        let off = module_versions(t, false);
+        let on = module_versions(t, true);
+        for name in ["xwing-box", "x-wing", "ml-kem"] {
+            assert!(
+                !off.contains_key(name),
+                "{t}: {name} is in the module with the feature off"
+            );
+            assert!(
+                on.contains_key(name),
+                "{t}: {name} is missing with the feature on"
+            );
+        }
+        let mut added = BTreeSet::new();
+        for (n, vs) in &on {
+            if vs.len() > 1 && off.get(n) != Some(vs) {
+                added.insert(n.as_str());
+                let want = allowed
+                    .get(n.as_str())
+                    .unwrap_or_else(|| panic!("{t}: {n} {vs:?} is a copy outside the allowlist"));
+                assert!(
+                    vs.is_subset(want),
+                    "{t}: {n} {vs:?} is not within the allowlist {want:?}"
+                );
+            }
+        }
+        // The split the ADR accepts, named so a change in it is seen rather than absorbed. The module
+        // already links two crypto-common, cpufeatures and rand_core without the feature (orchard
+        // 0.16 and rand 0.10 brought the newer ones), so the feature itself adds only these three.
+        let expect: BTreeSet<&str> = ["x25519-dalek", "curve25519-dalek", "digest"]
+            .into_iter()
+            .collect();
+        assert_eq!(added, expect, "{t}: the second copies the feature adds");
     }
 }

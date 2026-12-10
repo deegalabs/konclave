@@ -8,7 +8,9 @@
 
 use serde::Deserialize;
 use x_wing::{Ciphertext, Decapsulate, TryDecapsulate};
-use xwing_box::{check_recipient_key, DecapsulationKey, KeyError, CIPHERTEXT_SIZE, RECIPIENT_KEY_SIZE};
+use xwing_box::{
+    check_recipient_key, DecapsulationKey, KeyError, CIPHERTEXT_SIZE, RECIPIENT_KEY_SIZE,
+};
 
 /// Points of order 1, 2, 4 and 8 on Curve25519 and their non-canonical encodings
 /// (the list libsodium and the X25519 test suites use).
@@ -68,8 +70,15 @@ fn encapsulation_refuses_a_small_order_x25519_half() {
         let mut pk = v.pk.clone();
         pk[RECIPIENT_KEY_SIZE - 32..].copy_from_slice(p);
         // x-wing alone takes it.
-        assert!(x_wing::EncapsulationKey::try_from(pk.as_slice()).is_ok(), "point {i}");
-        assert_eq!(check_recipient_key(&pk).unwrap_err(), KeyError::SmallOrderX25519, "point {i}");
+        assert!(
+            x_wing::EncapsulationKey::try_from(pk.as_slice()).is_ok(),
+            "point {i}"
+        );
+        assert_eq!(
+            check_recipient_key(&pk).unwrap_err(),
+            KeyError::SmallOrderX25519,
+            "point {i}"
+        );
     }
 }
 
@@ -83,7 +92,10 @@ fn decapsulation_refuses_a_small_order_x25519_half() {
         let ct = Ciphertext::try_from(ct.as_slice()).unwrap();
         // x-wing's plain key returns a shared key for it.
         let _ = x_wing::DecapsulationKey::from(sk).decapsulate(&ct);
-        assert!(DecapsulationKey::from(sk).try_decapsulate(&ct).is_err(), "point {i}");
+        assert!(
+            DecapsulationKey::from(sk).try_decapsulate(&ct).is_err(),
+            "point {i}"
+        );
     }
 }
 
@@ -99,5 +111,8 @@ fn encapsulation_refuses_an_ml_kem_half_out_of_range() {
 #[test]
 fn a_key_of_the_wrong_length_is_refused() {
     let pk = first_vector().pk;
-    assert_eq!(check_recipient_key(&pk[..RECIPIENT_KEY_SIZE - 1]).unwrap_err(), KeyError::Length);
+    assert_eq!(
+        check_recipient_key(&pk[..RECIPIENT_KEY_SIZE - 1]).unwrap_err(),
+        KeyError::Length
+    );
 }

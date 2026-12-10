@@ -80,11 +80,19 @@ fn run(file: &str) -> usize {
         let (ct, ss) = ek.encapsulate_with_rng(&mut Fixed(v.eseed.clone()));
         assert_eq!(ct.len(), CIPHERTEXT_SIZE);
         assert_eq!(&*ct, v.ct.as_slice(), "vector {i}: ciphertext");
-        assert_eq!(ss.as_slice(), v.ss.as_slice(), "vector {i}: shared key (encapsulate)");
+        assert_eq!(
+            ss.as_slice(),
+            v.ss.as_slice(),
+            "vector {i}: shared key (encapsulate)"
+        );
 
         let ct = Ciphertext::try_from(v.ct.as_slice()).unwrap();
         let ss = dk.try_decapsulate(&ct).expect("an honest ciphertext opens");
-        assert_eq!(ss.as_slice(), v.ss.as_slice(), "vector {i}: shared key (decapsulate)");
+        assert_eq!(
+            ss.as_slice(),
+            v.ss.as_slice(),
+            "vector {i}: shared key (decapsulate)"
+        );
     }
     vectors.len()
 }

@@ -21,8 +21,15 @@ ml-kem = { version = "=0.3.4", default-features = false }
 x25519-dalek = { version = "=3.0.0", default-features = false, features = ["static_secrets"] }
 rand_core = { version = "=0.10.1", default-features = false }
 
+[features]
+# Deterministic entry points for the known-answer vectors (src/kat.rs). For the vectors only: the
+# wasm32 run (konclave-wasm's `hybrid` feature) and the native test of the same module.
+kat = []
+
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hex = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"
+# The tests always see the `kat` module, so its native run cannot be skipped by a missing flag.
+xwing-box = { path = ".", features = ["kat"] }
