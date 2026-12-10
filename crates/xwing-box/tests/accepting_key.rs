@@ -175,17 +175,14 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Spellings that reach a type without naming it after `x_wing::`: the KEM's associated types
-/// (`<... as x_wing::Decapsulator>::Kem` leads to the accepting key through allowed names only),
-/// macros that paste an identifier, and source pulled from elsewhere.
-const REFUSED_TOKENS: &[&str] = &[
-    "::Kem",
-    "Kem>",
-    "XWingKem",
-    "macro_rules!",
-    "#[path",
-    "include!",
-];
+/// Spellings that reach a type without naming it after `x_wing::`: the KEM type and its associated
+/// types (`<... as x_wing::Decapsulator>::Kem` leads to the accepting key through allowed names
+/// only), macros that paste an identifier, and source pulled from elsewhere.
+const REFUSED_TOKENS: &[&str] = &["XWingKem", "macro_rules!", "#[path", "include!"];
+
+/// Identifiers refused as whole words wherever they appear in code: `Kem` is re-exported by ml-kem
+/// too, so a bound `K: Kem` reaches the accepting key without naming `x_wing` at all.
+const REFUSED_WORDS: &[&str] = &["Kem"];
 
 fn refused(src: &str) -> Vec<String> {
     let code = code_only(src);
@@ -199,18 +196,45 @@ fn refused(src: &str) -> Vec<String> {
             .filter(|t| code.contains(**t))
             .map(|t| t.to_string()),
     );
+    bad.extend(
+        code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .filter(|w| REFUSED_WORDS.contains(w))
+            .map(str::to_string),
+    );
     bad
 }
 
-/// A renamed dependency would hide `x_wing` under another name from the scan above.
+/// A renamed dependency would hide `x_wing` under another name from the scan above. Read from
+/// `cargo metadata`, so every spelling Cargo accepts counts: a quoted key, odd whitespace, or a
+/// rename inherited from the workspace (`xw = { workspace = true }`).
 #[test]
 fn the_manifest_renames_no_dependency() {
-    let manifest =
-        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
-    let renames: Vec<&str> = manifest
-        .lines()
-        .filter(|l| !l.trim_start().starts_with('#'))
-        .filter(|l| l.replace(' ', "").contains("package="))
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let out = std::process::Command::new(cargo)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "metadata",
+            "--no-deps",
+            "--format-version",
+            "1",
+            "--offline",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "cargo metadata failed");
+    let meta: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let pkg = meta["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "xwing-box")
+        .unwrap();
+    let deps = pkg["dependencies"].as_array().unwrap();
+    assert!(deps.len() >= 5, "read {} dependencies", deps.len());
+    let renames: Vec<String> = deps
+        .iter()
+        .filter(|d| !d["rename"].is_null())
+        .map(|d| format!("{} as {}", d["name"], d["rename"]))
         .collect();
     assert!(renames.is_empty(), "a dependency is renamed: {renames:?}");
 }
@@ -253,6 +277,8 @@ fn the_scan_sees_every_spelling() {
         "let c = '\"'; let k = x_wing::DecapsulationKey::new();",
         "type K = <<D as x_wing::Decapsulator>::Kem as Kem>::DecapsulationKey;",
         "type K = <x_wing::XWingKem as Kem>::DecapsulationKey;",
+        "use ml_kem::{Kem}; fn dk<E: Encapsulate<Kem = K>, K: Kem>() -> K::DecapsulationKey {}",
+        "type K = <XWingKem as Foo>::DecapsulationKey;",
         "macro_rules! k { ($i:ident) => { x_wing::$i }; }",
         "#[path = \"../other.rs\"] mod other;",
         "include!(\"other.rs\");",
