@@ -4,16 +4,22 @@
 //! envelope openers (`xwing_open_*`) are called from that file alone, under their own names.
 //!
 //! The scan reads every crate beside this one and under `crates/`, comment lines removed, except
-//! `crates/xwing-box` itself (the box) and the two files that may name it: `hybrid.rs`, and the
-//! module's vector runner `konclave-wasm/src/hybrid_kat.rs` (slice 3b-2).
+//! `crates/xwing-box` itself (the box) and `hybrid.rs`. The module's vector runner
+//! `konclave-wasm/src/hybrid_kat.rs` (slice 3b-2) may reach the deterministic entry points
+//! (`xwing_box::kat`, `hybrid::kat`) and nothing else of the box. The manifests are read too, so the
+//! box cannot come in under another crate name.
 
 use std::path::{Path, PathBuf};
 
-const ALLOWED_BOX_CALLERS: [&str; 2] = [
-    "konclave-seal/src/hybrid.rs",
-    "konclave-wasm/src/hybrid_kat.rs",
-];
 const HOME: &str = "konclave-seal/src/hybrid.rs";
+const RUNNER: &str = "konclave-wasm/src/hybrid_kat.rs";
+/// What the runner may reach: the deterministic entry points, never the box's real seal or open.
+const RUNNER_MAY: [&str; 4] = [
+    "xwing_box::kat",
+    "xwing_box::{kat}",
+    "hybrid::kat",
+    "hybrid::{kat}",
+];
 
 fn without_comments(text: &str) -> String {
     text.lines()
@@ -29,26 +35,43 @@ fn words(s: &str) -> Vec<&str> {
 }
 
 /// What in `text` reaches the box other than through its types: a path to `open`, `seal` or `kat`,
-/// a brace import of one of them, or the crate renamed.
+/// a brace or glob import of one of them, the crate aliased, or the home's deterministic facade
+/// (`hybrid::kat`, which opens a key box without the commitment).
 fn box_uses(text: &str) -> Vec<String> {
     let text = without_comments(text);
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut found = vec![];
-    for needle in ["xwing_box::open", "xwing_box::seal", "xwing_box::kat"] {
+    for needle in [
+        "xwing_box::open",
+        "xwing_box::seal",
+        "xwing_box::kat",
+        "xwing_box::*",
+        "hybrid::kat",
+        "hybrid::*",
+    ] {
         if flat.contains(needle) {
             found.push(needle.to_string());
         }
     }
-    let mut rest = flat.as_str();
-    while let Some(at) = rest.find("xwing_box::{") {
-        let tail = &rest[at + "xwing_box::{".len()..];
-        let group = &tail[..tail.find('}').unwrap_or(tail.len())];
-        for w in words(group) {
-            if matches!(w, "open" | "seal" | "kat") {
-                found.push(format!("xwing_box::{{{w}}}"));
+    for (prefix, names) in [
+        ("xwing_box::{", &["open", "seal", "kat"][..]),
+        ("hybrid::{", &["kat"][..]),
+    ] {
+        let mut rest = flat.as_str();
+        while let Some(at) = rest.find(prefix) {
+            let tail = &rest[at + prefix.len()..];
+            let group = &tail[..tail.find('}').unwrap_or(tail.len())];
+            let head = &prefix[..prefix.len() - 1];
+            for w in words(group) {
+                if names.contains(&w) {
+                    found.push(format!("{head}{{{w}}}"));
+                }
             }
+            if group.contains('*') {
+                found.push(format!("{head}{{*}}"));
+            }
+            rest = tail;
         }
-        rest = tail;
     }
     for alias in ["xwing_box as", "xwing_box::{self as", "xwing_box::{self,"] {
         if flat.contains(alias) {
@@ -77,6 +100,24 @@ fn opener_uses(text: &str) -> Vec<String> {
     found
 }
 
+/// The box brought in under another crate name in a manifest.
+fn renamed_box(manifest: &str) -> Vec<String> {
+    manifest
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter(|l| l.contains("package") && l.contains("\"xwing-box\""))
+        .map(|l| l.trim().to_string())
+        .collect()
+}
+
+/// Of what the runner reaches, what it may not.
+fn runner_offences(uses: &[String]) -> Vec<String> {
+    uses.iter()
+        .filter(|u| !RUNNER_MAY.contains(&u.as_str()))
+        .cloned()
+        .collect()
+}
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap_or_else(|_| panic!("{dir:?}")) {
         let p = e.unwrap().path();
@@ -88,7 +129,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn sources() -> Vec<(String, String)> {
+fn crate_dirs() -> Vec<PathBuf> {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut dirs = vec![];
     for root in [here.join(".."), here.join("../crates")] {
@@ -99,7 +140,7 @@ fn sources() -> Vec<(String, String)> {
             let p = e.unwrap().path();
             let is_the_box = p.file_name().is_some_and(|n| n == "xwing-box");
             if !is_the_box && p.join("Cargo.toml").is_file() && p.join("src").is_dir() {
-                dirs.push(p.join("src"));
+                dirs.push(p);
             }
         }
     }
@@ -115,9 +156,13 @@ fn sources() -> Vec<(String, String)> {
             "the scan reads {must}"
         );
     }
+    dirs
+}
+
+fn sources() -> Vec<(String, String)> {
     let mut files = vec![];
-    for d in &dirs {
-        walk(d, &mut files);
+    for d in crate_dirs() {
+        walk(&d.join("src"), &mut files);
     }
     files
         .into_iter()
@@ -137,10 +182,16 @@ fn the_box_is_sealed_and_opened_in_hybrid_rs_only() {
     );
     let mut offenders = vec![];
     for (name, text) in &all {
-        if ALLOWED_BOX_CALLERS.iter().any(|a| name.ends_with(a)) {
+        if name.ends_with(HOME) {
             continue;
         }
-        for u in box_uses(text) {
+        let uses = box_uses(text);
+        let bad = if name.ends_with(RUNNER) {
+            runner_offences(&uses)
+        } else {
+            uses
+        };
+        for u in bad {
             offenders.push(format!("{name}: {u}"));
         }
     }
@@ -148,6 +199,21 @@ fn the_box_is_sealed_and_opened_in_hybrid_rs_only() {
         offenders.is_empty(),
         "the box is reached from {offenders:#?}"
     );
+}
+
+#[test]
+fn no_manifest_brings_the_box_in_under_another_name() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut manifests = vec![here.join("../Cargo.toml")];
+    manifests.extend(crate_dirs().into_iter().map(|d| d.join("Cargo.toml")));
+    let mut offenders = vec![];
+    for m in manifests {
+        let text = std::fs::read_to_string(&m).unwrap_or_else(|_| panic!("{m:?}"));
+        for l in renamed_box(&text) {
+            offenders.push(format!("{}: {l}", m.display()));
+        }
+    }
+    assert!(offenders.is_empty(), "the box is renamed in {offenders:#?}");
 }
 
 #[test]
@@ -199,4 +265,21 @@ fn the_scans_would_see_a_violation() {
         .iter()
         .any(|u| u.contains(" as open_it")));
     assert!(o("// xwing_open_hybrid is the one").is_empty());
+    // A glob import, the deterministic facade of the home, and the crate renamed in a manifest.
+    assert!(!seen("use xwing_box::*;").is_empty());
+    assert!(!seen("use xwing_box::{BoxError, *};").is_empty());
+    assert!(!seen("konclave_seal::hybrid::kat::open_key_box(&s, &c, &b)").is_empty());
+    assert!(!seen("use konclave_seal::hybrid::{kat, BoxContext};").is_empty());
+    assert!(!seen("use konclave_seal::hybrid::*;").is_empty());
+    assert!(seen("use konclave_seal::hybrid::{BoxContext, HybridError};").is_empty());
+    assert!(
+        !renamed_box(r#"xb = { package = "xwing-box", path = "../crates/xwing-box" }"#).is_empty()
+    );
+    assert!(renamed_box(r#"xwing-box = { path = "../crates/xwing-box" }"#).is_empty());
+    // The vector runner may reach the deterministic entry points, and nothing else of the box.
+    let runner = |s: &str| runner_offences(&box_uses(s));
+    assert!(runner("xwing_box::kat::seal_with(a)").is_empty());
+    assert!(runner("konclave_seal::hybrid::kat::seal_hybrid_with(a)").is_empty());
+    assert!(!runner("xwing_box::open(&seed, L, &f, &s)").is_empty());
+    assert!(!runner("xwing_box::seal(pk, L, &f, m)").is_empty());
 }
