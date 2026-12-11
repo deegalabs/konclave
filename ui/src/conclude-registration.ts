@@ -61,6 +61,16 @@ export const COORDINATOR_CODE_KEYS = {
   seat_required: 'error.seatRequired',
 } as const
 
+/** The refusals a later press may get past: nothing was changed and the cause can pass (#1236). Kept
+ *  here, beside the codes, so the notice reads this one list. Every other code is permanent,
+ *  and "Try again" for it would mislead. */
+const RETRYABLE_CODES: ReadonlySet<string> = new Set<CoordinatorCode>(['vault_unreadable', 'vault_closed'])
+
+/** Whether "Try again" is worth offering for a refusal with this coordinator code. */
+export function retryableCode(code: string | undefined): boolean {
+  return code !== undefined && RETRYABLE_CODES.has(code)
+}
+
 /** The refusal of a vote or a proposal that names no seat where several hold the name (#575). The vote
  *  and the proposal screens word it; `COORDINATOR_CODE_KEYS` stays the one place that names the code. */
 export const SEAT_REQUIRED: CoordinatorCode = 'seat_required'
@@ -70,6 +80,10 @@ export type CoordinatorCode = keyof typeof COORDINATOR_CODE_KEYS
 export function coordinatorCode(code: string | undefined): CoordinatorCode | null {
   return code !== undefined && Object.hasOwn(COORDINATOR_CODE_KEYS, code) ? (code as CoordinatorCode) : null
 }
+
+/** The id of the shell's sentence for a coded refusal (`Layout`), so the notice's "Try again" on a
+ *  vault's screen is described by the reason it would retry (#1236). */
+export const SEAT_REASON_ID = 'seat-reason'
 
 /** The sentence for a seat registration the coordinator refused with `code` (#821, #588): the code's own
  *  sentence when it is one we know, else the generic refusal. The ONE wording of a coded seat refusal,
