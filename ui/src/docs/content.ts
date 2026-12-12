@@ -260,7 +260,7 @@ export const SECTIONS: Section[] = [
           },
           {
             'pt-BR':
-              '**Compare o código de leitura.** Antes de mostrar o endereço do cofre, o app mostra um **Código de leitura** em cinco grupos (na última tela da criação, no cartão do cofre e em Ajustes). Leiam os cinco grupos com os outros membros fora do app, por exemplo numa chamada. Se forem diferentes, não coloquem dinheiro neste cofre. Quando baterem, toque em **Comparamos. Mostrar o endereço**.',
+              '**Compare o código de leitura.** Antes de mostrar o endereço do cofre, o app mostra um **Código de leitura** em cinco grupos (na última tela da criação, no cartão do cofre e em Ajustes). Leiam os cinco grupos com os outros membros fora do app, por exemplo numa chamada. Se forem diferentes, não coloquem dinheiro neste cofre. Quando baterem, toquem em **Comparamos. Mostrar o endereço**.',
             en:
               '**Compare the viewing code.** Before it shows the vault’s address, the app shows a **Viewing code** in five groups (on the last creation screen, on the vault card and in Settings). Read all five groups with the other members, outside the app, for example on a call. If they differ, do not fund this vault. When they match, press **We compared it. Show the address**.',
           },
@@ -413,7 +413,7 @@ export const SECTIONS: Section[] = [
         k: 'p',
         t: {
           'pt-BR':
-            '**Todo serviço do Konclave some de vez.** Em resumo: a sua chave continua sua, e com os backups de um cofre Privado o grupo ainda consegue ver o dinheiro, com uma ferramenta técnica (conferida contra o código, ainda não ensaiada), mas hoje não consegue enviar sem um coordenador, porque falta construir uma ferramenta (#613). O passo a passo está no [guia "If every service disappears"](https://github.com/deegalabs/konclave/blob/main/docs/IF_EVERY_SERVICE_DISAPPEARS.md), em inglês.',
+            '**Todo serviço do Konclave some de vez.** Em resumo: a sua chave continua sua, e com os backups de um cofre Privado o grupo ainda consegue ver o dinheiro, com uma ferramenta técnica (conferida contra o código, ainda não ensaiada), mas hoje não consegue enviar sem um coordenador, porque falta construir uma ferramenta (#613). O passo a passo está no [guia "If every service disappears" (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/IF_EVERY_SERVICE_DISAPPEARS.md).',
           en:
             '**Every Konclave service is gone for good.** In short: your key stays yours, and with the backups of a Private vault the group can still see its money, with a technical tool (checked against the code, not yet rehearsed), but today it cannot send without a coordinator, because one tool is not built yet (#613). The steps are in the ["If every service disappears" guide](https://github.com/deegalabs/konclave/blob/main/docs/IF_EVERY_SERVICE_DISAPPEARS.md).',
         },
@@ -422,7 +422,7 @@ export const SECTIONS: Section[] = [
         k: 'p',
         t: {
           'pt-BR':
-            'Para ir além: [Backup](#/docs/backup), [Recuperação](#/docs/recovery), [Segurança](#/docs/security) e o [guia completo](https://github.com/deegalabs/konclave/blob/main/docs/GUIDE.md), com cada caso de uso passo a passo, em inglês.',
+            'Para ir além: [Backup](#/docs/backup), [Recuperação](#/docs/recovery), [Segurança](#/docs/security) e o [guia completo (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/GUIDE.md), com cada caso de uso passo a passo.',
           en:
             'To read more: [Backup](#/docs/backup), [Recovery](#/docs/recovery), [Security](#/docs/security) and the [complete guide](https://github.com/deegalabs/konclave/blob/main/docs/GUIDE.md), every use case step by step.',
         },
