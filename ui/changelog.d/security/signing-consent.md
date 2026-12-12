@@ -1,0 +1,1 @@
+- **If this device cannot write down that it signed a payment, its owner has to sign that payment again.** Until then the device gives no signature for it.
