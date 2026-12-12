@@ -67,14 +67,14 @@ function factsOf(bundle: Uint8Array | undefined): ShareFacts | undefined {
 const whole = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n)
 
 /**
- * Open `raw` with `passphrase` and say what it is. `selectedVaultId` is the vault the member is
+ * Open `raw` with `passphrase` and say what it is. `shownVaultId` is the vault the member is
  * looking at (Settings), or undefined. A file that does not open answers why, by the same codes an
  * import refuses with.
  */
 export async function checkBackup(
   raw: string,
   passphrase: string,
-  selectedVaultId: string | undefined,
+  shownVaultId: string | undefined,
   here: BackupHere = deviceHere,
 ): Promise<BackupCheck> {
   let d
@@ -103,7 +103,7 @@ export async function checkBackup(
   return {
     opens: true,
     vaultId: d.id,
-    thisVault: selectedVaultId !== undefined && selectedVaultId === d.id,
+    thisVault: shownVaultId !== undefined && shownVaultId === d.id,
     onThisDevice,
     ...(whole(facts.seat) ? { seat: facts.seat } : {}),
     ...(whole(facts.t) ? { threshold: facts.t } : {}),
