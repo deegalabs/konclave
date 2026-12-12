@@ -472,7 +472,9 @@ rather than left to the code.
   `crates/xwing-box/tests/vectors/SHA256SUMS`. They run in one CI job, `Hybrid box (vectors on
   wasm32, second reader)`; the Rust tests also run in the workspace job. That job blocks a merge
   only as a required check: ratifying this amendment makes it one on `staging` and `main`, set once
-  slice 2 is merged; until then it is not a merge gate. From slice 3 the same job also runs the walk
+  slice 2 is merged; until then it is not a merge gate. On `staging` it is set right after slice 2
+  merged; on `main` it is set with the release that brings the job to `main`'s CI, since a required
+  check that `main` never runs would block every pull request to it. From slice 3 the same job also runs the walk
   (`cargo test -p konclave-seal` over `HYBRID_PRIMITIVES`), so the walk and the second reader keep
   sharing one job as the Enforcement paragraph asks.
 
