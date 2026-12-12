@@ -206,7 +206,7 @@ export function CodeCheck({ code, names, quorum, total, vaultName, mySeat, onCon
       <p className="cv-headcount">{pe(
         `${names.length} pessoas estão neste cofre: ${who}. É exatamente quem deveria estar aqui?`,
         `${names.length} people are in this vault: ${who}. Is that exactly who should be here?`)}</p>
-      <p className="cv-headcount"><strong>{tr('vaults.quorumOf', { t: quorum, n: total })}</strong>. {tr('ceremony.quorumHelp', { t: quorum, n: total })}</p>
+      <p className="cv-headcount"><strong>{tr('vaults.quorumOf', { t: quorum, n: total })}.</strong> {tr(quorum === total ? 'ceremony.quorumHelpAll' : 'ceremony.quorumHelp', { t: quorum, n: total })}</p>
       <CodeText code={code} label={pe('Código do cofre', 'Vault code')} className="cv-code-big" />
       <p className="cv-lead">{pe(
         'Ligue para cada pessoa da lista. Peça que ela leia o código dela primeiro; não leia o seu antes. Marque o nome só se todos os caracteres baterem. Se você não conhece um nome, não consegue falar com alguém, ou falta alguém que deveria estar, pare: nada foi enviado ainda.',
@@ -246,7 +246,7 @@ export function CodeCheck({ code, names, quorum, total, vaultName, mySeat, onCon
           {pe('Todos leram o mesmo código: criar o cofre', 'Everyone read the same code: create the vault')}
         </button>
         <button type="button" className="cv-stop" onClick={onMismatch}>
-          {pe('Um código é diferente ou alguém falta: parar', 'A code differs or someone is missing: stop')}
+          {pe('Um código é diferente, falta alguém ou a regra está errada: parar', 'A code differs, someone is missing or the rule is wrong: stop')}
         </button>
       </div>
     </div>

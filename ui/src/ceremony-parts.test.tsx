@@ -31,9 +31,19 @@ describe('the code check', () => {
     const html = renderToStaticMarkup(
       <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={2} total={3} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} pe={pe} /></I18nProvider>,
     )
-    expect(html).toContain('Quorum 2 of 3')
-    expect(html).toContain('Each payment will need 2 of these 3 people to approve it.')
+    expect(html).toContain('<strong>Quorum 2 of 3.</strong>')
+    expect(html).toContain('Each payment will need 2 of these 3 people to approve it. Is that the rule you agreed?')
     expect(html.indexOf('Quorum 2 of 3')).toBeLessThan(html.indexOf('cv-code-big'))
+    // The code covers the rule, so the way out names it too (audit of #1282).
+    expect(html).toContain('A code differs, someone is missing or the rule is wrong: stop')
+  })
+
+  it('says when every person must approve, rather than "3 of these 3"', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={3} total={3} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} pe={pe} /></I18nProvider>,
+    )
+    expect(html).toContain('Each payment will need all 3 of you to approve it, with no recovery margin.')
+    expect(html).not.toContain('3 of these 3')
   })
 
   it('flags two members with the same name', () => {

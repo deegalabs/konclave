@@ -16,7 +16,6 @@ export function CodeFirst({ code, compared, onCompared, quorum, children }: {
   return (
     <div className="fp-card" role="note">
       <span className="klab">{t('set.viewingCode')}</span>
-      {quorum && quorum.t > 0 && quorum.n > 0 && <div className="fp-help">{t('vaults.quorumOf', quorum)}</div>}
       {/* Members compare it group by group, out loud: a group split over two lines reads as two. Each
           group is one unbreakable piece, and a line may break only between groups. */}
       <div className="fp-code grouped mono">
@@ -32,6 +31,10 @@ export function CodeFirst({ code, compared, onCompared, quorum, children }: {
         <span className="visually-hidden">{code}</span>
       </div>
       <div className="fp-help dim">{t('set.viewingCodeHintFull')}</div>
+      {/* After the code, not between its label and it: the code does not cover the quorum. */}
+      {quorum && quorum.t > 0 && quorum.n > 0 && (
+        <div className="fp-help"><strong>{t('vaults.quorumOf', quorum)}.</strong> {t('set.viewingCodeQuorum')}</div>
+      )}
       <button type="button" className="btn" onClick={onCompared}>{t('set.viewingCodeSeen')}</button>
     </div>
   )

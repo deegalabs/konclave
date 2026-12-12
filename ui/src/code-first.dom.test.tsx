@@ -34,12 +34,21 @@ describe('the code before the address', () => {
   })
   // #1282: the viewing code does not cover the quorum, so the card says it, as the vault card does;
   // a vault whose quorum is not known says nothing rather than "0 of 0".
-  it('says the quorum when it is known, and nothing when it is not', () => {
-    render(<I18nProvider><CodeFirst code="AAAAA" compared={false} onCompared={() => {}} quorum={{ t: 2, n: 3 }}><span /></CodeFirst></I18nProvider>)
-    expect(screen.getByText('Quorum 2 of 3')).toBeTruthy()
-    cleanup()
-    render(<I18nProvider><CodeFirst code="AAAAA" compared={false} onCompared={() => {}} quorum={{ t: 0, n: 0 }}><span /></CodeFirst></I18nProvider>)
-    expect(screen.queryByText(/Quorum/)).toBeNull()
+  // It sits after the code and its hint, not between the label and the code, and says the code does
+  // not cover it (audit of #1282: placed inside the card it read as part of what was compared).
+  it('says the quorum when it is known, after the code, as something the code does not cover', () => {
+    const { container } = render(<I18nProvider><CodeFirst code="AAAAA" compared={false} onCompared={() => {}} quorum={{ t: 2, n: 3 }}><span /></CodeFirst></I18nProvider>)
+    const line = screen.getByText('Quorum 2 of 3.').closest('div')!
+    expect(line.textContent).toBe('Quorum 2 of 3. This code does not cover the quorum: confirm it with the others too.')
+    const text = container.textContent!
+    expect(text.indexOf('Quorum 2 of 3')).toBeGreaterThan(text.indexOf(dict['set.viewingCodeHintFull']!))
+  })
+  it('says nothing about a quorum it does not fully know', () => {
+    for (const quorum of [{ t: 0, n: 0 }, { t: 2, n: 0 }, { t: 0, n: 3 }]) {
+      render(<I18nProvider><CodeFirst code="AAAAA" compared={false} onCompared={() => {}} quorum={quorum}><span /></CodeFirst></I18nProvider>)
+      expect(screen.queryByText(/Quorum/)).toBeNull()
+      cleanup()
+    }
   })
   it('once compared, or with no code to compare, the address shows and the card does not', () => {
     show('AAAAA', true)
