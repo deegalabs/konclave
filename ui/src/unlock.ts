@@ -8,13 +8,13 @@
 // itself, and a shared function that also routed would force one of them to lie.
 
 import { unlockVault, markVaultUnlocked } from './api'
-import { importVault, type VaultExport, type VaultPublic } from './storage'
+import { importVault, type VaultExport, type VaultLoaded, type VaultPublic } from './storage'
 import { loadVault } from './storage'
 import { StorageError, failureOf, isWrongPassphrase } from './storage-errors'
 // Re-exported: the screens read both from here; they live beside StorageError so vault-receivers.ts,
 // which unlock.ts imports, can read a failure the same way without an import cycle.
 export { failureOf, isWrongPassphrase }
-import { setUnlockedShare } from './session'
+import { setUnlockedShare, getUnlockedShare } from './session'
 import { noteSeatRefused, noteSeatRegistered } from './seat-registration'
 import { registerThisDevice } from './device-registration'
 import { adoptVaultReceivers } from './vault-receivers'
@@ -92,13 +92,7 @@ export async function unlockWith(
       // that way. This exact line shipped without it and CI caught the escape; the local run
       // reported "634 passed" alongside "1 error", and the grep that checked it did not include
       // the second line.
-      void deps.registerThisDevice(id, share).then((r) => {
-        if (typeof r === 'object' && r && 'refused' in r) noteSeatRefused(id, 'registration.seatRefused', r.refused)
-        else if (r === true) noteSeatRegistered(id)
-        // A protocol-3 device checks its address on every unlock, and a restored one for the first time.
-        // Never on a creation that has not finished or was stopped: only its registration finishes it.
-        if ((share.cp ?? 0) >= 3 && !share.pending && !share.abandoned) return deps.adoptVaultReceivers(id, share)
-      }).catch((error) => {
+      void afterShareOpens(deps, id, share).catch((error) => {
         console.error('[konclave] this device could not register its seat', { id: id.slice(0, 8), error })
       })
       return { ok: true }
@@ -123,6 +117,36 @@ export async function unlockWith(
 }
 
 const REAL: UnlockDeps = { loadVault, setUnlockedShare, markVaultUnlocked, unlockVault, registerThisDevice, adoptVaultReceivers }
+
+/** What follows the moment this device holds its share for `id`: the seat's registration, then, on a
+ *  protocol-3 vault, the check of its own address. ONE sequence, run by the unlock and by "Try again"
+ *  (#588), so a retry that lands leaves the device where an unlock would, not registered but still
+ *  without its receivers. The registration's outcome is returned; it is also in the store. */
+export async function afterShareOpens(
+  deps: Pick<UnlockDeps, 'registerThisDevice' | 'adoptVaultReceivers'>,
+  id: string,
+  share: VaultLoaded,
+): Promise<boolean | { refused: string }> {
+  const r = await deps.registerThisDevice(id, share)
+  if (typeof r === 'object' && r && 'refused' in r) noteSeatRefused(id, 'registration.seatRefused', r.refused)
+  else if (r === true) noteSeatRegistered(id)
+  // A protocol-3 device checks its address on every unlock, and a restored one for the first time.
+  // Never on a creation that has not finished or was stopped: only its registration finishes it.
+  if ((share.cp ?? 0) >= 3 && !share.pending && !share.abandoned) {
+    try { await deps.adoptVaultReceivers(id, share) } catch (error) {
+      console.error('[konclave] this device could not check its address', { id: id.slice(0, 8), error })
+    }
+  }
+  return r
+}
+
+/** "Try again" on the seat notice (#588): the same sequence as the unlock, from the share this session
+ *  already holds. `locked` when it holds none (a passkey unlock opens the books, not the share). */
+export async function retrySeatRegistration(id: string): Promise<boolean | { refused: string } | 'locked'> {
+  const share = getUnlockedShare(id)
+  if (!share) return 'locked'
+  return afterShareOpens(REAL, id, share)
+}
 
 /** `unlockWith` against the real storage/session/bridge. What the app calls. */
 export function unlockOnDevice(id: string, src: VaultSrc, pass: string): Promise<UnlockResult> {

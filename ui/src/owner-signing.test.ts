@@ -108,6 +108,30 @@ describe('the owner signing on this device', () => {
     expect(o.allows('p1'), 'and the click is spent').toBe(false)
   })
 
+  it('a record it could not write spends the click: no later share of that transaction without a new one', async () => {
+    const data = new Map<string, string>()
+    let blocked = true
+    const flaky: RecordStore = {
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => { if (blocked) throw new Error('blocked'); data.set(k, v) },
+    }
+    const o = new OwnerSigning(flaky)
+    o.give('p1', Date.now())
+    expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
+    await expect(o.record(A, ALIVE, NU7)).rejects.toThrow('blocked')
+    // The storage comes back inside the owner's window, and the next spend of the same transaction
+    // asks for a share: the click that failed to keep its record covers nothing more.
+    blocked = false
+    await expect(o.record(A, ALIVE, NU7)).rejects.toThrow('[withdrawn]')
+    expect(o.allows('p1')).toBe(false)
+    expect(readSigned(flaky, 'v1', 'p1')).toEqual([])
+    // A new click by its owner is what covers it again.
+    o.give('p1', Date.now())
+    expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
+    await o.record(A, ALIVE, NU7)
+    expect(readSigned(flaky, 'v1', 'p1')).toHaveLength(1)
+  })
+
   it('a share asked for after its owner withdrew is not recorded, so it does not leave', async () => {
     const o = new OwnerSigning(memory())
     o.give('p1', Date.now())

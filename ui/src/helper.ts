@@ -188,11 +188,15 @@ type ReadResult<T> = { ok: T } | { failure: ReadFailure | null; saturated?: bool
 // Every read asks the browser not to store the answer (`cache: 'no-store'`), as the coordinator
 // also says: a private read lives under a URL with the vault id, and a stored copy would outlive
 // the session, the lock and a removal of the vault from the device.
-async function readJsonResult<T>(path: string): Promise<ReadResult<T>> {
+async function readJsonResult<T>(path: string, timeoutMs?: number): Promise<ReadResult<T>> {
   const base = helperBase()
   if (!base) return { failure: null }
+  // A deadline, for the reads a screen waits on before it can act (#1234). It covers the body too:
+  // aborting the signal ends a `res.json()` still reading. An abort reads as `timeout` (classifyRead).
+  const ctrl = timeoutMs === undefined ? null : new AbortController()
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : undefined
   try {
-    const res = await fetch(`${base}${path}`, { headers: await readAuthHeaders(path), cache: 'no-store' })
+    const res = await fetch(`${base}${path}`, { headers: await readAuthHeaders(path), cache: 'no-store', signal: ctrl?.signal })
     if (res.status === 503) {
       // A saturated coordinator is read like a busy wallet: the screen keeps what it shows.
       const kind = busyOf(res.status, await res.json().catch(() => null))
@@ -208,17 +212,19 @@ async function readJsonResult<T>(path: string): Promise<ReadResult<T>> {
     const failure = classifyRead({ error })
     recordRead(path, failure, 'coordinator')
     return { failure }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
-async function getJsonOrBusy<T>(path: string): Promise<T | null | WalletBusy> {
-  const r = await readJsonResult<T>(path)
+async function getJsonOrBusy<T>(path: string, timeoutMs?: number): Promise<T | null | WalletBusy> {
+  const r = await readJsonResult<T>(path, timeoutMs)
   if ('ok' in r) return r.ok
   return r.saturated ? WALLET_BUSY : null
 }
 
-async function getJson<T>(path: string): Promise<T | null> {
-  const r = await getJsonOrBusy<T>(path)
+async function getJson<T>(path: string, timeoutMs?: number): Promise<T | null> {
+  const r = await getJsonOrBusy<T>(path, timeoutMs)
   return r === WALLET_BUSY ? null : r
 }
 
@@ -495,8 +501,15 @@ export async function registerReadKeyResult(groupKeyHex: string, readKeyHex: str
   return 'ok' in r ? { ok: r.ok?.ok ?? false } : r
 }
 
+/** How long the members read may take before it counts as failed (#1234). A device reads the list
+ *  before it can vote or propose (`actingAs`), and `useProposer` starts no new ask while one is out, so
+ *  an answer held open would hold those screens with it. The coordinator serves this list from a small
+ *  file, with no wallet behind it: 8 s is twice the 4 s the health probe allows for no work at all, and
+ *  shorter than two of `useProposer`'s 5 s polls, so a stall costs at most one missed ask. */
+export const MEMBERS_READ_TIMEOUT_MS = 8_000
+
 export async function listMembers(groupKeyHex: string): Promise<string[] | null> {
-  return (await getJson<{ members: string[] }>(`/api/vault/members?vault=${q(groupKeyHex)}`))?.members ?? null
+  return (await getJson<{ members: string[] }>(`/api/vault/members?vault=${q(groupKeyHex)}`, MEMBERS_READ_TIMEOUT_MS))?.members ?? null
 }
 
 /** One on-chain transaction the vault's wallet recorded (mined_height null while unconfirmed). */

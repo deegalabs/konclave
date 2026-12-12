@@ -1,0 +1,1 @@
+kyber-py==1.0.1 --hash=sha256:5acfcc05f075ad050baf4b8d77a05eea768ec23d6196a613ad05743238c10ec6

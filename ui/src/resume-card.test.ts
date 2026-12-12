@@ -132,7 +132,7 @@ describe('what these screens read, where only their source can be pinned', () =>
     expect(codeOf('./screens/Settings.tsx')).toMatch(/\{localRec\?\.viewingFingerprint && \(/)
   })
   it('the shell says when this device was refused', () => {
-    expect(codeOf('./Layout.tsx')).toMatch(/\{refusedCode && \(\s*<p className="unlock-err" role="alert">/)
+    expect(codeOf('./Layout.tsx')).toMatch(/\{refusedCode && \(\s*<p className="unlock-err" role="alert"[ >]/)
   })
 })
 

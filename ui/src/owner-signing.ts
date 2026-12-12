@@ -118,8 +118,9 @@ export class OwnerSigning {
 
   /** This device's share goes into `sighashHex`: record it before the share leaves, under the approval
    *  it was claimed for. Throws `[withdrawn]` when no live consent claimed this transaction (its owner
-   *  withdrew after the claim, or it is another one), and when the record cannot be written: either
-   *  way, no share. */
+   *  withdrew after the claim, or it is another one), and rethrows the store's error when the record
+   *  cannot be written, which also spends the click: either way, no share, and none later for this
+   *  payment until its owner signs again. */
   async record(sighashHex: string, expiry: number, branch: number): Promise<void> {
     const c = this.claimed
     // The same test the gate makes, read now: the screen's timer may never have run (a device that
@@ -127,6 +128,14 @@ export class OwnerSigning {
     if (!c || c.sighash !== sighashHex.trim().toLowerCase() || !consentAllows(this.consent, c.proposal, this.now(), sighashHex)) {
       throw new Error('[withdrawn] no live consent for this transaction')
     }
-    await recordSigned(this.store, c.vault, c.proposal, sighashHex, expiry, branch, c.outputs ? { o: c.outputs, t: this.now() } : undefined)
+    try {
+      await recordSigned(this.store, c.vault, c.proposal, sighashHex, expiry, branch, c.outputs ? { o: c.outputs, t: this.now() } : undefined)
+    } catch (e) {
+      // A record this device could not keep ends what the click covers, here where the click is
+      // consumed: no later share of this transaction (another spend of it, another request for it)
+      // until its owner signs again, whatever the machine does after the failure.
+      this.consent.spent = true
+      throw e
+    }
   }
 }

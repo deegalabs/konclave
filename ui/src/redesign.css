@@ -314,4 +314,4 @@ button.rd-sectag:focus-visible { outline: 2px solid var(--accent); outline-offse
 /* The Settings notice of lists this device could not encrypt: room above it, apart from the header. */
 .still-in-clear { margin-top: 16px; }
 /* Its "Try again" while busy keeps the focus (aria-disabled, not disabled) and looks it. */
-.still-in-clear .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.still-in-clear .btn[aria-disabled="true"], [data-notice] .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }

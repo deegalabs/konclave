@@ -8,6 +8,7 @@ import { addBeneficiary, addressRefusal, classifyAddress, shortAddr, vaultRefusa
 import { Identicon } from './avatar'
 import { useT } from './i18n'
 import { recentPayees, pushRecentPayee } from './recent-payees'
+import type { IsOwnAddress } from './own-address'
 
 /** A resolved recipient. `name` is null for a raw pasted address. */
 export type Recipient = { address: string; name: string | null; memo?: string }
@@ -21,7 +22,7 @@ export function pastedLabelKey(k: ReturnType<typeof classifyAddress>): string {
 }
 
 export function RecipientCombobox({
-  vaultId, benefs, address, name, onChange, onReloadBenefs, placeholder, autoFocus, compact, invalid, describedBy,
+  vaultId, benefs, address, name, onChange, onReloadBenefs, placeholder, autoFocus, compact, invalid, describedBy, isOwn,
 }: {
   /** The vault the screen shows: the payees read and written here are this vault's, whatever another tab opens. */
   vaultId: string | null
@@ -36,6 +37,9 @@ export function RecipientCombobox({
   /** The row this field sits in has a problem; the id names where it is said. */
   invalid?: boolean
   describedBy?: string
+  /** The screen's test for this vault's own address (#691), so the field never calls it a good
+   *  destination, or offers to save it, beside the screen's refusal. */
+  isOwn?: IsOwnAddress
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -64,10 +68,15 @@ export function RecipientCombobox({
   const inputRef = useRef<HTMLInputElement>(null)
 
   const picked = !!name && !!address
+  // The field's address as of the latest render. A save answers later, and by then the member may
+  // have changed the field: the answer selects the saved payee only if the field still holds what it
+  // held at the click, so an edit made meanwhile is never undone (#1242).
+  const addressRef = useRef(address)
+  addressRef.current = address
   const kind = address.trim().length > 1 ? classifyAddress(address.trim()) : null
   // An address the vault cannot pay is said by the screen that refuses it (the payment field, the
   // payroll line), by the same rule; this field does not say it a second time beside it (#294).
-  const refused = kind ? addressRefusal(address.trim()) : null
+  const refused = kind ? addressRefusal(address.trim(), undefined, isOwn) : null
   const qIsAddr = classifyAddress(q.trim()) !== 'unknown' && q.trim().length > 6
 
   // The dropdown rows: pasted address, or recents+saved filtered by the query, then an inline "add".
@@ -123,12 +132,16 @@ export function RecipientCombobox({
     setSaveErr(null)
     if (!nm || !ad) { setSaveErr(t('rec.errFill')); return }
     if (classifyAddress(ad) === 'unknown') { setSaveErr(t('rec.errAddr')); return }
+    const fieldAtClick = address
     setSaving(true)
     const res = await addBeneficiary(vaultId, nm, ad, newMemo.trim() || undefined)
     setSaving(false)
     if (res.ok) {
       onReloadBenefs?.()
-      pick({ address: res.beneficiary.address, name: res.beneficiary.name, memo: res.beneficiary.memo || undefined })
+      // Saved either way; selected only if the member has not picked another payee meanwhile.
+      if (addressRef.current === fieldAtClick) {
+        pick({ address: res.beneficiary.address, name: res.beneficiary.name, memo: res.beneficiary.memo || undefined })
+      }
       setNewAddr(''); setNewMemo('')
     } else {
       setSaveErr(vaultRefusalText(t, res.error) ?? t('rec.errSave'))
@@ -146,7 +159,10 @@ export function RecipientCombobox({
     setSavingRaw(false)
     if (res.ok) {
       onReloadBenefs?.()
-      pick({ address: res.beneficiary.address, name: res.beneficiary.name, memo: res.beneficiary.memo || undefined })
+      // Saved either way; selected only if the field still holds the address that was saved.
+      if (addressRef.current.trim() === ad) {
+        pick({ address: res.beneficiary.address, name: res.beneficiary.name, memo: res.beneficiary.memo || undefined })
+      }
     } else {
       setSaveRawErr(vaultRefusalText(t, res.error) ?? t('rec.errSave'))
     }

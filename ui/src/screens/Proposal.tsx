@@ -17,15 +17,15 @@ import { useT, useTr, useI18n } from '../i18n'
 import { useToast } from '../toast'
 import {
   getProposalDetail, proposalReadFailure, getProposals, getVault, voteProposal, sendProposal, shortAddr, humanError, getBalance, vaultRefusalText,
-  readTransactions, IS_NET, mySeat, type Proposal, type PayrollLine, type WalletTx, type Book,
+  readTransactions, IS_NET, mySeat, ACTING_KEYS, type Proposal, type PayrollLine, type WalletTx, type Book,
 } from '../api'
 import { getSelectedVault, pinnedAnswer } from '../shown-vault'
 import { useVaultReadable } from '../vault-readable'
 import { readPlan } from '../approved-payment'
 import { proposalName } from '../proposal-name'
-import { listVaults } from '../storage'
 import { approvalsShown, hasVoted, myUncounted, people, stancesKnown } from '../stance'
 import { useVaultSigner } from '../VaultSigner'
+import { useProposer } from '../use-proposer'
 import { UnusualNote } from '../UnusualNote'
 import { useUnusual } from '../useUnusual'
 
@@ -54,9 +54,6 @@ export default function Proposal() {
   const [members, setMembers] = useState<string[]>([])
   // The vault's id and member list, for each person's face (#315).
   const [who, setWho] = useState<{ vaultId: string; list: { name: string }[] } | null>(null)
-  // The member name THIS device holds (the seat it can sign/vote for). Loaded from the on-device
-  // vault record. A device may only ever cast its OWN vote (never another member's).
-  const [me, setMe] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   // Why the proposal could not be read, or null: a read that failed is not a proposal that is not there.
   const [unread, setUnread] = useState<ReadFailureInfo | null>(null)
@@ -67,6 +64,10 @@ export default function Proposal() {
   // The vault a vote is for: the pinned one, or (no selection: the local bridge) the one it answered for.
   // A vote waits for it, so it is never cast for a vault that is not yet known.
   const voteVault = pinned ?? who?.vaultId ?? null
+  // The name THIS device votes under: the seat's served name, from the one reader a proposal uses
+  // (#591), never the stored `myName`, which keeps the old name after a rename on another device
+  // (#660). A device may only ever cast its OWN vote (never another member's).
+  const { acting, name: me } = useProposer(voteVault ? { id: voteVault } : null, 'vote')
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState<null | 'dry' | 'real'>(null)
   const [dryOk, setDryOk] = useState<string | null>(null)
@@ -89,11 +90,6 @@ export default function Proposal() {
         setMembers(v.member_list.map((m) => m.name))
         setWho({ vaultId: v.id, list: v.members_read === false ? [] : v.member_list })
         setRosterDiffers(!!v.roster_differs)
-        try {
-          const saved = await listVaults()
-          const rec = saved.find((s) => s.id === v.id)
-          if (on) setMe(rec?.myName ?? null)
-        } catch { /* local-bridge mode: no on-device record - stays null (read-only vote) */ }
       }
       let id = loc.state?.id
       if (!id) {
@@ -174,9 +170,9 @@ export default function Proposal() {
     // Whether it still may is the coordinator's counted stance (#575), not a name in a list.
     if (!stancesKnown(p)) return
     const who = me && members.includes(me) && !hasVoted(p, { seat: mySeat(voteVault ?? undefined), name: me }) ? me : ''
-    if (!who) { setError(t('proposal.errNoVoter')); return }
+    if (!who) { setError(acting && !acting.ok ? t(ACTING_KEYS[acting.why]) : t('proposal.errNoVoter')); return }
     setError(null); setBusy(true)
-    const res = await voteProposal(voteVault, p.id, who, approve)
+    const res = await voteProposal(voteVault, p.id, approve)
     setBusy(false)
     if (res.ok) {
       setP(res.proposal)
@@ -438,7 +434,7 @@ export default function Proposal() {
             ) : !known ? (
               <div className="hint warn mt">{t('proposal.voteUnknown')}</div>
             ) : (
-              <div className="hint mt">{iAlreadyVoted ? t('proposal.alreadyVoted') : t('proposal.waitingMembers')}</div>
+              <div className="hint mt">{iAlreadyVoted ? t('proposal.alreadyVoted') : acting && !acting.ok ? t(ACTING_KEYS[acting.why]) : t('proposal.waitingMembers')}</div>
             )}
           </>
           )

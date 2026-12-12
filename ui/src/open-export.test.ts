@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 vi.setConfig({ testTimeout: 30_000 })
 
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
-import { openExport, examine, reportLines } from '../../scripts/open-export.mjs'
+import { openExport, examine, reportLines, createdText } from '../../scripts/open-export.mjs'
 import { saveVault, loadVault, exportVault, importVault, parseVaultExport, type VaultData } from './storage'
 import { decodeBundle } from './signing'
 import { loadWasmForTest } from './test-wasm'
@@ -225,6 +225,27 @@ describe('the offline checker reads a real backup the way the app wrote it', () 
     for (const bad of [{ seat: '1', n: 3, t: 2 }, { seat: 1, n: 3, t: 2.5 }, { n: 3, t: 2 }, { seat: 1, n: 3 }, { seat: 65537, n: 3, t: 2 }]) {
       expect(withFields(bad), JSON.stringify(bad)).toMatch(/seat or quorum[\s\S]*refuses to\s+import/)
     }
+  })
+
+  it('prints the vault\'s creation time beside the scan floor, which the app bounds the floor by', async () => {
+    const at = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 20, 12, 34))
+    try {
+      const r = await checked('oe-created', 1, 3, 2)
+      expect(r.report).toContain('(block 3459814, vault created 2026-11-20 12:34 UTC)')
+    } finally {
+      at.mockRestore()
+    }
+    expect(createdText(0)).toBe('no creation time recorded')
+    expect(createdText(undefined)).toBe('no creation time recorded')
+  })
+
+  it('says when the scan floor could not be checked against the creation time, as the app does', async () => {
+    const bundle = await backupOf('oe-unchecked', 1, 3, 2)
+    const { env, v1, payload } = await openExport(bundle, PASS)
+    const said = (p: typeof payload) => reportLines(bundle, env, v1, p).join('\n')
+    expect(said(payload)).not.toContain('could not be checked')
+    expect(said({ ...payload, createdAt: 0 })).toMatch(/scan floor could not be checked/)
+    expect(said({ ...payload, createdAt: 0, birthday: undefined })).not.toContain('could not be checked')
   })
 
   it('says once that it does not check the share against its seat, which needs the app (#965)', async () => {

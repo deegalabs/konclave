@@ -327,6 +327,13 @@ export function extractRandomizers(pczt: Uint8Array, group_vk: Uint8Array): Uint
 export function feeFrom(): number | undefined;
 
 /**
+ * The highest scan floor a vault first recorded at `created_ms` (the record's `createdAt`, in
+ * milliseconds) may carry, from the one rule (`konclave_seal::epochs::Table::floor_ceiling`).
+ * `-1` for a time before Orchard (a record stamped 0 or damaged): no ceiling to give.
+ */
+export function floorCeiling(created_ms: number): number;
+
+/**
  * The versions a writer of a family emits today, from the same registry (empty for a family this
  * build does not have).
  */
@@ -363,12 +370,6 @@ export function injectSigs(pczt: Uint8Array, sighash: Uint8Array, sigs: Uint8Arr
  * The most seats a vault may have, from the one place it is defined.
  */
 export function maxSeats(): number;
-
-/**
- * Decrypt the shared body of a sealed request, with the 32-byte key this device recovered from
- * its own box (`DeviceKey.open`). A wrong key or any tampering is an error.
- */
-export function openBody(key: Uint8Array, sealed: Uint8Array): Uint8Array;
 
 /**
  * Participant device, round 1 (JS): from the local key-package bytes.
@@ -591,7 +592,6 @@ export interface InitOutput {
     readonly dkgsession_round2Recipient: (a: number, b: number) => [number, number];
     readonly identifierBytes: (a: number) => [number, number, number, number];
     readonly maxSeats: () => number;
-    readonly openBody: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly pkpDigestHex: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly readUfvkAnswerNoDevice: (a: number, b: number) => number;
     readonly sameMember: (a: number, b: number, c: number, d: number) => number;
@@ -612,20 +612,6 @@ export interface InitOutput {
     readonly vaultReceivers: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly verifyRedpallas: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => [number, number, number];
     readonly verifyRoomSig: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => [number, number, number];
-    readonly __wbg_recoverycombiner_free: (a: number, b: number) => void;
-    readonly __wbg_recoveryhelper_free: (a: number, b: number) => void;
-    readonly checkShareBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
-    readonly recoverycombiner_addSigma: (a: number, b: number, c: number) => void;
-    readonly recoverycombiner_keyPackage: (a: number) => [number, number, number, number];
-    readonly recoverycombiner_new: (a: number, b: number, c: number, d: number) => number;
-    readonly recoveryhelper_addHelper: (a: number, b: number, c: number) => void;
-    readonly recoveryhelper_addIncomingDelta: (a: number, b: number, c: number) => void;
-    readonly recoveryhelper_computeDeltas: (a: number) => [number, number];
-    readonly recoveryhelper_delta: (a: number, b: number) => [number, number];
-    readonly recoveryhelper_deltaCount: (a: number) => number;
-    readonly recoveryhelper_deltaRecipient: (a: number, b: number) => [number, number];
-    readonly recoveryhelper_new: (a: number, b: number, c: number, d: number) => number;
-    readonly recoveryhelper_sigma: (a: number) => [number, number, number, number];
     readonly __wbg_coordinator_free: (a: number, b: number) => void;
     readonly __wbg_round1_free: (a: number, b: number) => void;
     readonly __wbg_testvault_free: (a: number, b: number) => void;
@@ -644,17 +630,33 @@ export interface InitOutput {
     readonly participantRound2: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number, number];
     readonly participantRound2WithRandomizer: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number, number, number];
     readonly round1_commitment: (a: number) => [number, number];
+    readonly selftest: () => [number, number];
     readonly testvault_groupVk: (a: number) => [number, number];
     readonly testvault_id: (a: number, b: number) => [number, number];
     readonly testvault_key_package: (a: number, b: number) => [number, number];
     readonly testvault_new: () => [number, number, number];
     readonly testvault_pubkeys: (a: number) => [number, number];
+    readonly __wbg_recoverycombiner_free: (a: number, b: number) => void;
+    readonly __wbg_recoveryhelper_free: (a: number, b: number) => void;
+    readonly checkShareBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
+    readonly recoverycombiner_addSigma: (a: number, b: number, c: number) => void;
+    readonly recoverycombiner_keyPackage: (a: number) => [number, number, number, number];
+    readonly recoverycombiner_new: (a: number, b: number, c: number, d: number) => number;
+    readonly recoveryhelper_addHelper: (a: number, b: number, c: number) => void;
+    readonly recoveryhelper_addIncomingDelta: (a: number, b: number, c: number) => void;
+    readonly recoveryhelper_computeDeltas: (a: number) => [number, number];
+    readonly recoveryhelper_delta: (a: number, b: number) => [number, number];
+    readonly recoveryhelper_deltaCount: (a: number) => number;
+    readonly recoveryhelper_deltaRecipient: (a: number, b: number) => [number, number];
+    readonly recoveryhelper_new: (a: number, b: number, c: number, d: number) => number;
+    readonly recoveryhelper_sigma: (a: number) => [number, number, number, number];
     readonly approvalDecision: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly checkViewingKey: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly describeOutputs: (a: number, b: number) => [number, number, number, number];
     readonly estimatedFeeZat: (a: number) => number;
     readonly extractRandomizers: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly feeFrom: () => number;
+    readonly floorCeiling: (a: number) => number;
     readonly formatProduces: (a: number, b: number) => [number, number];
     readonly formatSupport: (a: number, b: number, c: any) => [number, number];
     readonly groupKeyOfPackage: (a: number, b: number) => [number, number, number, number];
@@ -662,7 +664,6 @@ export interface InitOutput {
     readonly pcztSighash: (a: number, b: number) => [number, number, number, number];
     readonly readForSigning: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
     readonly readPayment: (a: number, b: number) => [number, number, number, number];
-    readonly selftest: () => [number, number];
     readonly uaReceiver: (a: number, b: number) => [number, number, number, number];
     readonly upgradeHeight: () => number;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

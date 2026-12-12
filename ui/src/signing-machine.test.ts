@@ -29,6 +29,8 @@ import { OpenVaultError, describeSigningError } from './signing-refusal'
 import { SigningMachine, refusalKey, type SignPreview, type SigningDeps } from './signing-machine'
 import type { GateDecision } from './approved-payment'
 import { codeAt, codeOf } from './source-scan'
+import { OwnerSigning } from './owner-signing'
+import { readSigned, type RecordStore } from './signed-record'
 
 vi.mock('./wasm-pkg/konclave_wasm.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('./wasm-pkg/konclave_wasm.js')>()
@@ -754,6 +756,47 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
     expect(A.errors).toContain('net.err.recordFailed')
     expect(A.errors.every((k) => describeSigningError(k, (x) => x).kind === 'refusal')).toBe(true)
     expect(bus.msgs.some((m) => m.from === 'A' && m.data.includes('"s2"'))).toBe(false)
+  })
+
+  // L1: the owner's real OwnerSigning, a payment of several spends, the first record failing. A
+  // `signed` for spend 0 made without this device (seats 1 and 3) moves it on to spend 1 with a fresh
+  // nonce; the storage is back by then, and the click whose record failed must cover no share of it.
+  it('a click whose record failed covers no share of a later spend of the same transaction (L1)', async () => {
+    const { s0, s1, s2, groupVk, pubkeys } = dkg2of3()
+    const pczt = withExpiry(dkgProvenPczt())
+    expect(parseAlphas(pczt, dkgVaultKey()).length).toBeGreaterThan(1)
+    // A valid signature of spend 0 by seats 1 and 3, made in another room.
+    const side = new Bus()
+    const A2 = makeDevice('A', side, () => ({ keyPackage: s0.keyPackage(), groupVk, pubkeys }))
+    const C2 = makeDevice('C', side, () => ({ keyPackage: s2.keyPackage(), groupVk, pubkeys }))
+    side.post('helper', signRequestFor(pczt).json)
+    await runCeremony(A2, C2, side)
+    const signed0 = side.msgs.find((m) => m.from === 'A' && m.data.includes('"signed"') && m.data.includes('"k":0'))
+    expect(signed0, 'spend 0 was signed without B').toBeDefined()
+    // B's owner signs once; B's store refuses the first write.
+    const data = new Map<string, string>()
+    let blocked = true
+    const store: RecordStore = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => { if (blocked) throw new Error('blocked'); data.set(k, v) } }
+    const owner = new OwnerSigning(store)
+    owner.give('p1', Date.now())
+    const bus = new Bus()
+    const A = makeDevice('A', bus, () => ({ keyPackage: s0.keyPackage(), groupVk, pubkeys }))
+    const B = makeDevice('B', bus, () => ({ keyPackage: s1.keyPackage(), groupVk, pubkeys }))
+    const d = (B.machine as unknown as { d: SigningDeps }).d
+    d.claim = async (h, expiry) => (await owner.claim('v1', 'p1', h, expiry)) === 'ok'
+    d.record = (h, expiry, branch) => owner.record(h, expiry, branch)
+    bus.post('helper', signRequestFor(pczt).json)
+    await runCeremony(A, B, bus)
+    expect(B.errors).toContain('net.err.recordFailed')
+    const s2From = (k: number) => bus.msgs.filter((m) => m.from === 'B' && m.data.includes('"s2"') && m.data.includes(`"k":${k}`)).length
+    expect(s2From(0)).toBe(0)
+    blocked = false
+    bus.post('A', signed0!.data)
+    await runCeremony(A, B, bus)
+    expect(bus.msgs.some((m) => m.from === 'B' && m.data.includes('"s1"') && m.data.includes('"k":1')), 'B reached spend 1').toBe(true)
+    expect(bus.msgs.some((m) => m.from === 'A' && m.data.includes('"sp"') && m.data.includes('"k":1')), 'and was asked for its share').toBe(true)
+    expect(s2From(1), 'no share of spend 1 from B').toBe(0)
+    expect(readSigned(store, 'v1', 'p1')).toEqual([])
   })
 
   it('a claim the consent refuses contributes no share, and says why', async () => {

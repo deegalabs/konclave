@@ -1344,6 +1344,18 @@ export function feeFrom() {
 }
 
 /**
+ * The highest scan floor a vault first recorded at `created_ms` (the record's `createdAt`, in
+ * milliseconds) may carry, from the one rule (`konclave_seal::epochs::Table::floor_ceiling`).
+ * `-1` for a time before Orchard (a record stamped 0 or damaged): no ceiling to give.
+ * @param {number} created_ms
+ * @returns {number}
+ */
+export function floorCeiling(created_ms) {
+    const ret = wasm.floorCeiling(created_ms);
+    return ret;
+}
+
+/**
  * The versions a writer of a family emits today, from the same registry (empty for a family this
  * build does not have).
  * @param {string} family
@@ -1448,27 +1460,6 @@ export function injectSigs(pczt, sighash, sigs) {
 export function maxSeats() {
     const ret = wasm.maxSeats();
     return ret;
-}
-
-/**
- * Decrypt the shared body of a sealed request, with the 32-byte key this device recovered from
- * its own box (`DeviceKey.open`). A wrong key or any tampering is an error.
- * @param {Uint8Array} key
- * @param {Uint8Array} sealed
- * @returns {Uint8Array}
- */
-export function openBody(key, sealed) {
-    const ptr0 = passArray8ToWasm0(key, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passArray8ToWasm0(sealed, wasm.__wbindgen_malloc);
-    const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.openBody(ptr0, len0, ptr1, len1);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v3;
 }
 
 /**

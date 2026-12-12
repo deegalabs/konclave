@@ -13,7 +13,7 @@ vi.mock('./api', async (orig) => ({
 }))
 vi.mock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage')>()), listVaults: async () => [] }))
 vi.mock('./vault-lock', async (orig) => ({ ...(await orig<typeof import('./vault-lock')>()), needsUnlock: () => false, securedLocally: async () => false }))
-vi.mock('./seat-registration', () => ({ useSeatRefusalCode: () => null }))
+vi.mock('./seat-registration', async (orig) => ({ ...(await orig<typeof import('./seat-registration')>()), useSeatRefusalCode: () => undefined }))
 vi.mock('./usePoll', async (orig) => ({ ...(await orig<typeof import('./usePoll')>()), startVisiblePoll: () => () => {} }))
 vi.mock('./VaultSigner', () => ({ VaultSignerProvider: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock('./screens/SigningPanel', () => ({ default: () => null }))

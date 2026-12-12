@@ -8229,14 +8229,6 @@ mod js_dkg {
         Ok(seal::seal_body(&k, plaintext))
     }
 
-    /// Decrypt the shared body of a sealed request, with the 32-byte key this device recovered from
-    /// its own box (`DeviceKey.open`). A wrong key or any tampering is an error.
-    #[wasm_bindgen(js_name = openBody)]
-    pub fn open_body(key: &[u8], sealed: &[u8]) -> Result<Vec<u8>, JsValue> {
-        let k: [u8; 32] = key.try_into().map_err(|_| je("key must be 32 bytes"))?;
-        seal::open_body(&k, sealed).map_err(je)
-    }
-
     /// Deterministic identifier bytes for participant number `index` (1-based), so every device
     /// agrees on who is who without a central registry.
     #[wasm_bindgen(js_name = identifierBytes)]
@@ -8532,6 +8524,19 @@ mod js_pczt {
         Ok(outputs_json(&outs))
     }
 
+    /// The highest scan floor a vault first recorded at `created_ms` (the record's `createdAt`, in
+    /// milliseconds) may carry, from the one rule (`konclave_seal::epochs::Table::floor_ceiling`).
+    /// `-1` for a time before Orchard (a record stamped 0 or damaged): no ceiling to give.
+    #[wasm_bindgen(js_name = floorCeiling)]
+    pub fn floor_ceiling(created_ms: f64) -> f64 {
+        if !created_ms.is_finite() {
+            return -1.0;
+        }
+        pczt_bridge::MAINNET
+            .floor_ceiling((created_ms / 1000.0) as i64)
+            .map_or(-1.0, f64::from)
+    }
+
     /// The fee a screen shows and reserves for a payment to `destinations`, in zatoshis, read from the
     /// one rule (`konclave_seal::epochs`, ZIP 2009) with this device's clock. `0` when the clock
     /// confirms no window: the caller treats that as unknown and blocks, never as a default.
@@ -8737,3 +8742,8 @@ mod js_pczt {
         Ok(digest.to_vec())
     }
 }
+
+// Step 0 of the hybrid box, off by default. Declared last so the lines above, which the module's
+// panic locations name, do not move when the feature is added.
+#[cfg(feature = "hybrid")]
+pub mod hybrid_kat;

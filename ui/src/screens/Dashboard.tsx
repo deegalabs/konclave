@@ -33,7 +33,7 @@ import { storagePersistence, warnsAboutEviction, listVaults } from '../storage'
 import { ReadyCard } from '../ready-card'
 import type { VaultLockContext } from '../Layout'
 import { useVaultSigner } from '../VaultSigner'
-import { useSeatRefusal } from '../seat-registration'
+import { SeatNotice } from '../SeatNotice'
 import { useLoading } from '../loading'
 import { isHistoryAnswer, nextBalanceView, type BalanceView } from '../useVaultBalance'
 
@@ -80,7 +80,6 @@ export default function Dashboard() {
   const tr = useTr()
   const { revealed } = useReveal()
   const { open: openSigning } = useVaultSigner()
-  const seatRefused = useSeatRefusal(getSelectedVault())
   const { begin, end } = useLoading()
   // The page renders once the FAST data (vault + proposals + ledger) is in - no placeholder flash.
   const [firstLoaded, setFirstLoaded] = useState(false)
@@ -415,9 +414,9 @@ export default function Dashboard() {
           <BannerWarn>{t('dashboard.openBanner')}</BannerWarn>
         )}
 
-        {/* #821: the coordinator refused to register this device for its seat, so it cannot sign
-            or vote from here. Shown, not only logged. */}
-        {seatRefused && <BannerWarn>{t(seatRefused)}</BannerWarn>}
+        {/* #821, #588: this device's seat is not registered (refused, or no answer), so it cannot
+            sign or vote from here. Shown, not only logged, with a Try again. */}
+        <SeatNotice vaultId={getSelectedVault()} />
 
         {/* #307: the browser did not promise to keep the share. Not a bug in the app - it is how
             browser storage works - but staying silent about it is how someone loses a seat with no

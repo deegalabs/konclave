@@ -43,7 +43,7 @@ into the browser. See §8 for how those become the two delivery shells.
 | `konclave-signer/` | Native FROST↔PCZT bridge: `extract` (sighash + randomizers), `inject` (apply FROST sigs), `build-payroll`. | 2a |
 | `konclave-wasm/` | Browser crypto core compiled to WASM → committed to `ui/src/wasm-pkg/`: FROST ceremony, DKG, recovery (RTS), seal (ECIES), and `pczt_bridge` (extract/inject in the browser). | 2b |
 | `relay-server/` | Standalone public **blind relay** (room mailbox of opaque bytes), hosted on Railway. | - |
-| `engine/` | Official Zcash Foundation binaries, pinned by SHA in `engine/versions.lock`. Not reimplemented. | 1 |
+| `engine/` | Official Zcash tools (the Zcash Foundation's FROST tools, the zcash org's `zcash-devtool`), pinned by SHA in `engine/versions.lock`. Not reimplemented. | 1 |
 | `sdk/` | `@konclave/frost` - the WASM core packaged as a reusable browser SDK. | - |
 | `mcp-server/` | MCP "AI treasurer": reads + proposes, deliberately **no** sign/send tool (single-agent-proof). | - |
 | `helper-server/` | The hosted **coordinator** (the helper; Architecture B, ADR-0006): registers a browser-DKG vault by its group key, keeps a view-only wallet, and builds/proves/broadcasts while the browsers sign. Deployed on Railway. It never receives, derives or stores a share; it holds the vault's viewing key and builds what the quorum signs; since #388 it gates its reads behind the per-vault `readKey`. | 2 |

@@ -104,7 +104,9 @@ describe("the owner's claim and record reach the signer", () => {
     expect(body.indexOf('const proposalId = activeIdRef.current')).toBeGreaterThan(-1)
     expect(body.indexOf('const proposalId = activeIdRef.current')).toBeLessThan(firstAwait)
     expect(src).toMatch(/const paid = approved && approved\.length \? await paidKey\(approved\) : undefined/)
-    expect(src).toMatch(/\(sighashHex: string, expiry: number, branch: number\) => owner\.current\.record\(sighashHex, expiry, branch\)/)
+    expect(src).toMatch(/async \(sighashHex: string, expiry: number, branch: number\) => \{\s*try \{\s*await owner\.current\.record\(sighashHex, expiry, branch\)/)
+    // A record that spent the click ends the arming the screen shows (record-failed-unarms.dom.test.tsx).
+    expect(src).toMatch(/if \(!owner\.current\.allows\(activeIdRef\.current\)\) \{ setArmedProposal\(null\); setArmedAt\(null\) \}\s*throw e/)
     expect(src).toMatch(/return r === 'ok'/)
   })
   // After a lapse: the screen is told, with the block, and an earlier txid only when this device

@@ -4,13 +4,14 @@
 //
 // A refused registration is not a slow one. The seat then has no device on record, so a payment
 // cannot be sealed to it and its votes cannot be checked: this device cannot sign or vote, and
-// before this nothing on screen said so (the refusal went to the console). Only a refusal is kept
-// here (an answer in the 4xx range); a coordinator that did not answer is retried on the next
-// unlock and is not a reason to alarm anyone.
+// before this nothing on screen said so (the refusal went to the console). A coordinator that did
+// not answer (or failed on its side) is kept too since #588, with its own words: the seat is just as
+// unregistered and the member cannot vote, so silence was the same defect. It never replaces a
+// refusal, carries no code, and so never disarms the signer; a registration that lands clears it.
 import { useSyncExternalStore } from 'react'
 
 /** The message key for a refusal, from what the coordinator said. */
-export type SeatRefusalKey = 'registration.seatTaken' | 'registration.seatRefused'
+export type SeatRefusalKey = 'registration.seatTaken' | 'registration.seatRefused' | 'registration.seatUnauthorized' | 'registration.seatUnreached'
 
 /** One refusal per vault: the words to show, and the coordinator's code when it sent one (protocol 3).
  *  The ONE store of a refused seat: the dashboard banner, the shell's message and the signer's arming
@@ -19,9 +20,11 @@ const refused = new Map<string, { key: SeatRefusalKey; code?: string }>()
 const listeners = new Set<() => void>()
 const notify = () => { for (const l of listeners) l() }
 
-/** The key for the coordinator's refusal text: a seat held by another device has its own words. */
-export function seatRefusalKey(error: string | undefined): SeatRefusalKey {
-  return /another device/i.test(error ?? '') ? 'registration.seatTaken' : 'registration.seatRefused'
+/** The key for the coordinator's refusal text: a seat held by another device has its own words, and
+ *  so does a 401 (this copy cannot claim the seat by itself; the group can). */
+export function seatRefusalKey(error: string | undefined, status?: number): SeatRefusalKey {
+  if (/another device/i.test(error ?? '')) return 'registration.seatTaken'
+  return status === 401 ? 'registration.seatUnauthorized' : 'registration.seatRefused'
 }
 
 export function noteSeatRefused(vaultId: string, key: SeatRefusalKey, code?: string): void {
@@ -29,6 +32,15 @@ export function noteSeatRefused(vaultId: string, key: SeatRefusalKey, code?: str
   // earlier one: the code is what keeps the signer from arming, and only a registration clears it.
   const kept = code ?? refused.get(vaultId)?.code
   refused.set(vaultId, kept ? { key, code: kept } : { key })
+  notify()
+}
+
+/** The coordinator did not answer (or failed on its side, or the module did not load). Recorded only
+ *  when nothing is: a refusal says more, and a retry that does not reach the coordinator must not
+ *  turn "your seat is taken" into "try again". */
+export function noteSeatUnreached(vaultId: string): void {
+  if (refused.has(vaultId)) return
+  refused.set(vaultId, { key: 'registration.seatUnreached' })
   notify()
 }
 

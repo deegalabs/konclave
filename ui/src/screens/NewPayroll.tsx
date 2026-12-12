@@ -21,6 +21,8 @@ import { useProposer } from '../use-proposer'
 import { ProposerNotice } from '../ProposerNotice'
 import { clearPayrollDraft, draftKeptIn, readPayrollDraft, savePayrollDraft } from '../payroll-draft'
 import { RecipientCombobox } from '../RecipientCombobox'
+import { nextRecipient } from '../recipient-change'
+import { useOwnAddress, type IsOwnAddress } from '../own-address'
 import { pinnedAnswer } from '../shown-vault'
 import { usdEnabled, setUsdEnabled, cachedRate, rateIsStale, fetchRate, zecToUsd, type Rate } from '../price'
 import { proposeBlock, blockMessageKey, poolsOf } from '../propose-guard'
@@ -66,13 +68,14 @@ export function withRegistryRows(rows: Row[], benefs: readonly Beneficiary[], id
 
 // A blocking problem with a row (null = ok); returns an i18n key. The public-address warning is
 // separate (the memo placeholder says it). Exported for its test; it is pure.
-export function rowIssue(r: Row): string | null {
+export function rowIssue(r: Row, isOwn?: IsOwnAddress): string | null {
   if (!r.address.trim()) return 'payroll.issueEmpty'
   const k = classifyAddress(r.address.trim())
   // (#294): the coordinator refuses a line it cannot pay for the whole sheet. Said on the line,
   // before the sheet is composed, by the same rule the payment screen asks.
-  const refused = addressRefusal(r.address.trim())
+  const refused = addressRefusal(r.address.trim(), undefined, isOwn)
   if (refused === 'unknown') return 'payroll.issueUnknown'
+  if (refused === 'own') return 'payroll.cellOwnVault'
   if (refused === 'sapling') return 'payroll.cellSapling'
   if (refused === 'transparent') return 'payroll.cellTransparent'
   if (amountAmbiguous(r.value)) return 'money.blockAmountAmbiguous'
@@ -117,10 +120,10 @@ export const unvouchedCount = (rows: readonly Row[], benefs: readonly Beneficiar
  *  that blocks the sheet; a copied line whose name the registry now holds with another address,
  *  which is the one that can send money to an old address, so it comes before the duplicate note;
  *  the same address as an earlier line; a copied line not yet looked at. Pure, exported for its test. */
-export function rowNote(rows: readonly Row[], i: number, benefs: readonly Beneficiary[]): { key: string; vars?: Record<string, string | number> } | null {
+export function rowNote(rows: readonly Row[], i: number, benefs: readonly Beneficiary[], isOwn?: IsOwnAddress): { key: string; vars?: Record<string, string | number> } | null {
   const r = rows[i]
   if (!r) return null
-  const issue = rowTouched(r) ? rowIssue(r) : null
+  const issue = rowTouched(r) ? rowIssue(r, isOwn) : null
   if (issue) return { key: issue }
   const name = r.label.trim()
   if (r.copied && name && benefs.some((b) => b.name === name && b.address.trim() !== r.address.trim())) {
@@ -236,6 +239,8 @@ export default function NewPayroll() {
 
   // The draft belongs to the vault this screen opened in; with none selected nothing is kept.
   const [draftVault] = useState(() => getSelectedVault())
+  // #691: the vault's own address, refused on the line by the gate's own receivers.
+  const isOwn = useOwnAddress(draftVault)
   // The restore is an asynchronous read now: nothing is written back until it has finished (and had its say).
   const [restored, setRestored] = useState(false)
   // Locked behind the overlay: `Layout` decides the lock after this screen mounted and clears the
@@ -319,8 +324,8 @@ export default function NewPayroll() {
   // A line is addressed by its identity, found in the sheet as it is when the write lands: a write
   // that arrives late (the recipient field saves after an await) must not land on whichever line
   // took the old position after a delete.
-  function updateRow(k: string, patch: Partial<Row>) {
-    setRows((prev) => { const i = prev.findIndex((r) => r.k === k); return i < 0 ? prev : patchRow(prev, i, patch) })
+  function updateRow(k: string, patch: Partial<Row> | ((row: Row) => Partial<Row>)) {
+    setRows((prev) => { const i = prev.findIndex((r) => r.k === k); return i < 0 ? prev : patchRow(prev, i, typeof patch === 'function' ? patch(prev[i]!) : patch) })
   }
   const addRow = () => setRows((prev) => [...prev, emptyRow()])
   const removeRow = (k: string) => setRows((prev) => { const rest = prev.filter((r) => r.k !== k); return rest.length ? rest : [emptyRow()] })
@@ -354,7 +359,7 @@ export default function NewPayroll() {
   }
 
   // Live aggregates over the valid rows.
-  const validRows = rows.filter((r) => rowTouched(r) && rowIssue(r) === null)
+  const validRows = rows.filter((r) => rowTouched(r) && rowIssue(r, isOwn) === null)
   const count = validRows.length
   const totalZat = validRows.reduce((acc, r) => acc + (typedAmountZat(r.value) ?? 0), 0)
   // The one estimate (`fee-estimate.ts`, read from the device's rule in konclave_seal): one spend, N
@@ -387,7 +392,7 @@ export default function NewPayroll() {
   // One sentence for the block, composed once, in one live region the button points at (same
   // shape as Pay). The reserved clause stays when both a reservation and confirmations stand.
   const moneyVars = { free: fmtZecExact((balanceZat ?? 0) / 1e8), reserved: fmtZecExact((reservedZat ?? 0) / 1e8), held: String(openHolding) }
-  const anyBadTouched = rows.some((r) => rowTouched(r) && rowIssue(r) !== null)
+  const anyBadTouched = rows.some((r) => rowTouched(r) && rowIssue(r, isOwn) !== null)
   const unvouched = unvouchedCount(rows, benefs)
   const blockMsg = (() => {
     // A flagged line disables the button too; say so here, where the button points, instead of
@@ -543,8 +548,8 @@ export default function NewPayroll() {
           <div className="plr-list">
             {rows.map((r, i) => {
               const k = r.address.trim().length > 1 ? classifyAddress(r.address.trim()) : null
-              const said = rowNote(rows, i, benefs)
-              const issue = rowTouched(r) ? rowIssue(r) : null
+              const said = rowNote(rows, i, benefs, isOwn)
+              const issue = rowTouched(r) ? rowIssue(r, isOwn) : null
               const note = said ? t(said.key, said.vars) : null
               return (
                 <div key={r.k} className={'plr-line' + (issue ? ' bad' : said ? ' copied' : '')}>
@@ -554,6 +559,7 @@ export default function NewPayroll() {
                     <RecipientCombobox
                       compact
                       vaultId={draftVault ?? vaultRef?.id ?? null}
+                      isOwn={isOwn}
                       invalid={!!issue}
                       describedBy={note ? `plr-issue-${i}` : undefined}
                       benefs={benefs}
@@ -561,7 +567,7 @@ export default function NewPayroll() {
                       name={r.label || null}
                       placeholder={t('payroll.recipientPlaceholder')}
                       onReloadBenefs={reloadBenefs}
-                      onChange={(rc) => updateRow(r.k, { address: rc.address, ...(rc.name ? { label: rc.name } : {}), ...(rc.memo ? { memo: rc.memo } : {}) })}
+                      onChange={(rc) => updateRow(r.k, (row) => { const n = nextRecipient(row, rc); return { address: n.address, label: n.name ?? '', memo: n.memo } })}
                     />
                   </div>
                   {/* The unit lives in the field, so the column reads as money and the number has
