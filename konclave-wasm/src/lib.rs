@@ -8742,3 +8742,8 @@ mod js_pczt {
         Ok(digest.to_vec())
     }
 }
+
+// Step 0 of the hybrid box, off by default. Declared last so the lines above, which the module's
+// panic locations name, do not move when the feature is added.
+#[cfg(feature = "hybrid")]
+pub mod hybrid_kat;

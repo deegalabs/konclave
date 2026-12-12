@@ -62,6 +62,13 @@ zcash_protocol = { version = "0.11.0", default-features = false }
 # the tree through orchard, at the version orchard uses.
 zcash_note_encryption = "0.5.1"
 
+# Step 0 of the hybrid box (`hybrid` feature, off by default): the pinned X-Wing and ML-KEM crates and
+# their vectors on wasm32. Nothing in the app calls them; the committed package is built without it.
+xwing-box = { path = "../crates/xwing-box", features = ["kat", "getrandom"], optional = true }
+
+[features]
+hybrid = ["dep:xwing-box"]
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 js-sys = "0.3"

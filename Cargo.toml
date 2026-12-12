@@ -7,6 +7,7 @@ members = [
   "konclave-seal",
   "konclave-signer",
   "konclave-wasm",
+  "crates/xwing-box",
   "src-tauri",
 ]
 # The relay is its own workspace, with its own Cargo.lock, so the image builds with `--locked` from

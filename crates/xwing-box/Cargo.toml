@@ -1,0 +1,45 @@
+[package]
+name = "xwing-box"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0 OR MIT"
+description = "A hybrid (ML-KEM-768 + X25519) box built on X-Wing. Holds no product name: the caller supplies the label."
+publish = false
+
+# Every post-quantum dependency is pinned exactly, and a test reads Cargo.lock to fail on a version
+# change or on a copy outside the allowlist (tests/dependency_graph.rs). Moving any of these is a
+# decision, not a routine bump: re-run the known-answer vectors and the second reader first.
+[dependencies]
+# X-Wing (MLKEM768-X25519), draft 06 as implemented; draft 11 carries the same vectors byte for byte.
+# `zeroize` is on so the encapsulation randomness and the ML-KEM and X25519 secrets are wiped.
+x-wing = { version = "=0.1.1", default-features = false, features = ["zeroize"] }
+# Not called directly: pinned here so the version x-wing resolves is the one the vectors were run on.
+ml-kem = { version = "=0.3.4", default-features = false }
+# The X25519 half of X-Wing. A second X25519 stack beside konclave-seal's 2.0.1, accepted with the
+# unaudited crates. Used directly only to refuse a small-order recipient key before encapsulating,
+# which x-wing does not do.
+x25519-dalek = { version = "=3.0.0", default-features = false, features = ["static_secrets"] }
+rand_core = { version = "=0.10.1", default-features = false }
+# The operating system's randomness (`getrandom` feature, `OsRng`). The 0.2 line the workspace
+# already uses.
+getrandom = { version = "=0.2.17", default-features = false, optional = true }
+
+# On wasm32 the source is crypto.getRandomValues (`js`), declared here so the box carries its own
+# source rather than relying on a caller to unify it in; the dependency-graph test pins it.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "=0.2.17", default-features = false, features = ["js"], optional = true }
+
+[features]
+# Deterministic entry points for the known-answer vectors (src/kat.rs). For the vectors only: the
+# wasm32 run (konclave-wasm's `hybrid` feature) and the native test of the same module.
+kat = []
+# `OsRng`: the one randomness adapter, for the wasm32 module and the native sealer alike.
+getrandom = ["dep:getrandom"]
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+# The tests always see the `kat` module, so its native run cannot be skipped by a missing flag.
+xwing-box = { path = ".", features = ["kat", "getrandom"] }

@@ -1,0 +1,12 @@
+{
+  "comment": "Points of order 1, 2, 4 and 8 on Curve25519 and their non-canonical encodings (the list libsodium and the X25519 test suites use). Each check also sets bit 255, which X25519 ignores (RFC 7748 section 5), so 14 spellings.",
+  "points": [
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0100000000000000000000000000000000000000000000000000000000000000",
+    "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+    "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+  ]
+}

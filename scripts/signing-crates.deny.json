@@ -2,13 +2,16 @@
   "_comment": "Crates and crate features that give code a network or HTTP channel. scripts/check-crate-deps.mjs fails if any of them is in the resolved normal dependency graph of a crate in `guarded`, on any target and with every feature on. A package that does not come from crates.io (a path or git dependency) is refused unless `paths` lists it for that crate: a crate in this repository can open sockets with no dependency at all (konclave-http does). The check and its test both read this file, so the list exists once. Adding a crate to `guarded` or removing a name from either list is a review, see .github/CODEOWNERS.",
   "guarded": [
     "konclave-seal",
-    "konclave-wasm"
+    "konclave-wasm",
+    "xwing-box"
   ],
   "paths": {
     "konclave-seal": [],
     "konclave-wasm": [
-      "konclave-seal"
-    ]
+      "konclave-seal",
+      "xwing-box"
+    ],
+    "xwing-box": []
   },
   "crates": [
     "async-std",

@@ -1,0 +1,125 @@
+//! A small-order X25519 component is refused on both sides.
+//!
+//! x-wing 0.1.1 checks nothing on the encapsulation side (its `EncapsulationKey` validates only the
+//! ML-KEM half), so the refusal there is this crate's `check_recipient_key`. On the decapsulation
+//! side x-wing's plain key accepts the ciphertext and returns a shared key; the crate's
+//! `DecapsulationKey` is the refusing type. Each test below also shows the accepting default, so a
+//! change that swaps the type back is caught by the assertion that differs.
+
+use serde::Deserialize;
+use x_wing::{Ciphertext, Decapsulate, TryDecapsulate};
+use xwing_box::{
+    check_recipient_key, DecapsulationKey, KeyError, CIPHERTEXT_SIZE, RECIPIENT_KEY_SIZE,
+};
+
+mod pinned;
+
+#[derive(Deserialize)]
+struct SmallOrder {
+    points: Vec<String>,
+}
+
+/// Points of order 1, 2, 4 and 8 on Curve25519 and their non-canonical encodings, from
+/// `vectors/small-order.json`: the one list, read here and by the wasm32 run, checked against
+/// SHA256SUMS by both.
+fn small_order() -> Vec<[u8; 32]> {
+    let bytes = include_bytes!("vectors/small-order.json");
+    pinned::check("small-order.json", bytes);
+    let list: SmallOrder = serde_json::from_slice(bytes).unwrap();
+    let points: Vec<[u8; 32]> = list
+        .points
+        .iter()
+        .map(|p| hex::decode(p).unwrap().try_into().unwrap())
+        .collect();
+    assert_eq!(points.len(), 7);
+    points
+}
+
+/// Every spelling of each point: as listed, and with bit 255 set, which X25519 ignores when it
+/// decodes (RFC 7748 §5), so the same point under another encoding.
+fn every_spelling() -> Vec<[u8; 32]> {
+    let base = small_order();
+    let mut all = base.clone();
+    for p in base {
+        let mut high = p;
+        high[31] |= 0x80;
+        all.push(high);
+    }
+    assert_eq!(all.len(), 14);
+    all
+}
+
+#[derive(Deserialize)]
+struct Vector {
+    #[serde(with = "hex")]
+    sk: Vec<u8>,
+    #[serde(with = "hex")]
+    pk: Vec<u8>,
+    #[serde(with = "hex")]
+    ct: Vec<u8>,
+}
+
+fn first_vector() -> Vector {
+    let mut all: Vec<Vector> =
+        serde_json::from_str(include_str!("vectors/xwing-draft11.json")).unwrap();
+    all.swap_remove(0)
+}
+
+#[test]
+fn an_honest_key_is_accepted() {
+    assert!(check_recipient_key(&first_vector().pk).is_ok());
+}
+
+#[test]
+fn encapsulation_refuses_a_small_order_x25519_half() {
+    let v = first_vector();
+    for (i, p) in every_spelling().iter().enumerate() {
+        let mut pk = v.pk.clone();
+        pk[RECIPIENT_KEY_SIZE - 32..].copy_from_slice(p);
+        // x-wing alone takes it.
+        assert!(
+            x_wing::EncapsulationKey::try_from(pk.as_slice()).is_ok(),
+            "point {i}"
+        );
+        assert_eq!(
+            check_recipient_key(&pk).unwrap_err(),
+            KeyError::SmallOrderX25519,
+            "point {i}"
+        );
+    }
+}
+
+#[test]
+fn decapsulation_refuses_a_small_order_x25519_half() {
+    let v = first_vector();
+    let sk: [u8; 32] = v.sk.as_slice().try_into().unwrap();
+    for (i, p) in every_spelling().iter().enumerate() {
+        let mut ct = v.ct.clone();
+        ct[CIPHERTEXT_SIZE - 32..].copy_from_slice(p);
+        let ct = Ciphertext::try_from(ct.as_slice()).unwrap();
+        // x-wing's plain key cannot refuse it: its `decapsulate` is infallible and returns a key.
+        let _accepted: [u8; 32] = x_wing::DecapsulationKey::from(sk).decapsulate(&ct).into();
+        assert!(
+            DecapsulationKey::from(sk).try_decapsulate(&ct).is_err(),
+            "point {i}"
+        );
+    }
+}
+
+#[test]
+fn encapsulation_refuses_an_ml_kem_half_out_of_range() {
+    let mut pk = first_vector().pk;
+    // The first 12-bit coefficient becomes 4095, above q = 3329 (FIPS 203 §7.2 modulus check).
+    pk[0] = 0xff;
+    pk[1] |= 0x0f;
+    assert_eq!(check_recipient_key(&pk).unwrap_err(), KeyError::MlKem);
+}
+
+#[test]
+fn a_key_of_the_wrong_length_is_refused() {
+    let pk = first_vector().pk;
+    assert_eq!(
+        check_recipient_key(&pk[..RECIPIENT_KEY_SIZE - 1]).unwrap_err(),
+        KeyError::Length
+    );
+}
