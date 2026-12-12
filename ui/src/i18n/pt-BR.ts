@@ -831,6 +831,7 @@ export const ptBR: Record<string, string> = {
   'ceremony.receiveAddress': 'Endereço para receber ZEC',
   'ceremony.orchardOnlyWarn': 'Receba apenas em endereço blindado (u1…).',
   'ceremony.groupKey': 'Chave do grupo',
+  'ceremony.quorumHelp': 'Cada pagamento vai precisar da aprovação de {t} destas {n} pessoas.',
   'ceremony.fpHelp': 'Compare este código com os demais **agora**: todo mundo que entrou deve ver a mesma impressão, idêntica. Se a de alguém for diferente, essa pessoa não está neste cofre. O código confirma que vocês estão no mesmo cofre, não quem é cada membro: confirme também com cada pessoa que ela entrou, e que o cofre tem tantos membros quanto pessoas. Você reencontra o código nos Ajustes.',
   'ceremony.members': 'Membros',
   'ceremony.confirmSavedWord': 'Confirme que guardou a palavra',

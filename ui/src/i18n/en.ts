@@ -835,6 +835,7 @@ export const en: Record<string, string> = {
   'ceremony.receiveAddress': 'Address to receive ZEC',
   'ceremony.orchardOnlyWarn': 'Receive only at a shielded address (u1…).',
   'ceremony.groupKey': 'Group key',
+  'ceremony.quorumHelp': 'Each payment will need {t} of these {n} people to approve it.',
   'ceremony.fpHelp': 'Compare this code with the others **now**: everyone who joined should see the exact same fingerprint. If one differs, they are not in this vault. The code confirms you are all in the same vault, not who each member is: also confirm with each person that they joined, and that the vault has as many members as people. You can always find it again in Settings.',
   'ceremony.members': 'Members',
   'ceremony.confirmSavedWord': 'Confirm you saved the word',

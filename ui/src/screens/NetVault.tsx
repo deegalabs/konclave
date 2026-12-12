@@ -1600,7 +1600,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
           </>
         )}
         {phase === 'confirm' && code && (
-          <CodeCheck code={code.code} names={code.names} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
+          <CodeCheck code={code.code} names={code.names} quorum={quorum} total={total} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
         )}
         {phase === 'dkg' && (
           <div className="cv-loading" role="status">
@@ -1724,7 +1724,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         </>
       )}
       {phase === 'confirm' && code && (
-        <CodeCheck code={code.code} names={code.names} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
+        <CodeCheck code={code.code} names={code.names} quorum={quorum} total={total} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
       )}
       {phase === 'dkg' && <h1 className="net-h1">{tt('net.creating.title')}</h1>}
       {phase === 'done' && <h1 className="net-h1">{tt('net.done.title')}</h1>}

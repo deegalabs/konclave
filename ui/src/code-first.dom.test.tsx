@@ -32,6 +32,15 @@ describe('the code before the address', () => {
     expect(seen.closest('[role="note"]')).not.toBeNull()
     expect(screen.getByText(dict['set.viewingCodeHintFull']!)).toBeTruthy()
   })
+  // #1282: the viewing code does not cover the quorum, so the card says it, as the vault card does;
+  // a vault whose quorum is not known says nothing rather than "0 of 0".
+  it('says the quorum when it is known, and nothing when it is not', () => {
+    render(<I18nProvider><CodeFirst code="AAAAA" compared={false} onCompared={() => {}} quorum={{ t: 2, n: 3 }}><span /></CodeFirst></I18nProvider>)
+    expect(screen.getByText('Quorum 2 of 3')).toBeTruthy()
+    cleanup()
+    render(<I18nProvider><CodeFirst code="AAAAA" compared={false} onCompared={() => {}} quorum={{ t: 0, n: 0 }}><span /></CodeFirst></I18nProvider>)
+    expect(screen.queryByText(/Quorum/)).toBeNull()
+  })
   it('once compared, or with no code to compare, the address shows and the card does not', () => {
     show('AAAAA', true)
     expect(screen.getByText('the-address')).toBeTruthy()
