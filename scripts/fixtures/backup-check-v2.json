@@ -1,0 +1,25 @@
+{
+  "_comment": "A synthetic Konclave backup (#584): a stand-in share, not a real key package, under a published passphrase. scripts/open-export.mjs and ui/src/backup-check.ts are both tested against it, so the two readers of a backup cannot drift apart.",
+  "passphrase": "fixture only, not a real backup 584",
+  "expected": {
+    "vaultId": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+    "seat": 3,
+    "threshold": 2,
+    "total": 3,
+    "members": 3,
+    "viewingKey": true,
+    "scanFloor": 3459814,
+    "readSecret": true,
+    "kdfIters": 600000,
+    "problems": 0
+  },
+  "file": {
+    "format": "konclave-vault-export",
+    "version": 2,
+    "kdfIters": 600000,
+    "exportedAt": 1797097352125,
+    "salt": "01edf3b883822c670b2cb292cc3d8474",
+    "iv": "4532a28e7e0965e8c3a0d8b8",
+    "cipher": "798f2e573510b5cb0dae69cdfd1aacc1bf41f61faadad8b57228df96897ed98afca90460bc25c24c579c6e2e7fecc81039331272c075f2a180e95c23272dc945f89657480a90a9ed037cc5a83cf07a51d5f5dfc34bdccd96fc0d4a1df9208d7e83fd631f9308f38e58b27645f85bc1676eed3c58389f0462b37afe57a0eeea9c6a7cc16ad1629882bc6656ca1ec312270f8293b19648424e5966ad9400ae26e532fda8e97bfcada80344113afc7927302b15b468e083160b7628208b689a54b048c58ccdf0e5a37f0b9f4f241b3fa7d5ed001232f131c9b6d329388b286397bf6390e549daf62d573e23664f0287b94e860d80f1a16759f484d459873bab4f82b086f48feb52d5b58c94aabe13ce0f58327e1645e542852c674fe5b1d4a68eba4a9968f842cedb0e9f82fe6e78da7c8d64278d2b43345dd25f6d5ba81bab2af945a4e0f1c12ba1e1f56572e7981b8c652ed4f897370d3e10a9807dc93ad28a8e9bd28a63d23a4447025a49786b065524b6eec437571d1ba2ea390df53d3d2f1b5b4ef2089dbb5b0575f3aa46d0fbdfeefdfd256b780c329bfdad96562aa1b518e8aca141bab53e2cc41e33dd6a1259b89f7b10ebd7ecf814b0baeb6c9e467e9d87ce9e317119b436bd2d86c852ee5390d65478b0098682b98295267fa2a42eab73b1ff40f6142edf11a4f5cddc4e3bfb6c65d9a4f883e86e405a2ac13a089fdcd54da97f294f15f94fd28a123498285a7324e2b25acc06c472cec0d0f53a93057fadb6e93dd9ffd570d346c1384a877880000ab74781892fe7b5c41d729bcdaa89ccf82d2c8f407efa753c7df91a4708ac74a1ebcc6d750eb5d04613146aba44b2034c25d343bbafe963e57781e05bdb57c53b0cb72654fcd2a092c60056fceb3cf3301413fd8df275e5d58a46183bdbf158bd608b9a9abe8ec0fa4013ed086ed033f697d6549ef67506f90882a28c3506d54c5326befe0fc09557ab5105688ef8ae6652e2cb7a6b6ef0b3d75b279c61745c1c92f1dae15cb4f172cfea198ab6820d1bce24ab7cb5e8fb62787d3821f5c23c9f426a6ade9ff8f468b9a854320b4048b743d40d98f9a28b5f2d82894bf8344070eba680d97a14a0afe2aed5e2486319c77649716d"
+  }
+}
