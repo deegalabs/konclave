@@ -391,6 +391,30 @@ describe('a book that is set aside does not block the backup of the seat', () =>
     expect(localStorage.getItem(bookKey())).toBeNull()
   })
 
+  it('(1) a set-aside copy that is a list in the clear is restored, and written sealed', async () => {
+    await protectedVault()
+    const bundle = await exportVault(GK, PASS)
+    const b2 = await rewriteBundle(bundle, (p) => { p.beneficiaries = []; p.peopleUnreadable = JSON.stringify(BOOK) })
+    await deleteVault(GK); localStorage.clear()
+    expect((await importVault(b2, PASS)).peopleSaved).not.toBe(false)
+    const here = localStorage.getItem(bookKey())!
+    expect(here).not.toContain(JSON.stringify(BOOK).slice(2, 12))
+    expect(JSON.parse(await handOpen(S, GK, 'benef', here))).toEqual(BOOK)
+    expect(localStorage.getItem(asideKey())).toBeNull()
+  })
+
+  it('(1) a set-aside copy in the clear that is not a list is kept aside sealed under the backup\'s S, never in the clear', async () => {
+    await protectedVault()
+    const bundle = await exportVault(GK, PASS)
+    const odd = JSON.stringify({ names: ['Ana Souza'] })
+    const b2 = await rewriteBundle(bundle, (p) => { p.beneficiaries = []; p.peopleUnreadable = odd })
+    await deleteVault(GK); localStorage.clear()
+    expect((await importVault(b2, PASS)).peopleSaved).toBe(false)
+    const aside = localStorage.getItem(asideKey())!
+    expect(aside).not.toContain('Ana Souza')
+    expect(await handOpen(S, GK, 'benef', aside)).toBe(odd)
+  })
+
   it('(1) the screens say the backup was made WITHOUT the people list, not "nothing was imported"', async () => {
     const { codeOf } = await import('./source-scan')
     for (const f of ['screens/Settings.tsx', 'screens/Vaults.tsx']) expect(codeOf(f), f).toMatch(/incompleteNotices\(/)

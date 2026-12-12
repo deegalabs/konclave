@@ -14,7 +14,7 @@ const en = (k: string): string => dict[k] ?? k
 
 const getBeneficiaries = vi.hoisted(() => vi.fn())
 const getVault = vi.hoisted(() => vi.fn())
-vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getBeneficiaries, getVault, IS_NET: false }))
+vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getBeneficiaries, readPeople: async (v: string | null) => { const b = await getBeneficiaries(v); return b ? { list: b } : { unavailable: 'failed' } }, getVault, IS_NET: false }))
 vi.mock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage')>()), listVaults: async () => [] }))
 
 const { default: People } = await import('./screens/People')
