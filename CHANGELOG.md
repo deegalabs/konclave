@@ -58,10 +58,6 @@ explicitly accepted.
 
 ### Fixed
 
-- **The local bridge sends a payment only when the request says so.** Before, the desktop's local
-  bridge read a send request that was malformed, or did not say whether it was a rehearsal, as an
-  ordinary send, so a request meant only to rehearse a payment could move funds. Now it answers
-  with a clear error and sends nothing.
 - **The local bridge no longer makes an id, a session token or a ceremony directory without
   randomness** (#1044). Each was made by ignoring an error from the operating system's random
   generator, so a failed generator gave an all-zero value: every new proposal and beneficiary got
