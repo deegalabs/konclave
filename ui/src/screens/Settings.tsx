@@ -30,6 +30,7 @@ import { downloadText } from '../download'
 import { vaultFingerprint } from '../format'
 import { ReceiversRepair } from './ReceiversRepair'
 import { SeatRecord } from './SeatRecord'
+import { BackupCheckDialog } from './BackupCheck'
 import { getCoordMode, setCoordMode, getCustomHelper, localCoordAvailable, HELPER_BASE, type CoordMode } from '../helper'
 import { parseServiceUrl, readServiceUrl } from '../service-url'
 import { isDesktop } from '../platform'
@@ -175,6 +176,7 @@ export default function Settings() {
   // The record's RAW name, not the card's display fallback (vault-username.ts).
   const passVault = localRec ? { name: localRec.name, id: localRec.id } : null
   const [hasPasskey, setHasPasskey] = useState(false)
+  const [bcOpen, setBcOpen] = useState(false)
   const [pkBusy, setPkBusy] = useState(false)
   const [pkErr, setPkErr] = useState<string | null>(null)
   // Decided by the maintainer on 2026-11-06: the passkey just created may sync (BE read from its authenticator data). Shown once, after
@@ -610,6 +612,15 @@ export default function Settings() {
               </button>
             </span></span>
           </div>
+          {/* Right after export: a copy nobody has opened is an assumption (#584). */}
+          <div className="set-row">
+            <span className="set-k">{t('bcheck.title')}<Hint>{t('bcheck.note')}</Hint></span>
+            <span className="set-v"><span className="set-actions">
+              <button type="button" className="btn ghost sm-btn" onClick={() => setBcOpen(true)}>
+                {t('bcheck.open')}
+              </button>
+            </span></span>
+          </div>
           <div className="set-row">
             <span className="set-k">{t('rotate.btn')}</span>
             <span className="set-v"><span className="set-actions">
@@ -768,6 +779,7 @@ export default function Settings() {
         </Dialog>
       )}
 
+      {bcOpen && shownId && <BackupCheckDialog vaultId={shownId} passVault={passVault} onClose={() => setBcOpen(false)} />}
 
       <PageFooter>{t('settings.footer')}</PageFooter>
     </main>
