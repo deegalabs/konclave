@@ -3037,14 +3037,12 @@ mod tests {
         assert_eq!(hex_encode(&[0x00, 0x0f, 0xff]), "000fff");
     }
 
-    /// Two real PCZTs with different action counts, (smaller, larger), from the repo's vectors.
+    /// Two committed PCZTs with different action counts, (smaller, larger), from the repo's vectors.
     fn two_sizes() -> (&'static [u8], usize, &'static [u8], usize) {
         let vs: [&'static [u8]; 4] = [
             VECTOR,
             PROVEN,
-            include_bytes!(
-                "../../konclave-wasm/tests/vectors/orchard_mainnet_two_spend.proven.pczt"
-            ),
+            include_bytes!("../../konclave-wasm/tests/vectors/orchard_v5_two_spend.proven.pczt"),
             include_bytes!("../../konclave-wasm/tests/vectors/nu7_testnet.proven.pczt"),
         ];
         let mut sized: Vec<(usize, &'static [u8])> = vs

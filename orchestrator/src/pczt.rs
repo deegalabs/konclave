@@ -192,18 +192,39 @@ mod tests {
         assert_eq!(txid_from_sighash(&sighash), VECTOR_TXID);
     }
 
-    // The same rule on a V5 Orchard transaction, the other version a vault spends from. Both values are
-    // `zcash-devtool pczt inspect`'s own output on
-    // `konclave-wasm/tests/vectors/orchard_mainnet_two_spend.proven.pczt` (read 2026-10-09), so they do
-    // not come from the function under test.
+    // The same rule on a V5 Orchard transaction, the other version a vault spends from. The seeded
+    // vector's sighash and txid are computed below by `zcash_primitives` from the PCZT's effecting
+    // data (the signature hash of the shielded input, and the ZIP 244 txid digest: two separate
+    // computations), and pinned here as literals, so they do not come from the function under test.
     const ORCHARD_SIGHASH: &str =
-        "619ffa04d162b182f274c26d7402014065da13c8a0b62927028a23ddbb598e7f";
-    const ORCHARD_TXID: &str = "7f8e59bbdd238a022729b6a0c813da65400102746dc274f282b162d104fa9f61";
+        "8928ee471dc87b4c4b2b2abbc5b194141aca0a12d94b632b16f46ebdc44ef64c";
+    const ORCHARD_TXID: &str = "4cf64ec4bd6ef4162b634bd9120aca1a1494b1c5bb2a2b4b4c7bc81d47ee2889";
 
     #[test]
     fn the_txid_is_the_sighash_reversed_on_a_v5_orchard_transaction_too() {
         let sighash: [u8; 32] = konclave_seal::hex::decode_exact(ORCHARD_SIGHASH).unwrap();
         assert_eq!(txid_from_sighash(&sighash), ORCHARD_TXID);
+    }
+
+    #[test]
+    fn the_seeded_orchard_values_are_what_zcash_primitives_computes_from_the_vector() {
+        use zcash_primitives::transaction::sighash::{PrecomputedSighashData, SignableInput};
+        use zcash_primitives::transaction::txid::to_txid;
+        use zcash_primitives::transaction::{TxDigests, TxVersion};
+        use zcash_protocol::consensus::BranchId;
+        let effects = ::pczt::Pczt::parse(ORCHARD_TWO_SPEND)
+            .unwrap()
+            .into_effects()
+            .unwrap();
+        let data = PrecomputedSighashData::new_zip244(effects).ok().unwrap();
+        let TxDigests::Zip244(digests) = data.tx_digests() else {
+            panic!("a V5 transaction has ZIP 244 digests");
+        };
+        let txid = to_txid(TxVersion::V5, BranchId::Nu6_2, digests).unwrap();
+        let sighash = data.signature_hash(&SignableInput::Shielded);
+        let sighash: &[u8; 32] = sighash.as_ref();
+        assert_eq!(konclave_seal::hex::encode_lower(sighash), ORCHARD_SIGHASH);
+        assert_eq!(txid.to_string(), ORCHARD_TXID);
     }
 
     #[test]
@@ -254,7 +275,7 @@ Error: Send failed: (-25) failed to validate tx: transaction did not pass consen
     // The published copy: the proven PCZT without the five fields no device reads (the sighash, the
     // outputs and the payment they show come from the effecting data and the output fields).
     const ORCHARD_TWO_SPEND: &[u8] =
-        include_bytes!("../../konclave-wasm/tests/vectors/orchard_mainnet_two_spend.proven.pczt");
+        include_bytes!("../../konclave-wasm/tests/vectors/orchard_v5_two_spend.proven.pczt");
 
     /// `d` (a derived Debug) with every `field: Some(..)` written as `field: None`, matching the
     /// brackets so a nested value goes whole. An empty proof (`Some([])`, which a pool with no
@@ -502,7 +523,7 @@ Error: Send failed: (-25) failed to validate tx: transaction did not pass consen
             (
                 ORCHARD_TWO_SPEND,
                 include_bytes!(
-                    "../../konclave-wasm/tests/vectors/orchard_mainnet_two_spend.published.pczt"
+                    "../../konclave-wasm/tests/vectors/orchard_v5_two_spend.published.pczt"
                 ),
             ),
         ];
