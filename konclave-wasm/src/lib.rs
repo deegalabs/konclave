@@ -6318,6 +6318,77 @@ pub mod pczt_bridge {
             assert!(check_header_for(&PRE_NU7, &hdr(NU6_3, new_scale), T_A_MAIN, true).is_err());
         }
 
+        // ---- NU8 (ZIP 280): a new consensus branch, 0x42E13092. ZIP 280 also brings v7 (ZIP 248); the row
+        // keeps v6, the format librustzcash suggests for Nu8 (transaction/mod.rs). Mainnet's height is not
+        // decided, so these run on mainnet's rows plus a made-up NU8 row, defined here only.
+        const NU8_TEST_HEIGHT: u32 = A_MAIN + 200_000;
+        const WITH_NU8: NetworkRules = NetworkRules {
+            epochs: &[
+                MAINNET.epochs[0],
+                MAINNET.epochs[1],
+                Epoch {
+                    activation_height: NU8_TEST_HEIGHT,
+                    branch_id: konclave_seal::epochs::NU8,
+                    tx_version: 6,
+                    version_group_id: 0xD884_B698,
+                    spacing_s: 25,
+                    expiry_delta: 120,
+                },
+            ],
+            fees: MAINNET.fees,
+            anchor: MAINNET.anchor,
+        };
+        /// The clock at which NU8_TEST_HEIGHT is estimated: 25 s a block from MAINNET's anchor (the NU7 block).
+        const T_NU8: i64 = MAINNET.anchor.unix + 25 * (NU8_TEST_HEIGHT - MAINNET.anchor.height) as i64;
+
+        #[test]
+        fn nu8_is_branch_0x42e13092_and_no_mainnet_row_yet() {
+            assert_eq!(konclave_seal::epochs::NU8, 0x42E1_3092, "ZIP 280");
+            assert!(MAINNET
+                .epoch_by_branch(konclave_seal::epochs::NU8)
+                .is_none());
+            // This build's mainnet table refuses an NU8 transaction at any clock: no height, no row.
+            for now in [T_A_MAIN + 3 * 86_400, T_NU8, T_NU8 + 3 * 86_400] {
+                let b = MAINNET.height_bounds(now);
+                let e = check_header(&MAINNET, &hdr(konclave_seal::epochs::NU8, b.est + 100), now)
+                    .unwrap_err();
+                assert!(e.starts_with("[network]"), "{e}");
+            }
+        }
+
+        #[test]
+        fn past_an_nu8_activation_the_device_takes_only_the_nu8_branch() {
+            let nu8 = konclave_seal::epochs::NU8;
+            // Around the activation the window straddles it: both NU7 and NU8 are accepted.
+            let b = WITH_NU8.height_bounds(T_NU8);
+            assert!(b.lo < NU8_TEST_HEIGHT && b.top > NU8_TEST_HEIGHT);
+            check_header(&WITH_NU8, &hdr(nu8, NU8_TEST_HEIGHT + 100), T_NU8).unwrap();
+            check_header(&WITH_NU8, &hdr(NU7_MAIN, NU8_TEST_HEIGHT - 20), T_NU8).unwrap();
+            // Three days later the floor is past it: an NU7 header cannot be mined and is refused.
+            let late = T_NU8 + 3 * 86_400;
+            let b = WITH_NU8.height_bounds(late);
+            assert!(b.lo > NU8_TEST_HEIGHT);
+            check_header(&WITH_NU8, &hdr(nu8, b.est + 100), late).unwrap();
+            let e = check_header(&WITH_NU8, &hdr(NU7_MAIN, b.est + 100), late).unwrap_err();
+            assert!(e.starts_with("[network]"), "{e}");
+            // The NU8 branch with another format or group id is not a row of the table.
+            let mut v7 = hdr(nu8, b.est + 100);
+            v7.tx_version = 7;
+            assert!(check_header(&WITH_NU8, &v7, late)
+                .unwrap_err()
+                .starts_with("[network]"));
+            let mut group = hdr(nu8, b.est + 100);
+            group.version_group_id = 0x8787_A320;
+            assert!(check_header(&WITH_NU8, &group, late)
+                .unwrap_err()
+                .starts_with("[network]"));
+            // Before the clock can reach the activation, NU8 is refused.
+            let early = T_A_MAIN + 3 * 86_400;
+            let b = WITH_NU8.height_bounds(early);
+            let e = check_header(&WITH_NU8, &hdr(nu8, b.est + 100), early).unwrap_err();
+            assert!(e.starts_with("[network]"), "{e}");
+        }
+
         #[test]
         fn on_mainnet_an_nu63_record_turns_after_expiry_a_few_blocks_after_the_upgrade() {
             // Signed under NU6.3 before A and not mined, expiring after A (a crossing's is weeks away):
