@@ -3,7 +3,7 @@ import { CodeFirst } from './CodeFirst'
 import { ensureWasm } from '../wasm-ready'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { proposalsReadable, type HostedState, type NetPhase } from '../net-proposals'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { setSelectedVault, getSelectedVault, shortAddr } from '../api'
 import CopyButton from '../CopyButton'
 import { copyText } from '../clipboard'
@@ -1652,6 +1652,11 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             <button type="button" className="cv-linkbtn" onClick={openDashboard}>
               {tt('net.backup.savedOpen')}
             </button>
+            {backupTaken && (
+              <p className="net-tip">
+                <Link to="/docs/first-day" onClick={() => { if (groupVk) setSelectedVault(groupVk) }}>{tt('net.backup.firstDay')}</Link>
+              </p>
+            )}
           </>
         )}
         {phase === 'done' && !(saveState === 'saved' && backup) && (
