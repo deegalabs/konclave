@@ -105,6 +105,19 @@ export function balanceReader(
   return { tick: () => { core.run() }, stop: core.stop }
 }
 
+export interface InFlight<K, R> { key: K; p: Promise<R> }
+
+/** A read a hook started and that has not settled, kept so a restart of the same hook joins it rather
+ *  than starting a second. A read for another key starts its own; the slot is freed when the read it
+ *  holds settles. The one place a hook's restart decides whether to read again. */
+export function joinInFlight<K, R>(slot: { current: InFlight<K, R> | null }, key: K, start: () => Promise<R>): Promise<R> {
+  const held = slot.current
+  if (held && held.key === key) return held.p
+  const p = start().finally(() => { if (slot.current?.p === p) slot.current = null })
+  slot.current = { key, p }
+  return p
+}
+
 /** The vault's balance, read on mount and every 12 s while the tab is visible. `vaultId` names the
  *  vault (the signing panel passes the signer's own, never the shared selection); `enabled` false
  *  stops reading (a screen behind the unlock, a panel that is closed). A new vault starts from nothing,
@@ -114,17 +127,12 @@ export function useVaultBalance(o: { vaultId?: string; enabled?: boolean } = {})
   // The reading is kept with the vault it is about, so a switch shows nothing on its first render.
   const [held, setHeld] = useState<{ id?: string; view: BalanceView }>({ id: vaultId, view: EMPTY })
   // A restart (enabled off then on) makes a new reader; it joins a read of the same vault still in
-  // flight, never a second, so the one-at-a-time rule holds across restarts too.
-  const pending = useRef<{ id?: string; p: Promise<Balance | null | WalletBusy> } | null>(null)
+  // flight on this screen rather than starting a second.
+  const pending = useRef<InFlight<string | undefined, Balance | null | WalletBusy> | null>(null)
   useEffect(() => {
     if (!enabled) return
     const reader = balanceReader(
-      () => {
-        if (pending.current && pending.current.id === vaultId) return pending.current.p
-        const p = readBalance(vaultId).finally(() => { if (pending.current?.p === p) pending.current = null })
-        pending.current = { id: vaultId, p }
-        return p
-      },
+      () => joinInFlight(pending, vaultId, () => readBalance(vaultId)),
       (r) => setHeld((h) => ({ id: vaultId, view: nextBalanceView(h.id === vaultId ? h.view : EMPTY, r) })),
     )
     reader.tick()
