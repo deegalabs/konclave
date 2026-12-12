@@ -46,6 +46,18 @@ describe('the balance hook names the vault, can be switched off, and keeps readi
     expect(result.current.bal).toBeNull()
   })
 
+  it('switched off and on while a read is in flight, it joins that read and starts no second one', async () => {
+    let release: (v: unknown) => void = () => {}
+    reads.seq = [new Promise((r) => { release = r })]
+    const { result, rerender } = renderHook(({ on }) => useVaultBalance({ vaultId: 'vA', enabled: on }), { initialProps: { on: true } })
+    expect(reads.by).toEqual(['vA'])
+    rerender({ on: false })
+    rerender({ on: true })
+    expect(reads.by).toEqual(['vA'])
+    await act(async () => { release(bal(3_000)) })
+    await waitFor(() => expect(result.current.bal?.spendable_zat).toBe(3_000))
+  })
+
   it('the signing panel and the proposal page read the spendable figure through it', () => {
     const panel = codeOf('./screens/SigningPanel.tsx')
     expect(panel).toContain('useVaultBalance({ vaultId: vault?.id, enabled: !!active && !!vault && !started && !result })')
