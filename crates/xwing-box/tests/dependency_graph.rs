@@ -58,6 +58,7 @@ fn graph(target: &str, edges: &str) -> BTreeSet<String> {
             edges,
         ])
         .args(["--prefix", "none", "--format", "{p} [{f}]"])
+        .args(["--color", "never"])
         .output()
         .expect("cargo tree runs");
     assert!(
@@ -188,6 +189,7 @@ fn direct_dependents(krate: &str, target: &str) -> BTreeSet<String> {
             "1",
         ])
         .args(["--prefix", "none", "--format", "{p}"])
+        .args(["--color", "never"])
         .output()
         .expect("cargo tree runs");
     assert!(
@@ -258,6 +260,8 @@ fn module_versions(target: &str, hybrid: bool) -> BTreeMap<String, BTreeSet<Stri
             "none",
             "--format",
             "{p}",
+            "--color",
+            "never",
         ]);
     if hybrid {
         cmd.args(["--features", "hybrid"]);
