@@ -556,7 +556,7 @@ role   = "register: derive the Orchard address + UFVK from the group key (`gener
 # what a build of this source produced. CI rebuilds and compares on every push.
 [wasm]
 wasm_pack     = "0.13.1"
-source_digest = "1c2d0c8d59374f4c6c4bd5f544a330a3f93b1263a193ad7ed9810b442479ed58"
+source_digest = "2f73a89cee3b13e8f55c1eaeb6f20690d623877e4410cbf1d18c976c2e3eea45"
 
 [[wasm_file]]
 name   = "README.md"
@@ -575,7 +575,7 @@ bytes  = 88665
 
 [[wasm_file]]
 name   = "konclave_wasm_bg.wasm"
-sha256 = "31098b1f1cfc0e56ae158f8d6ec967877bb068bb0ac646f82a190d7a3ae15607"
+sha256 = "00a93b27d5eff89e390c2aad1921b1fccefcd01b9f8840f53a21628aaccda7dc"
 bytes  = 1653087
 
 [[wasm_file]]

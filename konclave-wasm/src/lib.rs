@@ -6339,7 +6339,8 @@ pub mod pczt_bridge {
             anchor: MAINNET.anchor,
         };
         /// The clock at which NU8_TEST_HEIGHT is estimated: 25 s a block from MAINNET's anchor (the NU7 block).
-        const T_NU8: i64 = MAINNET.anchor.unix + 25 * (NU8_TEST_HEIGHT - MAINNET.anchor.height) as i64;
+        const T_NU8: i64 =
+            MAINNET.anchor.unix + 25 * (NU8_TEST_HEIGHT - MAINNET.anchor.height) as i64;
 
         #[test]
         fn nu8_is_branch_0x42e13092_and_no_mainnet_row_yet() {
