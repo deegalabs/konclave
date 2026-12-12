@@ -1704,7 +1704,9 @@ fn vote_proposal(cfg: &Config, id: &str, body: &[u8], approve: bool) -> Response
     )
 }
 
+// Unknown fields are refused: `{"dryRun":true}` would otherwise read as the default, a real send.
 #[derive(serde::Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 struct SendReq {
     #[serde(default)]
     dry_run: bool,
@@ -1721,7 +1723,12 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
     let req: SendReq = if body.is_empty() {
         SendReq::default()
     } else {
-        serde_json::from_slice(body).unwrap_or_default()
+        // F-9: a body that does not read as a SendReq is refused. Falling back to the default
+        // would turn a malformed dry run into a real send.
+        match serde_json::from_slice(body) {
+            Ok(r) => r,
+            Err(e) => return bad(e.to_string(), "invalid send request"),
+        }
     };
 
     let Some(sc) = cfg.ceremony.as_ref() else {
@@ -4178,6 +4185,50 @@ mod tests {
         );
         assert_eq!(r.status, 409);
         assert_eq!(body_json(&r)["error"], "not ready");
+    }
+
+    // F-9: a send body that does not read as a SendReq must not fall back to the default,
+    // which is a real send. Each of these reaches a Ready proposal with a ceremony configured,
+    // so without the check the ceremony is attempted (the 502 of the fake tools).
+    #[test]
+    fn send_with_a_body_that_does_not_parse_is_400_and_sends_nothing() {
+        for body in [
+            &b"{not json"[..],
+            br#"{"dry_run":"true"}"#,
+            br#"{"dryRun":true}"#,
+            br#"["dry_run"]"#,
+        ] {
+            let db = tmp_db();
+            let mut store = Store::open(&db).unwrap();
+            seed_demo(&mut store).unwrap();
+            drop(store);
+            let mut cfg = cfg_with(db, None);
+            cfg.ceremony = Some(dummy_ceremony());
+            let r = handle(
+                &cfg,
+                "POST",
+                "/api/payroll",
+                br#"{"proposer":"Alice","lines":[{"address":"u1a","value_zec":"0.0002"}]}"#,
+            );
+            let id = body_json(&r)["proposal"]["id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let a = handle(
+                &cfg,
+                "POST",
+                &format!("/api/proposals/{id}/approve"),
+                br#"{"member":"Bob"}"#,
+            );
+            assert_eq!(body_json(&a)["proposal"]["state"], "ready");
+
+            let s = handle(&cfg, "POST", &format!("/api/proposals/{id}/send"), body);
+            let shown = String::from_utf8_lossy(body);
+            assert_eq!(s.status, 400, "body {shown} must be refused, not sent");
+            assert_eq!(body_json(&s)["error"], "invalid send request");
+            let g = handle(&cfg, "GET", &format!("/api/proposals/{id}"), b"");
+            assert_eq!(body_json(&g)["proposal"]["state"], "ready", "body {shown}");
+        }
     }
 
     #[test]
