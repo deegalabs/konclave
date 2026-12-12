@@ -361,7 +361,8 @@ any coordinator writes it, and no build writes v3 without the floor.
    on both sides), the second reader of the upstream vectors, a wasm32 build with the vectors run
    through vitest, the module-size delta, the dependency-graph test (native and wasm32) and the dalek
    2/3 split; no product call.
-3. Hybrid box seal/open, with length-prefixed inputs, `fp` and key commitment.
+3. Hybrid box seal/open, with length-prefixed inputs, `fp` and key commitment (amended: Amendment 2
+   splits it into 3a, the neutral box, and 3b, the `konclave-seal` adapter).
 4. `DeviceKeyStatement` and the ADR-0012 amendment in code.
    4b. Coordinator tripwire (D-F), in a release before slice 9.
 5. Coordinator `device-statements.json` with its own writer in `orchestrator`.
@@ -471,6 +472,71 @@ rather than left to the code.
   `crates/xwing-box/tests/vectors/SHA256SUMS`. They run in one CI job, `Hybrid box (vectors on
   wasm32, second reader)`; the Rust tests also run in the workspace job. That job blocks a merge
   only as a required check: ratifying this amendment makes it one on `staging` and `main`, set once
-  slice 2 is merged; until then it is not a merge gate. From slice 3 the same job also runs the walk
+  slice 2 is merged; until then it is not a merge gate. On `staging` it is set right after slice 2
+  merged; on `main` it is set with the release that brings the job to `main`'s CI, since a required
+  check that `main` never runs would block every pull request to it. From slice 3 the same job also runs the walk
   (`cargo test -p konclave-seal` over `HYBRID_PRIMITIVES`), so the walk and the second reader keep
   sharing one job as the Enforcement paragraph asks.
+
+## Amendment 2: the neutral box of slice 3 (slice 3a, 2026-12-10)
+
+**Status:** ratified by the maintainer, 2026-12-10. The rest of this ADR keeps its own status above.
+
+Slice 3a built the box in `crates/xwing-box` and found places where this file's words and the built
+box differ. Each is decided here rather than left to the code.
+
+- **Slice 3 is two PRs.** 3a is the neutral box in `xwing-box`: seal and open, the one encoder of the
+  derivation inputs, a refused empty label, and committed neutral and refusal vectors that the second
+  reader opens and refuses. 3b is the `konclave-seal` adapter: the label `konclave-xwing-box-v1` in
+  `konclave_seal::domains`, the family, version, recipient id and creation fields, the body AAD and
+  the key commitment through the same encoder, the Konclave vector, `HYBRID_PRIMITIVES` and its walk,
+  the default-build test that `xwing-box` resolves without `kat` (Amendment 1), and the box vectors
+  run on wasm32 through vitest. No product code calls the box before 3b. This amends "each slice is
+  its own PR" for slice 3 only. The slice 3 column of the gates is met when 3b merges: the
+  second-reader row is met in 3a; the known-answer row, which runs the box vectors natively in 3a,
+  runs them on wasm32 in 3b. Until then 3a is held by the interim gate of Amendment 1 (the
+  `xwing-box` tests, the wasm32 run and the second reader over one `SHA256SUMS`, in the `Hybrid box`
+  job, a required check), now covering the two box files; the Enforcement walk starts in 3b. 3a is
+  opened only after slice 2 is merged and that job is required on `staging` and `main`.
+- **The exact layout of the derivation inputs.** D-B lists the inputs; the order and encoding are:
+  `info = enc(label) || enc(field_1) || ... || enc(field_n) || enc(fp)`, where `enc(x)` is the length
+  of `x` as a 4-byte big-endian integer followed by `x`, the label is never empty, and `fp =
+  SHA-256(xwing_pk)[..8]` of the key sealed to is always last. This order replaces D-B's enumeration,
+  whose natural reading puts `fp` before the creation fields. HKDF-SHA256 takes no salt (RFC 5869's
+  default, 32 zero bytes) and is expanded to 32 bytes; XChaCha20-Poly1305 takes an empty AAD (the box
+  binds its context through `info`; the body AAD of D-B is the body's, not the box's). The box on the
+  wire is `ct (1,120) || fp (8) || nonce (24) || AEAD output`. The opener derives with **its own
+  key's** `fp` and refuses a box whose carried `fp` differs, so a box naming another key does not
+  open even when its tag was made for that `fp` (D-C's "a box with a forged `fp` does not open"). That
+  refusal is reported as `tampered`, the category of a failed tag, so `fp` still decides no category
+  of its own. A refusal vector pins it. In 3b, the label is the `konclave_seal::domains` constant; whether the
+  bytes given to the encoder include its `\0` terminator, and the byte encoding of each field (family,
+  version, recipient id, and for creation boxes the payload kind and the from and to seats, in that
+  order), are fixed in 3b's PR with the Konclave vector, whose `info` bytes this file then records.
+  Every value a classical caller binds today through the AEAD's associated data becomes one of these
+  fields; none is left in an associated data the hybrid box does not have.
+- **What the second reader checks, and what holds the layout.** The second reader checks the
+  primitives independently: the X-Wing encapsulation and decapsulation, the fingerprint, HKDF-SHA256
+  and XChaCha20-Poly1305 are written there from their texts. The layout above it shares with the
+  Rust, so it cannot see a layout written the same wrong way twice. That is held instead by the worked
+  example below, whose `info` bytes a reader checks by eye against the paragraph above and a test
+  (`crates/xwing-box/tests/sealed_box.rs`) compares with a hand-written literal; by a neutral vector
+  with four fields and an empty one in the middle, so the position of `fp` is visible; and by the box
+  half of the second reader being rewritten from this amendment alone, without the crate, before 3b
+  records the Konclave vector. Worked example (neutral vector 0: label `xwing-box-neutral-test-v1`,
+  fields `family`, the four bytes `00000001` and `recipient-0`, then `fp`), 74 bytes:
+  `00000019 7877696e672d626f782d6e65757472616c2d746573742d7631 00000006 66616d696c79 00000004
+  00000001 0000000b 726563697069656e742d30 00000008 2e816deebcd76c5c` (spaces for reading only).
+- **The box does not commit to its key.** XChaCha20-Poly1305 lets a dishonest sealer make one box that
+  opens under two sets of fields. The crate's documentation says so; a caller never opens one box
+  under more than one candidate set of fields, and commits separately to what must not change. The
+  commitment itself is 3b's, through the body commit of D-B.
+- **What the allowlist covers.** The lock-wide allowlist names seventeen crates, not seven: the seven
+  of Amendment 1, plus ten pairs the box's symmetric half sits beside (`aead`, `block-buffer`,
+  `chacha20`, `chacha20poly1305`, `cipher`, `hmac`, `inout`, `poly1305`, `sha2`, `universal-hash`).
+  The box uses the lines the classical box already links (`chacha20poly1305 0.10`, `hkdf 0.12`, `sha2
+  0.10`). The newer lines come in through `zcash_note_encryption` (the AEAD chain), `bip32` (`hmac`,
+  `sha2`) and the 0.11 digest line (`block-buffer`); eight of the ten pairs were already in the
+  `konclave-wasm` module, and `hmac` and `sha2` have one version there, so the module's duplicates
+  stay the three Amendment 1 names, and the test that fails on any other copy in the module is
+  unchanged.

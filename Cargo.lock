@@ -6957,8 +6957,10 @@ dependencies = [
 name = "xwing-box"
 version = "0.1.0"
 dependencies = [
+ "chacha20poly1305 0.10.1",
  "getrandom 0.2.17",
  "hex",
+ "hkdf",
  "ml-kem",
  "rand_core 0.10.1",
  "serde",
@@ -6967,6 +6969,7 @@ dependencies = [
  "x-wing",
  "x25519-dalek 3.0.0",
  "xwing-box",
+ "zeroize",
 ]
 
 [[package]]
