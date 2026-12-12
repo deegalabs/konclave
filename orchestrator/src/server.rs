@@ -1704,10 +1704,12 @@ fn vote_proposal(cfg: &Config, id: &str, body: &[u8], approve: bool) -> Response
     )
 }
 
-#[derive(serde::Deserialize, Default)]
+// The caller must say which it wants: an absent or null `dry_run` is refused, as the hosted
+// coordinator refuses it, and unknown fields are refused (`{"dryRun":true}` is not a dry run).
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SendReq {
-    #[serde(default)]
-    dry_run: bool,
+    dry_run: Option<bool>,
 }
 
 /// `POST /api/proposals/{id}/send` - run the FROST ceremony for a Ready proposal and,
@@ -1718,10 +1720,14 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
     use crate::send::orchestrate_send;
     use std::collections::BTreeSet;
 
-    let req: SendReq = if body.is_empty() {
-        SendReq::default()
-    } else {
-        serde_json::from_slice(body).unwrap_or_default()
+    // F-9: a body that is empty, does not parse, or leaves `dry_run` out is refused and nothing
+    // is sent. A default here would turn a malformed dry run into a real send.
+    let dry_run = match serde_json::from_slice::<SendReq>(body) {
+        Ok(SendReq { dry_run: Some(d) }) => d,
+        Ok(SendReq { dry_run: None }) => {
+            return bad("say dry_run: true or false", "invalid send request")
+        }
+        Err(e) => return bad(e.to_string(), "invalid send request"),
     };
 
     let Some(sc) = cfg.ceremony.as_ref() else {
@@ -1830,7 +1836,7 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
     };
 
     // 5-D.3: the ceremony signs with the shares of WHO APPROVED (rec.approvals).
-    let outcome = orchestrate_send(sc, &plan, &rec.approvals, req.dry_run);
+    let outcome = orchestrate_send(sc, &plan, &rec.approvals, dry_run);
     let outcome = match outcome {
         Ok(o) => o,
         Err(e) => {
@@ -1841,7 +1847,7 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
         }
     };
 
-    if req.dry_run {
+    if dry_run {
         return Response::json(
             200,
             &serde_json::json!({
@@ -4156,7 +4162,12 @@ mod tests {
     #[test]
     fn send_without_ceremony_config_is_501() {
         let cfg = seeded_cfg(None); // ceremony: None
-        let r = handle(&cfg, "POST", "/api/proposals/anything/send", b"");
+        let r = handle(
+            &cfg,
+            "POST",
+            "/api/proposals/anything/send",
+            br#"{"dry_run":false}"#,
+        );
         assert_eq!(r.status, 501);
         assert_eq!(body_json(&r)["error"], "ceremony not configured");
     }
@@ -4180,11 +4191,69 @@ mod tests {
         assert_eq!(body_json(&r)["error"], "not ready");
     }
 
+    // F-9: a send body that does not read as a SendReq, or does not say dry_run, must not fall
+    // back to a real send. Each of these reaches a Ready proposal with a ceremony configured,
+    // so without the check the ceremony is attempted (the 502 of the fake tools).
+    #[test]
+    fn send_with_a_body_that_does_not_parse_is_400_and_sends_nothing() {
+        for body in [
+            &b""[..],
+            b"{}",
+            br#"{"dry_run":null}"#,
+            b"{not json",
+            br#"{"dry_run":"true"}"#,
+            br#"{"dryRun":true}"#,
+            br#"["dry_run"]"#,
+        ] {
+            let db = tmp_db();
+            let mut store = Store::open(&db).unwrap();
+            seed_demo(&mut store).unwrap();
+            drop(store);
+            let mut cfg = cfg_with(db, None);
+            cfg.ceremony = Some(dummy_ceremony());
+            let r = handle(
+                &cfg,
+                "POST",
+                "/api/payroll",
+                br#"{"proposer":"Alice","lines":[{"address":"u1a","value_zec":"0.0002"}]}"#,
+            );
+            let id = body_json(&r)["proposal"]["id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let a = handle(
+                &cfg,
+                "POST",
+                &format!("/api/proposals/{id}/approve"),
+                br#"{"member":"Bob"}"#,
+            );
+            assert_eq!(body_json(&a)["proposal"]["state"], "ready");
+
+            let s = handle(&cfg, "POST", &format!("/api/proposals/{id}/send"), body);
+            let shown = String::from_utf8_lossy(body);
+            assert_eq!(s.status, 400, "body {shown} must be refused, not sent");
+            assert_eq!(body_json(&s)["error"], "invalid send request");
+            let g = handle(&cfg, "GET", &format!("/api/proposals/{id}"), b"");
+            assert_eq!(body_json(&g)["proposal"]["state"], "ready", "body {shown}");
+            // The control: a body that says what it wants still reaches the ceremony (the fake
+            // tools fail it with 502), so the 400 above is the parse, not something earlier.
+            for ok in [&br#"{"dry_run":true}"#[..], br#"{"dry_run":false}"#] {
+                let c = handle(&cfg, "POST", &format!("/api/proposals/{id}/send"), ok);
+                assert_eq!(c.status, 502, "{}", String::from_utf8_lossy(ok));
+            }
+        }
+    }
+
     #[test]
     fn send_on_missing_proposal_is_404() {
         let mut cfg = seeded_cfg(None);
         cfg.ceremony = Some(dummy_ceremony());
-        let r = handle(&cfg, "POST", "/api/proposals/deadbeef/send", b"");
+        let r = handle(
+            &cfg,
+            "POST",
+            "/api/proposals/deadbeef/send",
+            br#"{"dry_run":false}"#,
+        );
         assert_eq!(r.status, 404);
     }
 
