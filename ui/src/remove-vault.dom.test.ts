@@ -160,6 +160,7 @@ describe('removing a vault takes everything this device keeps for it (#813)', ()
 type Fate = 'device' | 'cleared' | 'kept'
 const STORAGE_WRITES: Record<string, Record<string, Fate>> = {
   'shown-vault.ts': { VAULT_KEY: 'cleared' /* the selection, when it is this vault */ },
+  'backup-checked.ts': { "vaultKey('checked'": 'cleared' /* when a backup of this vault last passed a check (#584) */ },
   'helper.ts': { MODE_KEY: 'device' },
   'i18n/index.tsx': { LOCALE_KEY: 'device' },
   'net.ts': { RELAY_MODE_KEY: 'device' },
