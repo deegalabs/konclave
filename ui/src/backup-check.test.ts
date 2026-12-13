@@ -163,7 +163,7 @@ describe('checking a backup on this device (#584)', () => {
 
 const unhex = (h: string) => Uint8Array.from(h.match(/../g)!, (x) => parseInt(x, 16))
 const hex = (u: Uint8Array) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('')
-const keyOf = async (salt: Uint8Array, iters: number) => crypto.subtle.deriveKey(
+const keyOf = async (salt: Uint8Array<ArrayBuffer>, iters: number) => crypto.subtle.deriveKey(
   { name: 'PBKDF2', salt, iterations: iters, hash: 'SHA-256' },
   await crypto.subtle.importKey('raw', new TextEncoder().encode(PASS), 'PBKDF2', false, ['deriveKey']),
   { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
@@ -182,7 +182,7 @@ async function resealed(edit: (p: Record<string, unknown>) => void, iters = 600_
 }
 
 /** A v1 file of the fixture's vault: only the share is sealed, at the implicit 210,000 rounds. */
-async function v1Of(share: Uint8Array): Promise<string> {
+async function v1Of(share: Uint8Array<ArrayBuffer>): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12))
   const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyOf(salt, 210_000), share))
   return JSON.stringify({ format: 'konclave-vault-export', version: 1, exportedAt: 1, vault: {
