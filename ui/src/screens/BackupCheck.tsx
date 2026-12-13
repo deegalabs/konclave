@@ -5,29 +5,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Dialog, PassphraseField, VaultPassForm } from '../components'
 import { useT, type TFn } from '../i18n'
-import { checkBackup, type BackupCheck, type BackupProblem } from '../backup-check'
-import { backupPassed, backupVerdict, recordBackupChecked, type BackupVerdict } from '../backup-checked'
+import { checkBackup, type BackupCheck } from '../backup-check'
+import { PROBLEM_KEY, VERDICT_KEY, backupPassed, backupVerdict, recordBackupChecked } from '../backup-checked'
 import { StorageError, storageErrorKey } from '../storage-errors'
-
-// Typed, so a problem code without its sentence does not build (the raw key would show on screen).
-const PROBLEM_KEY: Record<BackupProblem, string> = {
-  'unfinished': 'bcheck.problem.unfinished',
-  'roster-count': 'bcheck.problem.roster-count',
-  'seat-outside-roster': 'bcheck.problem.seat-outside-roster',
-  'viewing-key-not-this-vault': 'bcheck.problem.viewing-key-not-this-vault',
-  'viewing-key-unchecked': 'bcheck.problem.viewing-key-unchecked',
-  'scan-floor-above-creation': 'bcheck.problem.scan-floor-above-creation',
-  'scan-floor-unchecked': 'bcheck.problem.scan-floor-unchecked',
-}
-
-const VERDICT_KEY: Record<BackupVerdict, string> = {
-  'passed': 'bcheck.good',
-  'other-vault': 'bcheck.otherVault',
-  'not-on-device': 'bcheck.notOnDevice',
-  'not-this-share': 'bcheck.shareDifferent',
-  'make-new': 'bcheck.makeNew',
-  'unlock-to-compare': 'bcheck.shareNotUnlocked',
-}
 
 /** The answer as sentences, the verdict first and then what the file holds. `warn` marks what needs acting on. */
 function sentencesOf(c: BackupCheck, t: TFn, secured: boolean): { text: string; warn: boolean }[] {

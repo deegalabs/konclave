@@ -140,7 +140,7 @@ describe('Check a backup, in Settings (#584)', () => {
   })
 
   it('every problem code and every verdict has its sentence, in both languages', async () => {
-    const { PROBLEM_KEY, VERDICT_KEY } = await import('./screens/BackupCheck')
+    const { PROBLEM_KEY, VERDICT_KEY } = await import('./backup-checked')
     const { ptBR } = await import('./i18n/pt-BR')
     for (const k of [...Object.values(PROBLEM_KEY), ...Object.values(VERDICT_KEY)]) {
       expect(dict[k], k).toBeTypeOf('string')

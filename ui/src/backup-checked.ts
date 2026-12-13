@@ -1,7 +1,7 @@
 // When a backup of a vault last passed a check on this device (#584), for #583 to read. A date and
 // nothing else, kept in clear: the reminder must read it while the vault is locked. It is never sent
 // anywhere, and removing the vault from the device removes it (VAULT_KEYS).
-import type { BackupCheck } from './backup-check'
+import type { BackupCheck, BackupProblem } from './backup-check'
 import { vaultKey } from './vault-local'
 
 type Opened = Extract<BackupCheck, { opens: true }>
@@ -34,4 +34,26 @@ export function backupCheckedAt(vaultId: string): number | undefined {
     const n = Number(localStorage.getItem(vaultKey('checked', vaultId)))
     return Number.isFinite(n) && n > 0 ? n : undefined
   } catch { return undefined }
+}
+
+// The sentence key for each problem code and each verdict, read by the dialog (screens/BackupCheck.tsx).
+// Typed, so a problem code without a key here does not build; a test checks that each key has its sentence.
+export const PROBLEM_KEY: Record<BackupProblem, string> = {
+  'unfinished': 'bcheck.problem.unfinished',
+  'roster-count': 'bcheck.problem.roster-count',
+  'seat-outside-roster': 'bcheck.problem.seat-outside-roster',
+  'viewing-key-not-this-vault': 'bcheck.problem.viewing-key-not-this-vault',
+  'viewing-key-unchecked': 'bcheck.problem.viewing-key-unchecked',
+  'scan-floor-above-creation': 'bcheck.problem.scan-floor-above-creation',
+  'scan-floor-unchecked': 'bcheck.problem.scan-floor-unchecked',
+  'people-left-out': 'bcheck.problem.people-left-out',
+}
+
+export const VERDICT_KEY: Record<BackupVerdict, string> = {
+  'passed': 'bcheck.good',
+  'other-vault': 'bcheck.otherVault',
+  'not-on-device': 'bcheck.notOnDevice',
+  'not-this-share': 'bcheck.shareDifferent',
+  'make-new': 'bcheck.makeNew',
+  'unlock-to-compare': 'bcheck.shareNotUnlocked',
 }
