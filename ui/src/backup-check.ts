@@ -6,9 +6,10 @@
 // the copy unlocked in this session, never with the one sealed on disk, so a vault that is not
 // unlocked here answers everything but that comparison.
 
-import { decodeVaultExport, listVaults } from './storage'
+import { decodeVaultExport, floorVerdict, listVaults } from './storage'
 import { StorageError, type StorageErrorCode } from './storage-errors'
 import { getUnlockedShare } from './session'
+import { viewingKeyFit } from './vault-receivers'
 
 /** What this device holds that a check compares with. Injected so the check reads nothing else. */
 export interface BackupHere {
@@ -23,6 +24,12 @@ export type BackupProblem =
   | 'unfinished' // the vault's creation had not finished on the device that made it
   | 'roster-count' // the share's member count is not the roster's
   | 'seat-outside-roster' // the share's seat is not one of the roster's
+  // The viewing key and the scan floor, read by the rules the backup builder applies, so the check
+  // and the builder cannot disagree about a file:
+  | 'viewing-key-not-this-vault' // the key does not fit the share and the receivers in the file (`viewingKeyFit`)
+  | 'viewing-key-unchecked' // a key with no receiver beside it to check it against
+  | 'scan-floor-above-creation' // a floor above the vault's own creation: a restore would miss its notes (`floorVerdict`)
+  | 'scan-floor-unchecked' // no usable creation time to bound the floor by
 
 export type BackupShare = 'same' | 'different' | 'not-unlocked' | 'not-on-device'
 
@@ -30,6 +37,8 @@ export type BackupCheck =
   | { opens: false; refusal: StorageErrorCode }
   | {
       opens: true
+      /** The file's format: a v1 file carries no viewing key, scan floor or receivers. */
+      version: 1 | 2
       vaultId: string
       /** It is the vault selected on this device. */
       thisVault: boolean
@@ -65,6 +74,7 @@ function factsOf(bundle: Uint8Array | undefined): ShareFacts | undefined {
 }
 
 const whole = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n)
+const positive = (n: unknown): n is number => whole(n) && n > 0
 
 /**
  * Open `raw` with `passphrase` and say what it is. `shownVaultId` is the vault the member is
@@ -99,15 +109,26 @@ export async function checkBackup(
   if (whole(facts.seat) && d.roster.length && !(facts.seat >= 1 && facts.seat <= d.roster.length)) {
     problems.push('seat-outside-roster')
   }
+  if (d.ufvk) {
+    const fit = viewingKeyFit(d.ufvk, d)
+    if (fit === 'no-fit') problems.push('viewing-key-not-this-vault')
+    if (fit === 'unchecked') problems.push('viewing-key-unchecked')
+  }
+  if (d.birthday !== undefined) {
+    const floor = floorVerdict(d.birthday, d.createdAt)
+    if (floor === 'above') problems.push('scan-floor-above-creation')
+    if (floor === 'unchecked') problems.push('scan-floor-unchecked')
+  }
 
   return {
     opens: true,
+    version: d.version,
     vaultId: d.id,
     thisVault: shownVaultId !== undefined && shownVaultId === d.id,
     onThisDevice,
     ...(whole(facts.seat) ? { seat: facts.seat } : {}),
-    ...(whole(facts.t) ? { threshold: facts.t } : {}),
-    ...(whole(facts.n) ? { total: facts.n } : {}),
+    ...(positive(facts.t) ? { threshold: facts.t } : {}),
+    ...(positive(facts.n) ? { total: facts.n } : {}),
     members: d.roster.length,
     viewingKey: !!d.ufvk,
     ...(d.birthday !== undefined ? { scanFloor: d.birthday } : {}),

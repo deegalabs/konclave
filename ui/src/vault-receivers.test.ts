@@ -287,7 +287,7 @@ describe('the backup key, further', () => {
     const payment = all.split('export async function vaultViewingKey')[1] ?? ''
     expect(payment).toMatch(/\bkeyFits\(/)
     expect(payment).not.toMatch(/\bolderKeyFits\b/)
-    expect(all.match(/\bolderKeyFits\b/g) ?? []).toHaveLength(2) // its definition and the backup's one call, no alias
+    expect(all.match(/\bolderKeyFits\b/g) ?? []).toHaveLength(3) // its definition, the backup's call and the backup check's (`viewingKeyFit`), no alias
     expect(all).not.toMatch(/export\s+function\s+olderKeyFits/)
   })
   it('an unreadable part on an older vault gives no key, not a throw', async () => {

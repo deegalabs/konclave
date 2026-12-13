@@ -138,10 +138,10 @@ describe('checking a backup on this device (#584)', () => {
     expect(r.opens && r.scanFloor).toBeUndefined()
   })
 
-  it('a quorum of zero is not reported', async () => {
+  it('a quorum of zero is never reported: the decoding refuses it today, and the check would drop it', async () => {
     const zero = new TextEncoder().encode(JSON.stringify({ kp: crossing.seats[2].kp, pubkeys: crossing.seats[2].pubkeys, seat: 3, n: 0, t: 0 }))
     const r = await checkBackup(await resealed((p) => { p.share = hex(zero) }), PASS, EXP.vaultId, here([EXP.vaultId]))
-    expect(r.opens && [r.threshold, r.total]).toEqual([undefined, undefined])
+    expect(r.opens ? [r.threshold, r.total] : [undefined, undefined]).toEqual([undefined, undefined])
   })
 
   it('only the import and the check call the decoder that hands back the secrets in clear', () => {

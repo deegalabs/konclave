@@ -1370,12 +1370,19 @@ function importedCreatedAt(value: unknown): number {
  */
 function boundedFloor(id: string, birthday: number | undefined, createdAt: number): { floor?: number; unchecked?: true } {
   if (birthday === undefined) return {}
-  const ceiling = floorCeiling(createdAt)
-  if (ceiling < 0) {
+  if (floorVerdict(birthday, createdAt) === 'unchecked') {
     console.warn(`vault ${id.slice(0, 8)}: no usable creation time, its scan floor is not bounded`)
     return { floor: birthday, unchecked: true }
   }
-  return { floor: Math.min(birthday, ceiling) }
+  return { floor: Math.min(birthday, floorCeiling(createdAt)) }
+}
+
+/** The same rule as a verdict on a floor a file already carries (#584's check): `ok` is what a backup
+ *  built here would carry as it is, `above` one it would lower, `unchecked` one it would carry and not
+ *  call complete. The wasm must be ready. */
+export function floorVerdict(birthday: number, createdAt: number): 'ok' | 'above' | 'unchecked' {
+  const ceiling = floorCeiling(createdAt)
+  return ceiling < 0 ? 'unchecked' : birthday > ceiling ? 'above' : 'ok'
 }
 
 /** The receivers of a protocol-3 vault, from `adoptVaultReceivers` alone. */
