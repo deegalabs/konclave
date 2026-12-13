@@ -8,9 +8,9 @@
 //! coordinator's send record and its build hold, and the signer. The two sides differ only in the
 //! height they feed in (the device its clock's window, the coordinator the chain tip).
 //!
-//! The mainnet table has two rows, NU6.3 and NU7. A row is added the day an upgrade's activation
-//! height is decided; a branch with no later row has no cap, and its rule reduces to what the
-//! device and the coordinator did before (`expiry + REORG_MARGIN`).
+//! The mainnet table has three rows, NU6.3, NU7 and NU8 (NU8 at the height proposed in zips#1569, not
+//! yet final). A row is added the day an upgrade's activation height is decided; a branch with no
+//! later row has no cap, and its rule reduces to what the device and the coordinator did before (`expiry + REORG_MARGIN`).
 //!
 //! Test tables (with a later row) are defined by the tests that need them, never here.
 
@@ -184,10 +184,9 @@ pub struct FeeEra {
 /// id proposed earlier (0x77190AD8) is retired.
 pub const NU7: u32 = 0x7719_0ad9;
 
-/// The consensus branch of NU8 (ZIP 280). Not a row of MAINNET yet: a row is added the day the
-/// upgrade's mainnet activation height is decided (ZIP 280 sets only Testnet, 4,726,000). Until then a
-/// device refuses every NU8 transaction on mainnet, and the tests that judge NU8 run on a table of
-/// their own.
+/// The consensus branch of NU8 (ZIP 280): a row of MAINNET at the height proposed in zips#1569
+/// (3,685,000), which is NOT yet a ZIP-final or crate-published height. Until it is, the coordinator
+/// (which reads `zcash_protocol`) and the device (which reads this table) disagree about it.
 pub const NU8: u32 = 0x42e1_3092;
 
 /// Mainnet. NU6.3 activated at block 3,428,143. NU7 (#638) activated at block 3,543,405
@@ -211,6 +210,20 @@ pub const MAINNET: Table = Table {
         Epoch {
             activation_height: 3_543_405,
             branch_id: NU7,
+            tx_version: 6,
+            version_group_id: 0xD884_B698,
+            spacing_s: 25,
+            expiry_delta: 120,
+        },
+        // NU8 (ZIP 280, branch 0x42E13092), at the height PROPOSED in zips#1569 and not yet merged: the
+        // device and the coordinator must be rebuilt if it moves, and no `zcash_protocol` release carries
+        // it yet (MainNetwork gives NU8 no height), see orchestrator/tests/chain_crates_drift.rs. The
+        // format is v6 with the same group id (ZIP 280: v5 and v6 stay valid; `TxVersion::suggested_for_branch`
+        // gives v6, ZIP 248 says use the oldest valid one), blocks stay 25 s, and the ordinary expiry is
+        // `default_tx_expiry_delta(Nu8)` = `NU7_DEFAULT_TX_EXPIRY_DELTA` = 120 (librustzcash 5cb957bc).
+        Epoch {
+            activation_height: 3_685_000,
+            branch_id: NU8,
             tx_version: 6,
             version_group_id: 0xD884_B698,
             spacing_s: 25,
@@ -756,8 +769,8 @@ mod tests {
     }
 
     #[test]
-    fn the_mainnet_table_has_the_nu63_row_then_the_nu7_row_and_is_ordered() {
-        assert_eq!(MAINNET.epochs.len(), 2);
+    fn the_mainnet_table_has_the_nu63_row_then_the_nu7_row_then_nu8_and_is_ordered() {
+        assert_eq!(MAINNET.epochs.len(), 3);
         assert_eq!(MAINNET.epochs[0].branch_id, NU63);
         assert_eq!(
             MAINNET.epochs[1],
@@ -995,6 +1008,81 @@ mod tests {
         let (lo, hi) = (NU7_HEIGHT + 1_000, NU7_HEIGHT + 2_000);
         assert!(!MAINNET.header_may_be_mined(NU63, NU7_HEIGHT + 1_020, lo, hi));
         assert!(MAINNET.header_may_be_mined(NU7, hi + 120, lo, hi));
+    }
+
+    // NU8 (ZIP 280) on mainnet. The height is the one PROPOSED in zips#1569 (3,685,000), not yet merged
+    // and not in any `zcash_protocol` release: the day it changes, this literal and the row change
+    // together and the drift test in the orchestrator names the crate that must agree.
+    const NU8_HEIGHT: u32 = 3_685_000;
+
+    #[test]
+    fn the_mainnet_table_ends_in_the_nu8_row_at_the_proposed_height() {
+        assert_eq!(MAINNET.epochs.len(), 3);
+        // ZIP 280 / ZIP 248: v6 stays valid after NU8 and is what librustzcash suggests for the branch
+        // (`TxVersion::suggested_for_branch`), with the same group id; 25 s blocks (ZIP 218 is unchanged)
+        // and `default_tx_expiry_delta(Nu8) = NU7_DEFAULT_TX_EXPIRY_DELTA` = 120.
+        assert_eq!(
+            MAINNET.epochs[2],
+            Epoch {
+                activation_height: NU8_HEIGHT,
+                branch_id: NU8,
+                tx_version: 6,
+                version_group_id: 0xD884_B698,
+                spacing_s: 25,
+                expiry_delta: 120,
+            }
+        );
+        assert_eq!(MAINNET.epoch_by_branch(NU8), Some(&MAINNET.epochs[2]));
+    }
+
+    #[test]
+    fn a_height_is_judged_nu7_at_3_684_999_and_nu8_at_3_685_000() {
+        assert_eq!(MAINNET.epoch_of(NU8_HEIGHT - 1).branch_id, NU7);
+        assert_eq!(MAINNET.epoch_of(NU8_HEIGHT).branch_id, NU8);
+        assert_eq!(MAINNET.next_activation_after(NU7), Some(NU8_HEIGHT));
+        assert_eq!(MAINNET.next_activation_after(NU8), None);
+        // The anchor stays the NU7 block, so the clock still reads from a measured block.
+        assert_eq!(MAINNET.anchor.height, NU7_HEIGHT);
+    }
+
+    #[test]
+    fn a_transaction_committed_to_nu7_is_refused_by_the_device_from_the_activation() {
+        // Its last mineable height is the block before NU8, whatever it carries as expiry.
+        assert_eq!(MAINNET.minable_until(NU7, 0), Some(NU8_HEIGHT - 1));
+        assert_eq!(
+            MAINNET.minable_until(NU7, NU8_HEIGHT + 500),
+            Some(NU8_HEIGHT - 1)
+        );
+        assert!(MAINNET.capped_by_next(NU7, NU8_HEIGHT + 500));
+        // A header whose whole window lies at or after the activation is refused under NU7, accepted
+        // under NU8; one wholly before it is the other way round.
+        let (lo, hi) = (NU8_HEIGHT, NU8_HEIGHT + 100);
+        assert!(!MAINNET.header_may_be_mined(NU7, NU8_HEIGHT + 120, lo, hi));
+        assert!(MAINNET.header_may_be_mined(NU8, NU8_HEIGHT + 120, lo, hi));
+        let (lo, hi) = (NU8_HEIGHT - 300, NU8_HEIGHT - 1);
+        assert!(MAINNET.header_may_be_mined(NU7, NU8_HEIGHT + 100, lo, hi));
+        assert!(!MAINNET.header_may_be_mined(NU8, NU8_HEIGHT + 100, lo, hi));
+        // The window that straddles it (the device's own uncertainty) takes both.
+        let (lo, hi) = (NU8_HEIGHT - 50, NU8_HEIGHT + 50);
+        assert!(MAINNET.header_may_be_mined(NU7, NU8_HEIGHT + 100, lo, hi));
+        assert!(MAINNET.header_may_be_mined(NU8, NU8_HEIGHT + 100, lo, hi));
+        // Dead, reorg margin included, from NU8 + 10 (the last mineable height is NU8 - 1).
+        assert!(MAINNET.can_still_be_mined(NU7, 0, NU8_HEIGHT + 9));
+        assert!(!MAINNET.can_still_be_mined(NU7, 0, NU8_HEIGHT + 10));
+    }
+
+    #[test]
+    fn the_fee_eras_are_the_same_across_nu8_and_the_crossing_scale_stays_25_seconds() {
+        assert_eq!(MAINNET.fees.len(), 2);
+        for h in [NU8_HEIGHT - 1, NU8_HEIGHT, NU8_HEIGHT + 1] {
+            assert_eq!(MAINNET.fee_era_at(h).from_height, 3_590_000);
+            assert_eq!(MAINNET.builder_marginal_fee(h), 1_000);
+            assert_eq!(MAINNET.fee_era_at(h).accepts, &[5_000, 1_000]);
+        }
+        assert_eq!(MAINNET.fee_from(), Some(3_590_000));
+        // The row keeps the NU7 spacing, so the ZIP 318 modulus is the NU7 one on both sides.
+        assert_eq!(MAINNET.crossing_expiry(NU8_HEIGHT - 1), 3_836_160);
+        assert_eq!(MAINNET.crossing_expiry(NU8_HEIGHT), 3_836_160);
     }
 
     // The anchor is a MEASURED block, and these figures were measured outside this code: block
@@ -1302,8 +1390,8 @@ mod tests {
                 NO_FEES.next_activation_after(b)
             );
         }
-        assert_eq!(MAINNET.minable_until(NU7, 0), Some(u32::MAX));
-        assert_eq!(MAINNET.epochs.len(), 2);
+        assert_eq!(MAINNET.minable_until(NU8, 0), Some(u32::MAX));
+        assert_eq!(MAINNET.epochs.len(), 3);
     }
 
     /// The unix time at which the estimate reaches `h`, for a clock-based probe.
