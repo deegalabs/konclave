@@ -289,6 +289,10 @@ describe('the backup key, further', () => {
     expect(payment).not.toMatch(/\bolderKeyFits\b/)
     expect(all.match(/\bolderKeyFits\b/g) ?? []).toHaveLength(3) // its definition, the backup's call and the backup check's (`viewingKeyFit`), no alias
     expect(all).not.toMatch(/export\s+function\s+olderKeyFits/)
+    // Only the backup check asks `viewingKeyFit`: the payment does not, and no other file imports it.
+    expect(payment).not.toMatch(/\bviewingKeyFit\b/)
+    const importers = sourceFiles().filter((f) => !f.endsWith('vault-receivers.ts') && /\bviewingKeyFit\b/.test(codeAt(f)))
+    expect(importers.map((f) => f.split(/[\\/]/).pop())).toEqual(['backup-check.ts'])
   })
   it('an unreadable part on an older vault gives no key, not a throw', async () => {
     h.rec = { id: V, cp: 2 }

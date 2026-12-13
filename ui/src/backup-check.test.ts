@@ -125,6 +125,19 @@ describe('checking a backup on this device (#584)', () => {
     }
   })
 
+  it('an older-protocol file, with no receivers or with one, is read by the same rule', async () => {
+    const older = (edit: (p: Record<string, unknown>) => void) => resealed((p) => { delete p.cp; edit(p) })
+    const check = (raw: string) => checkBackup(raw, PASS, EXP.vaultId, here([EXP.vaultId]))
+    // No receivers.
+    const none = await check(await older((p) => { delete p.address; delete p.changeReceiver }))
+    expect(none).toMatchObject({ opens: true, problems: ['viewing-key-unchecked'] })
+    // One receiver, and a key that does not fit it.
+    const wrong = await check(await older((p) => { delete p.changeReceiver; p.ufvk = crossing.ufvks.foreignAk }))
+    expect(wrong).toMatchObject({ opens: true, problems: ['viewing-key-not-this-vault'] })
+    // One receiver, and the key that fits it.
+    const right = await check(await older((p) => { delete p.address }))
+    expect(right).toMatchObject({ opens: true, problems: [] })
+  })
   it('a scan floor above the vault\'s creation, and one with no creation time to bound it, say so', async () => {
     const above = await checkBackup(await resealed((p) => { p.birthday = 99_000_000 }), PASS, EXP.vaultId, here([EXP.vaultId]))
     expect(above).toMatchObject({ opens: true, scanFloor: 99_000_000, problems: ['scan-floor-above-creation'] })
@@ -132,6 +145,12 @@ describe('checking a backup on this device (#584)', () => {
     expect(unbounded).toMatchObject({ opens: true, problems: ['scan-floor-unchecked'] })
   })
 
+  it('a people book the exporting device could not open is reported, as the import reports it', async () => {
+    const left = await checkBackup(await resealed((p) => { p.beneficiaries = []; p.peopleUnreadable = '{"set":"aside"}' }), PASS, EXP.vaultId, here([EXP.vaultId]))
+    expect(left).toMatchObject({ opens: true, problems: ['people-left-out'] })
+    const listed = await checkBackup(await resealed((p) => { p.beneficiaries = [{ label: 'Ana' }]; p.peopleUnreadable = '{"set":"aside"}' }), PASS, EXP.vaultId, here([EXP.vaultId]))
+    expect(listed).toMatchObject({ opens: true, problems: [] })
+  })
   it('a v1 file says so, at its implicit count, with no viewing key or scan floor', async () => {
     const r = await checkBackup(await v1Of(SEAT3), PASS, EXP.vaultId, here([EXP.vaultId], { [EXP.vaultId]: SEAT3 }))
     expect(r).toMatchObject({ opens: true, version: 1, oldDerivation: true, viewingKey: false, share: 'same', problems: [] })

@@ -30,6 +30,8 @@ export type BackupProblem =
   | 'viewing-key-unchecked' // a key with no receiver beside it to check it against
   | 'scan-floor-above-creation' // a floor above the vault's own creation: a restore would miss its notes (`floorVerdict`)
   | 'scan-floor-unchecked' // no usable creation time to bound the floor by
+  // The people book, read by the rule an import applies:
+  | 'people-left-out' // the exporting device could not open its people book, and the file carries no list
 
 export type BackupShare = 'same' | 'different' | 'not-unlocked' | 'not-on-device'
 
@@ -114,6 +116,8 @@ export async function checkBackup(
     if (fit === 'no-fit') problems.push('viewing-key-not-this-vault')
     if (fit === 'unchecked') problems.push('viewing-key-unchecked')
   }
+  // The import's own condition for a book it may not restore (`importVault`): a set-aside copy and no list.
+  if (d.peopleUnreadable && !(Array.isArray(d.beneficiaries) && d.beneficiaries.length > 0)) problems.push('people-left-out')
   if (d.birthday !== undefined) {
     const floor = floorVerdict(d.birthday, d.createdAt)
     if (floor === 'above') problems.push('scan-floor-above-creation')
