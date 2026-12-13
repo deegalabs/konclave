@@ -8,7 +8,9 @@ vi.setConfig({ testTimeout: 30_000 })
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
 import { openExport, examine } from '../../scripts/open-export.mjs'
 import { checkBackup, type BackupHere } from './backup-check'
-import { saveVault, exportVault, parseVaultExport, type VaultData } from './storage'
+import { saveVault, exportVault, parseVaultExport, decodeVaultExport, type VaultData } from './storage'
+import { codeOf } from './source-scan'
+import { readdirSync } from 'node:fs'
 import { loadWasmForTest } from './test-wasm'
 
 beforeAll(loadWasmForTest)
@@ -22,6 +24,10 @@ const RAW = JSON.stringify(fixture.file)
 const PASS: string = fixture.passphrase
 const EXP = fixture.expected
 const kpOf = (u: Uint8Array) => (JSON.parse(new TextDecoder().decode(u)) as { kp: string }).kp
+// The fixture is seat 3 of the published test vault: its share as this device would hold it unlocked,
+// and the other keys that vault's fixture publishes, for the viewing-key cases.
+const crossing = JSON.parse(readFileSync(new URL('../../orchestrator/tests/fixtures/creation-crossing.json', import.meta.url), 'utf8'))
+const SEAT3 = new TextEncoder().encode(JSON.stringify({ kp: crossing.seats[2].kp, pubkeys: crossing.seats[2].pubkeys, seat: 3, n: 3, t: 2 }))
 
 /** The fixture's own share bytes, as this device would hold them unlocked. */
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u))
@@ -36,9 +42,9 @@ const here = (vaultIds: string[], unlocked: Record<string, Uint8Array> = {}): Ba
 
 describe('checking a backup on this device (#584)', () => {
   it('the fixture: opens, is this vault, this seat, complete, and holds the share this device has', async () => {
-    const r = await checkBackup(RAW, PASS, EXP.vaultId, here([EXP.vaultId], { [EXP.vaultId]: bundle(1) }))
+    const r = await checkBackup(RAW, PASS, EXP.vaultId, here([EXP.vaultId], { [EXP.vaultId]: SEAT3 }))
     expect(r).toEqual({
-      opens: true, vaultId: EXP.vaultId, thisVault: true, onThisDevice: true,
+      opens: true, version: 2, vaultId: EXP.vaultId, thisVault: true, onThisDevice: true,
       seat: EXP.seat, threshold: EXP.threshold, total: EXP.total, members: EXP.members,
       viewingKey: EXP.viewingKey, scanFloor: EXP.scanFloor, readSecret: EXP.readSecret,
       oldDerivation: false, share: 'same', problems: [],
@@ -53,6 +59,7 @@ describe('checking a backup on this device (#584)', () => {
     expect(!!payload.ufvk).toBe(EXP.viewingKey)
     expect(payload.birthday).toBe(EXP.scanFloor)
     expect(!!payload.accessSecret).toBe(EXP.readSecret)
+    expect((await decodeVaultExport(RAW, PASS)).kdfIters).toBe(EXP.kdfIters)
   })
 
   it('a wrong passphrase, and a file that is not a backup, each get their own answer', async () => {
@@ -71,7 +78,7 @@ describe('checking a backup on this device (#584)', () => {
   it('a share that is not the one this device holds says so', async () => {
     const r = await checkBackup(RAW, PASS, EXP.vaultId, here([EXP.vaultId], { [EXP.vaultId]: bundle(7) }))
     expect(r).toMatchObject({ opens: true, share: 'different' })
-    expect(kpOf(bundle(7))).not.toBe(kpOf(bundle(1)))
+    expect(kpOf(bundle(7))).not.toBe(kpOf(SEAT3))
   })
 
   it('a vault not unlocked in this session answers without comparing the share', async () => {
@@ -98,32 +105,106 @@ describe('checking a backup on this device (#584)', () => {
   })
 
   it('a backup sealed at the old derivation count says so', async () => {
-    const r = await checkBackup(await resealedAtOldCount(), PASS, EXP.vaultId, here([EXP.vaultId]))
+    const r = await checkBackup(await resealed(() => {}, 210_000), PASS, EXP.vaultId, here([EXP.vaultId]))
     expect(r).toMatchObject({ opens: true, oldDerivation: true })
   })
 
-  it('writes nothing: this device\'s database is the same before and after a check', async () => {
-    const before = await dumpDatabases()
-    await checkBackup(RAW, PASS, EXP.vaultId, here([EXP.vaultId], { [EXP.vaultId]: bundle(1) }))
+  // The viewing key and the scan floor are read by the rules the backup builder applies
+  // (`viewingKeyFit`, `floorVerdict`), so a file the builder would not write is never called good.
+  it('a viewing key of the same spending key with another viewing half, or of another vault, does not fit', async () => {
+    for (const k of [crossing.ufvks.K2, crossing.ufvks.foreignAk]) {
+      const r = await checkBackup(await resealed((p) => { p.ufvk = k }), PASS, EXP.vaultId, here([EXP.vaultId]))
+      expect(r).toMatchObject({ opens: true, viewingKey: true, problems: ['viewing-key-not-this-vault'] })
+    }
+  })
+
+  it('a viewing key with nothing in the file to check it against is unchecked, as is one beside half the receivers', async () => {
+    for (const strip of [['address', 'changeReceiver'], ['changeReceiver']]) {
+      const r = await checkBackup(await resealed((p) => { for (const f of strip) delete p[f] }), PASS, EXP.vaultId, here([EXP.vaultId]))
+      expect(r).toMatchObject({ opens: true, problems: ['viewing-key-unchecked'] })
+    }
+  })
+
+  it('a scan floor above the vault\'s creation, and one with no creation time to bound it, say so', async () => {
+    const above = await checkBackup(await resealed((p) => { p.birthday = 99_000_000 }), PASS, EXP.vaultId, here([EXP.vaultId]))
+    expect(above).toMatchObject({ opens: true, scanFloor: 99_000_000, problems: ['scan-floor-above-creation'] })
+    const unbounded = await checkBackup(await resealed((p) => { p.createdAt = 0 }), PASS, EXP.vaultId, here([EXP.vaultId]))
+    expect(unbounded).toMatchObject({ opens: true, problems: ['scan-floor-unchecked'] })
+  })
+
+  it('a v1 file says so, at its implicit count, with no viewing key or scan floor', async () => {
+    const r = await checkBackup(await v1Of(SEAT3), PASS, EXP.vaultId, here([EXP.vaultId], { [EXP.vaultId]: SEAT3 }))
+    expect(r).toMatchObject({ opens: true, version: 1, oldDerivation: true, viewingKey: false, share: 'same', problems: [] })
+    expect(r.opens && r.scanFloor).toBeUndefined()
+  })
+
+  it('a quorum of zero is never reported: the decoding refuses it today, and the check would drop it', async () => {
+    const zero = new TextEncoder().encode(JSON.stringify({ kp: crossing.seats[2].kp, pubkeys: crossing.seats[2].pubkeys, seat: 3, n: 0, t: 0 }))
+    const r = await checkBackup(await resealed((p) => { p.share = hex(zero) }), PASS, EXP.vaultId, here([EXP.vaultId]))
+    expect(r.opens ? [r.threshold, r.total] : [undefined, undefined]).toEqual([undefined, undefined])
+  })
+
+  it('only the import and the check call the decoder that hands back the secrets in clear', () => {
+    const root = new URL('.', import.meta.url)
+    const files = (readdirSync(root, { recursive: true }) as string[]).map((f) => f.replaceAll('\\', '/'))
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f) && !f.startsWith('wasm-pkg/'))
+    expect(files.filter((f) => /\bdecodeVaultExport\b/.test(codeOf(f))).sort()).toEqual(['backup-check.ts', 'storage.ts'])
+  })
+
+  it('writes nothing: this device\'s database and web storage are the same before and after a check', async () => {
+    const before = { db: await dumpDatabases(), web: webStorage() }
+    await checkBackup(RAW, PASS, EXP.vaultId, here([EXP.vaultId], { [EXP.vaultId]: SEAT3 }))
     await checkBackup(RAW, 'not the passphrase', EXP.vaultId, here([EXP.vaultId]))
-    expect(await dumpDatabases()).toEqual(before)
+    // And through this device's own vault list and session, not an injected one.
+    expect(await checkBackup(RAW, PASS, EXP.vaultId)).toMatchObject({ opens: true, onThisDevice: false, share: 'not-on-device' })
+    expect({ db: await dumpDatabases(), web: webStorage() }).toEqual(before)
   })
 })
 
-/** The fixture's payload sealed again at 210,000 rounds with no `kdfIters`, as before #435. */
-async function resealedAtOldCount(): Promise<string> {
+const unhex = (h: string) => Uint8Array.from(h.match(/../g)!, (x) => parseInt(x, 16))
+const hex = (u: Uint8Array) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('')
+const keyOf = async (salt: Uint8Array, iters: number) => crypto.subtle.deriveKey(
+  { name: 'PBKDF2', salt, iterations: iters, hash: 'SHA-256' },
+  await crypto.subtle.importKey('raw', new TextEncoder().encode(PASS), 'PBKDF2', false, ['deriveKey']),
+  { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+
+/** The fixture's payload, changed by `edit`, sealed again. At 210,000 rounds it carries no
+ *  `kdfIters`, as before #435. */
+async function resealed(edit: (p: Record<string, unknown>) => void, iters = 600_000): Promise<string> {
   const f = fixture.file as { salt: string; iv: string; cipher: string; kdfIters: number }
-  const unhex = (h: string) => Uint8Array.from(h.match(/../g)!, (x) => parseInt(x, 16))
-  const hex = (u: Uint8Array) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('')
-  const keyOf = async (iters: number) => crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: unhex(f.salt), iterations: iters, hash: 'SHA-256' },
-    await crypto.subtle.importKey('raw', new TextEncoder().encode(PASS), 'PBKDF2', false, ['deriveKey']),
-    { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
-  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unhex(f.iv) }, await keyOf(f.kdfIters), unhex(f.cipher))
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unhex(f.iv) }, await keyOf(unhex(f.salt), f.kdfIters), unhex(f.cipher))
+  const p = JSON.parse(new TextDecoder().decode(plain)) as Record<string, unknown>
+  edit(p)
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyOf(210_000), plain))
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyOf(unhex(f.salt), iters), new TextEncoder().encode(JSON.stringify(p))))
   const { kdfIters: _dropped, ...rest } = fixture.file
-  return JSON.stringify({ ...rest, iv: hex(iv), cipher: hex(cipher) })
+  return JSON.stringify({ ...rest, ...(iters === 210_000 ? {} : { kdfIters: iters }), iv: hex(iv), cipher: hex(cipher) })
+}
+
+/** A v1 file of the fixture's vault: only the share is sealed, at the implicit 210,000 rounds. */
+async function v1Of(share: Uint8Array): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12))
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyOf(salt, 210_000), share))
+  return JSON.stringify({ format: 'konclave-vault-export', version: 1, exportedAt: 1, vault: {
+    id: EXP.vaultId, groupKey: EXP.vaultId, name: 'Fixture vault', roster: ['Ana', 'Bia', 'Caio'], createdAt: 1,
+    salt: hex(salt), iv: hex(iv), cipher: hex(cipher),
+  } })
+}
+
+/** localStorage and sessionStorage, as plain values: an in-memory stand-in where the runtime has none,
+ *  so a write would land somewhere this test sees. */
+function webStorage(): unknown {
+  const g = globalThis as Record<string, unknown>
+  for (const k of ['localStorage', 'sessionStorage']) if (!g[k]) g[k] = memoryStorage()
+  const all = (st: Storage) => Object.fromEntries(Array.from({ length: st.length }, (_, i) => st.key(i)!).map((k) => [k, st.getItem(k)]))
+  return { local: all(localStorage), session: all(sessionStorage) }
+}
+function memoryStorage(): Storage {
+  const m = new Map<string, string>()
+  return {
+    get length() { return m.size }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null,
+    setItem: (k, v) => { m.set(k, String(v)) }, removeItem: (k) => { m.delete(k) }, clear: () => m.clear(),
+  }
 }
 
 /** Every record of every IndexedDB database in this test's browser, as plain values. */

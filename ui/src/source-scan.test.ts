@@ -148,6 +148,7 @@ describe('stripComments', () => {
       'public-text-610.test.ts': 'documentation and the in-app copy, read as text',
       'seat-record-handover.test.ts': 'docs/RECOVERY.md, read as text',
       'backup-check.test.ts': 'a backup fixture (scripts/fixtures), read as text',
+      'backup-check-seat.test.ts': 'the backup fixture and the published test vault (creation-crossing.json), read as text',
       'who-sends.test.ts': 'the WASM binary',
       'release-notes-commits.test.ts': 'cliff.toml',
       'signed-record.test.ts': 'the WASM binary',
