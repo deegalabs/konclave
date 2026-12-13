@@ -29,9 +29,9 @@ const ALIVE = 4_000_000_000
 const DEAD = 1
 // NU6.3's consensus branch id: an oracle written out here, not read from the code under test.
 const NU63 = 0x37a5165b
-// NU7 is the last row of the table: nothing follows it, so a record under it ends at its own expiry.
-// A record that stays alive for ever is under NU7; under NU6.3 it would end at the upgrade (#638).
-const NU7 = 0x77190ad9
+// NU8 is the last row of the table: nothing follows it, so a record under it ends at its own expiry.
+// A record that stays alive for ever is under NU8; under NU7 or NU6.3 it would end at the upgrade (#638).
+const NU7 = 0x42e13092
 
 // The owner's side of signing on this device: one click covers one transaction, and what this device
 // signed outlives a reload, a closed panel and a withdrawal, so a second transaction for the same

@@ -25,8 +25,11 @@ const ALIVE = 4_000_000_000
 const DEAD = 1
 // NU6.3's consensus branch id: an oracle written out here, not read from the code under test.
 const NU63 = 0x37a5165b
-// The last row of the table: nothing follows it, so a record under it ends at its own expiry (or never).
-const NU7 = 0x77190ad9
+// NU7's consensus branch id, an oracle written out here: a row of the table, followed by NU8's.
+const NU7_BRANCH = 0x77190ad9
+// The last row of the table (NU8, ZIP 280): nothing follows it, so a record under it ends at its own
+// expiry (or never).
+const NU7 = 0x42e13092
 
 describe('what this device signed, per vault and approval', () => {
   it('starts empty, and keeps a hash of each sighash with its expiry, never the sighash', async () => {
@@ -162,12 +165,14 @@ describe('the branch of what this device signed', () => {
   })
 })
 
+// NU7's mainnet activation block, an oracle written out here (not read from the table under test).
+const NU7_HEIGHT = 3_543_405
+
 describe('an NU6.3 record that outlives the NU7 upgrade (#638)', () => {
   // The record ends at the upgrade, not at its expiry. Mainnet's table is anchored at the NU7 block, so
   // only a clock in the first minutes after it still counts an NU6.3 record: the window around that
   // clock still reaches below the upgrade.
   it('a minute after the upgrade it ends at the upgrade: the time and the block come from the table WASM carries', async () => {
-    const { upgradeHeight } = await import('./wasm-pkg/konclave_wasm.js')
     vi.setSystemTime((ANCHOR_UNIX + 60) * 1000)
     try {
       const s = memory()
@@ -176,7 +181,7 @@ describe('an NU6.3 record that outlives the NU7 upgrade (#638)', () => {
       expect(d.kind).toBe('second')
       if (d.kind !== 'second') return
       expect(d.byEpoch).toBe(true)
-      expect(d.untilHeight).toBe(upgradeHeight() - 1)
+      expect(d.untilHeight).toBe(NU7_HEIGHT - 1)
       expect(d.untilUnix).toBeGreaterThan(Date.now() / 1000)
     } finally {
       vi.setSystemTime(PINNED_NOW_MS)
@@ -186,6 +191,18 @@ describe('an NU6.3 record that outlives the NU7 upgrade (#638)', () => {
     const s = memory()
     await recordSigned(s, 'v1', 'p1', A, ALIVE, NU63)
     expect(await decideFor(s, 'v1', 'p1', B)).toEqual({ kind: 'afterExpiry' })
+  })
+})
+
+describe('an NU7 record that outlives the NU8 upgrade (ZIP 280)', () => {
+  it('ends at the block before the proposed activation, 3,684,999, not at its own expiry', async () => {
+    const s = memory()
+    await recordSigned(s, 'v1', 'p1', A, ALIVE, NU7_BRANCH)
+    const d = await decideFor(s, 'v1', 'p1', B)
+    expect(d.kind).toBe('second')
+    if (d.kind !== 'second') return
+    expect(d.byEpoch).toBe(true)
+    expect(d.untilHeight).toBe(3_684_999)
   })
 })
 
