@@ -28,8 +28,8 @@ vi.mock('./storage', async (orig) => ({
 }))
 const { default: Settings } = await import('./screens/Settings')
 
-const good: BackupCheck = {
-  opens: true, vaultId: 'v', thisVault: true, onThisDevice: true, seat: 3, threshold: 2, total: 3, members: 3,
+const good: Extract<BackupCheck, { opens: true }> = {
+  opens: true, version: 2, vaultId: 'v', thisVault: true, onThisDevice: true, seat: 3, threshold: 2, total: 3, members: 3,
   viewingKey: true, scanFloor: 3459814, readSecret: true, oldDerivation: false, share: 'same', problems: [],
 }
 const DATE_KEY = 'konclave.backupCheckedAt.v'
