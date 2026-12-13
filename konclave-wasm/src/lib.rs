@@ -6243,6 +6243,8 @@ pub mod pczt_bridge {
         // anchor (PRE_NU7): they pin what a device did around block 3,543,405 before the anchor moved
         // there. What this build does on the real table is pinned after them.
         const A_MAIN: u32 = 3_543_405;
+        /// NU8 on mainnet: the height proposed in zips#1569 (ZIP 280), the last row of the table.
+        const NU8_MAIN_HEIGHT: u32 = 3_685_000;
         const NU7_MAIN: u32 = 0x7719_0ad9;
         /// The clock at which block A_MAIN is estimated on mainnet (75 s a block from the anchor).
         const T_A_MAIN: i64 = T_ANCHOR + 75 * (A_MAIN as i64 - 3_428_143);
@@ -6250,7 +6252,7 @@ pub mod pczt_bridge {
         #[test]
         fn the_app_is_told_the_height_of_the_last_upgrade_in_the_table() {
             // The dashboard's notice reads it through WASM, so the app carries no height of its own.
-            assert_eq!(latest_upgrade_height(&MAINNET), A_MAIN);
+            assert_eq!(latest_upgrade_height(&MAINNET), NU8_MAIN_HEIGHT);
             assert_eq!(latest_upgrade_height(&ONE_ROW), 3_428_143);
         }
 
@@ -6320,7 +6322,8 @@ pub mod pczt_bridge {
 
         // ---- NU8 (ZIP 280): a new consensus branch, 0x42E13092. ZIP 280 also brings v7 (ZIP 248); the row
         // keeps v6, the format librustzcash suggests for Nu8 (transaction/mod.rs). Mainnet's height is not
-        // decided, so these run on mainnet's rows plus a made-up NU8 row, defined here only.
+        // final (zips#1569 proposes 3,685,000, which is the mainnet row), so the straddling tests run on mainnet's
+        // rows plus a made-up NU8 row at a nearer height, defined here only.
         const NU8_TEST_HEIGHT: u32 = A_MAIN + 200_000;
         const WITH_NU8: NetworkRules = NetworkRules {
             epochs: &[
@@ -6343,18 +6346,36 @@ pub mod pczt_bridge {
             MAINNET.anchor.unix + 25 * (NU8_TEST_HEIGHT - MAINNET.anchor.height) as i64;
 
         #[test]
-        fn nu8_is_branch_0x42e13092_and_no_mainnet_row_yet() {
-            assert_eq!(konclave_seal::epochs::NU8, 0x42E1_3092, "ZIP 280");
-            assert!(MAINNET
-                .epoch_by_branch(konclave_seal::epochs::NU8)
-                .is_none());
-            // This build's mainnet table refuses an NU8 transaction at any clock: no height, no row.
-            for now in [T_A_MAIN + 3 * 86_400, T_NU8, T_NU8 + 3 * 86_400] {
-                let b = MAINNET.height_bounds(now);
-                let e = check_header(&MAINNET, &hdr(konclave_seal::epochs::NU8, b.est + 100), now)
-                    .unwrap_err();
-                assert!(e.starts_with("[network]"), "{e}");
-            }
+        fn nu8_is_branch_0x42e13092_and_a_mainnet_row_at_the_proposed_height() {
+            let nu8 = konclave_seal::epochs::NU8;
+            assert_eq!(nu8, 0x42E1_3092, "ZIP 280");
+            assert_eq!(
+                MAINNET.epoch_by_branch(nu8).map(|e| e.activation_height),
+                Some(NU8_MAIN_HEIGHT)
+            );
+            // The clock at which the estimate reaches the activation, from the NU7 anchor at 25 s.
+            let t_act =
+                MAINNET.anchor.unix + 25 * i64::from(NU8_MAIN_HEIGHT - MAINNET.anchor.height);
+            // Three days before, the window is nowhere near it: NU7 is taken, NU8 refused.
+            let before = t_act - 3 * 86_400;
+            let b = MAINNET.height_bounds(before);
+            assert!(b.top < NU8_MAIN_HEIGHT);
+            check_header(&MAINNET, &hdr(NU7_MAIN, b.est + 100), before).unwrap();
+            let e = check_header(&MAINNET, &hdr(nu8, b.est + 100), before).unwrap_err();
+            assert!(e.starts_with("[network]"), "{e}");
+            // At the activation the window straddles it: both are taken.
+            let b = MAINNET.height_bounds(t_act);
+            assert!(b.lo < NU8_MAIN_HEIGHT && b.top > NU8_MAIN_HEIGHT);
+            check_header(&MAINNET, &hdr(nu8, NU8_MAIN_HEIGHT + 100), t_act).unwrap();
+            check_header(&MAINNET, &hdr(NU7_MAIN, NU8_MAIN_HEIGHT - 20), t_act).unwrap();
+            // Three days after, the floor is past it: a transaction committed to NU7 is refused (it can
+            // no longer be mined), one committed to NU8 is accepted.
+            let after = t_act + 3 * 86_400;
+            let b = MAINNET.height_bounds(after);
+            assert!(b.lo > NU8_MAIN_HEIGHT);
+            check_header(&MAINNET, &hdr(nu8, b.est + 100), after).unwrap();
+            let e = check_header(&MAINNET, &hdr(NU7_MAIN, b.est + 100), after).unwrap_err();
+            assert!(e.starts_with("[network]"), "{e}");
         }
 
         #[test]
