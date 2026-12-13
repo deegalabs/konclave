@@ -85,6 +85,14 @@ export function Dialog({ labelledBy, describedBy, focusCard = false, onClose, on
       // So does focus left on a control that was disabled while it held it: some browsers keep it
       // there, it is not in `f`, and the default Tab would carry it out of the dialog.
       if (!node || !node.contains(active) || (active as HTMLElement).matches(':disabled')) { e.preventDefault(); first.focus(); return }
+      // Focus on something the list leaves out (a tabIndex={-1} answer focused by script, #584) with
+      // nothing tabbable beyond it in the direction of travel wraps too, as it does from first or last.
+      // Without this, Tab from such an element left the dialog.
+      if (!f.includes(active as HTMLElement) && active !== node) {
+        const at = active as Element
+        const beyond = f.some((el) => at.compareDocumentPosition(el) & (e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING))
+        if (!beyond) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return }
+      }
       // Opened on the card itself (focusCard), the first Shift+Tab starts there, not on `first`.
       if (e.shiftKey && (active === first || active === node)) { e.preventDefault(); last.focus() }
       else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }

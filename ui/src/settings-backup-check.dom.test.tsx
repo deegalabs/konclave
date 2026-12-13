@@ -59,6 +59,8 @@ describe('Check a backup, in Settings (#584)', () => {
     for (const s of [en('bcheck.opens'), en('bcheck.thisVault'), en('bcheck.seat', { seat: 3, total: 3, threshold: 2 }),
       en('bcheck.carries'), en('bcheck.shareSame'), en('bcheck.good')]) expect(within(out).getByText(s)).toBeTruthy()
     expect(document.activeElement).toBe(out)
+    expect(out.getAttribute('aria-describedby')).toBe('bc-answer-list')
+    expect(document.getElementById('bc-answer-list')!.textContent).toContain(en('bcheck.good'))
     expect(Number(localStorage.getItem(DATE_KEY))).toBeGreaterThan(0)
   })
 
@@ -87,7 +89,7 @@ describe('Check a backup, in Settings (#584)', () => {
   it('another vault, not on this device: says so, compares nothing, and records nothing for either vault', async () => {
     const out = await check({ ...good, vaultId: 'w', thisVault: false, onThisDevice: false, share: 'not-on-device', readSecret: false })
     expect(within(out).getByText(en('bcheck.notOnDevice'))).toBeTruthy()
-    expect(within(out).getByText(en('bcheck.noReadSecret'))).toBeTruthy()
+    expect(within(out).queryByText(en('bcheck.noReadSecret'))).toBeNull()
     expect(within(out).queryByText(en('bcheck.shareSame'))).toBeNull()
     expect(localStorage.getItem(DATE_KEY)).toBeNull()
     expect(localStorage.getItem('konclave.backupCheckedAt.w')).toBeNull()
@@ -97,5 +99,81 @@ describe('Check a backup, in Settings (#584)', () => {
     const out = await check({ ...good, share: 'different' })
     expect(within(out).getByText(en('bcheck.shareDifferent'))).toBeTruthy()
     expect(localStorage.getItem(DATE_KEY)).toBeNull()
+  })
+
+  it('the verdict is the first sentence, and the answer is read with its name', async () => {
+    const out = await check({ ...good, viewingKey: false })
+    expect(within(out).getAllByRole('listitem')[0]!.textContent).toBe(en('bcheck.makeNew'))
+    expect(out.getAttribute('aria-describedby')).toBe('bc-answer-list')
+  })
+
+  it("another vault's incomplete file is never told to be replaced by this vault's backup", async () => {
+    const out = await check({ ...good, vaultId: 'w', thisVault: false, onThisDevice: true, share: 'not-unlocked', viewingKey: false })
+    expect(within(out).getByText(en('bcheck.otherVault'))).toBeTruthy()
+    expect(within(out).queryByText(en('bcheck.makeNew'))).toBeNull()
+    expect(localStorage.getItem(DATE_KEY)).toBeNull()
+  })
+
+  it('a file that cannot restore the vault never also says it carries what a restore needs', async () => {
+    const out = await check({ ...good, problems: ['unfinished'] })
+    expect(within(out).getByText(en('bcheck.problem.unfinished'))).toBeTruthy()
+    expect(within(out).queryByText(en('bcheck.carries'))).toBeNull()
+  })
+
+  it("a Private vault's backup without its read secret does not pass", async () => {
+    const out = await check({ ...good, readSecret: false })
+    expect(within(out).getByText(en('bcheck.noReadSecret'))).toBeTruthy()
+    expect(within(out).queryByText(en('bcheck.good'))).toBeNull()
+    expect(localStorage.getItem(DATE_KEY)).toBeNull()
+  })
+
+  it('every problem code #1285 returns has its own sentence', async () => {
+    const codes = ['viewing-key-not-this-vault', 'viewing-key-unchecked', 'scan-floor-above-creation', 'scan-floor-unchecked'] as const
+    const out = await check({ ...good, problems: [...codes] })
+    for (const c of codes) expect(within(out).getByText(en(`bcheck.problem.${c}`))).toBeTruthy()
+    expect(within(out).getAllByRole('listitem')[0]!.textContent).toBe(en('bcheck.makeNew'))
+  })
+
+  it('says it is checking in a status line, and empties it when the answer comes', async () => {
+    let release: (v: unknown) => void = () => {}
+    checkBackup.mockImplementationOnce(() => new Promise((r) => { release = r }))
+    render(<MemoryRouter><I18nProvider><ToastProvider><Settings /></ToastProvider></I18nProvider></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button', { name: en('bcheck.open') }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText(en('bcheck.file')), { target: { files: [new File(['{}'], 'b.konclave.json')] } })
+    fireEvent.change(within(dialog).getByLabelText(en('bcheck.passLabel')), { target: { value: 'p' } })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en('bcheck.run') })) })
+    expect(within(dialog).getByRole('status').textContent).toBe(en('bcheck.busy'))
+    await act(async () => { release(good) })
+    expect(within(dialog).getByRole('status').textContent).toBe('')
+  })
+
+  it('a second check moves focus to the new answer, once', async () => {
+    const out = await check({ opens: false, refusal: 'wrong-passphrase' })
+    const dialog = screen.getByRole('dialog')
+    answer.value = good
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en('bcheck.run') })) })
+    const again = await within(dialog).findByRole('region', { name: en('bcheck.answer') })
+    expect(again).not.toBe(out)
+    expect(document.activeElement).toBe(again)
+    expect(within(again).getByText(en('bcheck.good'))).toBeTruthy()
+  })
+
+  it('Tab from the answer comes back to the first control, inside the dialog', async () => {
+    const out = await check(good)
+    const dialog = screen.getByRole('dialog')
+    expect(document.activeElement).toBe(out)
+    fireEvent.keyDown(out, { key: 'Tab' })
+    expect(document.activeElement).toBe(within(dialog).getByLabelText(en('bcheck.file')))
+  })
+
+  it('the passphrase is not kept after a check, except when it is the one to retype', async () => {
+    await check(good)
+    expect((within(screen.getByRole('dialog')).getByLabelText(en('bcheck.passLabel')) as HTMLInputElement).value).toBe('')
+    cleanup()
+    await check({ opens: false, refusal: 'wrong-passphrase' })
+    const field = within(screen.getByRole('dialog')).getByLabelText(en('bcheck.passLabel')) as HTMLInputElement
+    expect(field.value).toBe('an older passphrase')
+    expect(field.getAttribute('aria-invalid')).toBe('true')
   })
 })

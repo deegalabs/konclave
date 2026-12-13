@@ -4,11 +4,24 @@
 import type { BackupCheck } from './backup-check'
 import { vaultKey } from './vault-local'
 
-/** A check that passed: the file opens, is the vault shown, carries what a restore needs, holds the
- *  share this device holds, and has nothing to fix. Only this records a date. */
-export function backupPassed(c: BackupCheck): boolean {
-  return c.opens && c.thisVault && c.share === 'same' && c.viewingKey && c.scanFloor !== undefined
-    && !c.oldDerivation && c.problems.length === 0
+type Opened = Extract<BackupCheck, { opens: true }>
+
+/** What a check that opened means, decided once. The screen says it first, and only 'passed' records
+ *  a date, so the two cannot disagree. `secured`: this device holds the vault as Private, so its
+ *  backup must carry the read secret. */
+export type BackupVerdict = 'passed' | 'other-vault' | 'not-on-device' | 'not-this-share' | 'make-new' | 'unlock-to-compare'
+
+export function backupVerdict(c: Opened, secured: boolean): BackupVerdict {
+  if (!c.thisVault) return c.onThisDevice ? 'other-vault' : 'not-on-device'
+  if (c.share === 'different') return 'not-this-share'
+  if (!c.viewingKey || c.scanFloor === undefined || c.oldDerivation || c.problems.length > 0
+    || (secured && !c.readSecret)) return 'make-new'
+  return c.share === 'same' ? 'passed' : 'unlock-to-compare'
+}
+
+/** A check that passed: the verdict is 'passed'. Only this records a date. */
+export function backupPassed(c: BackupCheck, secured: boolean): boolean {
+  return c.opens && backupVerdict(c, secured) === 'passed'
 }
 
 export function recordBackupChecked(vaultId: string, at: number = Date.now()): void {

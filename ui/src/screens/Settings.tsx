@@ -779,7 +779,7 @@ export default function Settings() {
         </Dialog>
       )}
 
-      {bcOpen && shownId && <BackupCheckDialog vaultId={shownId} passVault={passVault} onClose={() => setBcOpen(false)} />}
+      {bcOpen && shownId && <BackupCheckDialog vaultId={shownId} secured={secured === true} onClose={() => setBcOpen(false)} />}
 
       <PageFooter>{t('settings.footer')}</PageFooter>
     </main>
