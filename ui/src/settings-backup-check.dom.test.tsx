@@ -7,13 +7,17 @@ import { ToastProvider } from './toast'
 import { en as dict } from './i18n/en'
 import { interpolate } from './i18n'
 import type { BackupCheck } from './backup-check'
-const en = (k: string, v?: Record<string, string | number>): string => interpolate(dict[k] ?? k, v)
+const en = (k: string, v?: Record<string, string | number>): string => {
+  const s = dict[k]
+  if (s === undefined) throw new Error(`no en sentence for ${k}`)
+  return interpolate(s, v)
+}
 
 // "Check a backup" in Settings (#584 PR 2). The check itself is tested in backup-check.test.ts
 // against the fixture the offline script reads; here it is a fake, and the test reads what a member
 // sees: the sentences for each answer, where focus lands, and whether the date of a good check is
 // recorded on this device.
-const answer = vi.hoisted(() => ({ value: undefined as unknown }))
+const answer = vi.hoisted(() => ({ value: undefined as unknown, secured: true }))
 const checkBackup = vi.hoisted(() => vi.fn(async () => answer.value))
 vi.mock('./backup-check', async (orig) => ({ ...(await orig<typeof import('./backup-check')>()), checkBackup }))
 vi.mock('./api', async (orig) => ({
@@ -24,7 +28,7 @@ vi.mock('./api', async (orig) => ({
 }))
 vi.mock('./storage', async (orig) => ({
   ...(await orig<typeof import('./storage')>()),
-  listVaults: async () => [{ id: 'v', name: 'Treasury', governance: 'quorum', myName: 'Ana', groupKey: 'ab'.repeat(32), roster: ['Ana', 'Bia', 'Caio'], secured: true }],
+  listVaults: async () => [{ id: 'v', name: 'Treasury', governance: 'quorum', myName: 'Ana', groupKey: 'ab'.repeat(32), roster: ['Ana', 'Bia', 'Caio'], secured: answer.secured }],
 }))
 const { default: Settings } = await import('./screens/Settings')
 
@@ -50,7 +54,7 @@ async function check(value: BackupCheck) {
 }
 
 describe('Check a backup, in Settings (#584)', () => {
-  beforeEach(() => { localStorage.clear(); localStorage.setItem('konclave.locale', 'en'); checkBackup.mockClear() })
+  beforeEach(() => { answer.secured = true; localStorage.clear(); localStorage.setItem('konclave.locale', 'en'); checkBackup.mockClear() })
   afterEach(() => cleanup())
 
   it('a good backup: every sentence, focus on the answer, and the date recorded here', async () => {
@@ -127,8 +131,25 @@ describe('Check a backup, in Settings (#584)', () => {
     expect(localStorage.getItem(DATE_KEY)).toBeNull()
   })
 
+  it("an Open vault's backup passes without a read secret, and does not mention it", async () => {
+    answer.secured = false
+    const out = await check({ ...good, readSecret: false })
+    expect(within(out).getAllByRole('listitem')[0]!.textContent).toBe(en('bcheck.good'))
+    expect(within(out).queryByText(en('bcheck.noReadSecret'))).toBeNull()
+    expect(Number(localStorage.getItem(DATE_KEY))).toBeGreaterThan(0)
+  })
+
+  it('every problem code and every verdict has its sentence, in both languages', async () => {
+    const { PROBLEM_KEY, VERDICT_KEY } = await import('./screens/BackupCheck')
+    const { ptBR } = await import('./i18n/pt-BR')
+    for (const k of [...Object.values(PROBLEM_KEY), ...Object.values(VERDICT_KEY)]) {
+      expect(dict[k], k).toBeTypeOf('string')
+      expect(ptBR[k], k).toBeTypeOf('string')
+    }
+  })
+
   it('every problem code #1285 returns has its own sentence', async () => {
-    const codes = ['viewing-key-not-this-vault', 'viewing-key-unchecked', 'scan-floor-above-creation', 'scan-floor-unchecked'] as const
+    const codes = ['viewing-key-not-this-vault', 'viewing-key-unchecked', 'scan-floor-above-creation', 'scan-floor-unchecked', 'people-left-out'] as const
     const out = await check({ ...good, problems: [...codes] })
     for (const c of codes) expect(within(out).getByText(en(`bcheck.problem.${c}`))).toBeTruthy()
     expect(within(out).getAllByRole('listitem')[0]!.textContent).toBe(en('bcheck.makeNew'))

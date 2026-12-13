@@ -39,6 +39,7 @@ function seedLocal(id: string) {
   setReadSecret(id, new Uint8Array(32).fill(9))
   localStorage.setItem(`konclave.status.${id}`, JSON.stringify({ openCount: 0, proposalsAt: 1 }))
   writeSeen(id, { at: 1, states: { p1: 'awaiting' } })
+  localStorage.setItem(`konclave.backupCheckedAt.${id}`, '1')
 }
 const keysWith = (id: string) => Object.keys(localStorage).filter((k) => k.includes(id))
 
@@ -65,7 +66,7 @@ describe('removing a vault takes everything this device keeps for it (#813)', ()
     // The other vault keeps all of its own (its draft is not among them: it holds S in this session,
     // so the clear draft that seeding left is deleted on the spot, by design).
     expect(keysWith(B).sort()).toEqual([
-      `konclave.benef.${B}`, `konclave.prf.${B}`, `konclave.recentPayees.${B}`, `konclave.seen.${B}`, `konclave.signed.${B}`, `konclave.status.${B}`,
+      `konclave.backupCheckedAt.${B}`, `konclave.benef.${B}`, `konclave.prf.${B}`, `konclave.recentPayees.${B}`, `konclave.seen.${B}`, `konclave.signed.${B}`, `konclave.status.${B}`,
     ].sort())
     expect(readSecretFor(B)).toBeDefined()
   })
@@ -145,7 +146,7 @@ describe('removing a vault takes everything this device keeps for it (#813)', ()
     expect(getSelectedVault()).toBeNull()
     expect(readSecretFor(A)).toBeUndefined()
     // Not counting the draft: B holds S here, and a protected vault's draft is memory-only (a seeded plain one is deleted, whenever the migration runs).
-    expect(keysWith(B).filter((k) => !k.includes('rascunho'))).toHaveLength(6)
+    expect(keysWith(B).filter((k) => !k.includes('rascunho'))).toHaveLength(7)
     const settings = codeOf('screens/Settings.tsx')
     expect(settings).toMatch(/res\.ok\) \{ clearVaultTraces\(id\)/)
     // No screen clears a part of a vault's leftovers on its own: that is how the two lists drifted.
