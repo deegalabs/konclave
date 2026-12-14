@@ -3,10 +3,10 @@
 // payment screen polled and the payroll screen read once, so a payroll opened while the wallet was
 // busy stayed blocked under a note that promised to update (v0.13.1 audit). The Dashboard reads the
 // same way and applies the same rule (`nextBalanceView`).
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { readBalance, type Balance } from './api'
 import { WALLET_BUSY, type WalletBusy } from './helper'
-import { usePoll } from './usePoll'
+import { startVisiblePoll } from './usePoll'
 
 export interface BalanceView {
   /** The last balance read, kept through a busy read or a failed one. */
@@ -44,6 +44,30 @@ export function isHistoryAnswer<T>(read: T[] | null | WalletBusy): read is T[] {
  *  every few seconds (the shape of the #375 incident). */
 export const HISTORY_RETRY_MS = [3_000, 6_000, 12_000] as const
 
+/** The rule both readers below share, written once: one read at a time (a call while one is in
+ *  flight starts nothing), and after `stop` nothing reads and no answer is applied, so a screen that
+ *  is gone is never written to. `run` says whether it started a read. */
+function oneReadAtATime<R>(read: () => Promise<R>, onResult: (r: R) => void, onStart?: () => void): {
+  run: () => boolean
+  stop: () => void
+} {
+  let inFlight = false
+  let stopped = false
+  return {
+    run: () => {
+      if (stopped || inFlight) return false
+      inFlight = true
+      onStart?.()
+      void read().then(
+        (r) => { inFlight = false; if (!stopped) onResult(r) },
+        () => { inFlight = false },
+      )
+      return true
+    },
+    stop: () => { stopped = true },
+  }
+}
+
 /** One history read at a time, retried after a failure on `HISTORY_RETRY_MS` and never from a hidden
  *  tab. `tick` is what the screen's poll calls and replaces a pending retry; `stop` ends everything,
  *  so nothing reads or reports after the screen is gone. Busy is not retried early: the coordinator
@@ -55,45 +79,43 @@ export function historyReader<T>(d: {
   hidden?: () => boolean
 }): { tick: () => void; stop: () => void } {
   const hidden = d.hidden ?? (() => typeof document !== 'undefined' && document.hidden)
-  let inFlight = false
-  let stopped = false
   let failures = 0
   let retry: ReturnType<typeof setTimeout> | undefined
-  const tick = () => {
-    if (stopped || inFlight) return
-    clearTimeout(retry)
-    retry = undefined
-    inFlight = true
-    d.onStart()
-    void d.read().then(
-      (r) => {
-        inFlight = false
-        if (stopped) return
-        d.onResult(r)
-        if (historyReadKind(r) !== 'failed') { failures = 0; return }
-        if (failures >= HISTORY_RETRY_MS.length || hidden()) return
-        retry = setTimeout(tick, HISTORY_RETRY_MS[failures++])
-      },
-      () => { inFlight = false },
-    )
-  }
-  return { tick, stop: () => { stopped = true; clearTimeout(retry) } }
+  const core = oneReadAtATime(d.read, (r) => {
+    d.onResult(r)
+    if (historyReadKind(r) !== 'failed') { failures = 0; return }
+    if (failures >= HISTORY_RETRY_MS.length || hidden()) return
+    retry = setTimeout(tick, HISTORY_RETRY_MS[failures++])
+  }, d.onStart)
+  // A retry is only ever pending between reads, so clearing it before `run` never drops one that a
+  // read in flight still needs.
+  const tick = () => { clearTimeout(retry); retry = undefined; core.run() }
+  return { tick, stop: () => { core.stop(); clearTimeout(retry) } }
 }
 
-/** One read at a time: a tick while a read is in flight starts nothing. Until the coordinator stops
- *  making reads wait, a read during a send holds one of its workers for minutes, and stacking one per
- *  tick is the shape of the 2026-08-27 incident. With one in flight, answers also cannot arrive out of
- *  order. */
+/** One balance read at a time: a tick while a read is in flight starts nothing. Until the coordinator
+ *  stops making reads wait, a read during a send holds one of its workers for minutes, and stacking
+ *  one per tick is the shape of the 2026-08-27 incident. With one in flight, answers also cannot
+ *  arrive out of order. `stop` is the same as the history reader's. */
 export function balanceReader(
   read: () => Promise<Balance | null | WalletBusy>,
   apply: (r: Balance | null | WalletBusy) => void,
-): () => void {
-  let inFlight = false
-  return () => {
-    if (inFlight) return
-    inFlight = true
-    void read().then(apply, () => {}).finally(() => { inFlight = false })
-  }
+): { tick: () => void; stop: () => void } {
+  const core = oneReadAtATime(read, apply)
+  return { tick: () => { core.run() }, stop: core.stop }
+}
+
+export interface InFlight<K, R> { key: K; p: Promise<R> }
+
+/** A read a hook started and that has not settled, kept so a restart of the same hook joins it rather
+ *  than starting a second. A read for another key starts its own; the slot is freed when the read it
+ *  holds settles. The one place a hook's restart decides whether to read again. */
+export function joinInFlight<K, R>(slot: { current: InFlight<K, R> | null }, key: K, start: () => Promise<R>): Promise<R> {
+  const held = slot.current
+  if (held && held.key === key) return held.p
+  const p = start().finally(() => { if (slot.current?.p === p) slot.current = null })
+  slot.current = { key, p }
+  return p
 }
 
 /** The vault's balance, read on mount and every 12 s while the tab is visible. `vaultId` names the
@@ -102,18 +124,23 @@ export function balanceReader(
  *  so one vault's figure is never shown under another. */
 export function useVaultBalance(o: { vaultId?: string; enabled?: boolean } = {}): BalanceView {
   const { vaultId, enabled = true } = o
-  // The reading is kept with the vault it is about, so a switch shows nothing on its first render and
-  // a late answer about the vault the screen has left is dropped, not shown under the new one.
+  // The reading is kept with the vault it is about, so a switch shows nothing on its first render.
   const [held, setHeld] = useState<{ id?: string; view: BalanceView }>({ id: vaultId, view: EMPTY })
-  const current = useRef(vaultId)
-  current.current = vaultId
-  const tick = useMemo(() => balanceReader(() => readBalance(vaultId), (r) => {
-    if (current.current !== vaultId) return
-    setHeld((h) => ({ id: vaultId, view: nextBalanceView(h.id === vaultId ? h.view : EMPTY, r) }))
-  }), [vaultId])
-  useEffect(() => { if (enabled) tick() }, [tick, enabled])
-  // A disabled money control has to watch the condition that disabled it, or it is a dead end.
-  usePoll(tick, 12_000, enabled)
+  // A restart (enabled off then on) makes a new reader; it joins a read of the same vault still in
+  // flight on this screen rather than starting a second.
+  const pending = useRef<InFlight<string | undefined, Balance | null | WalletBusy> | null>(null)
+  useEffect(() => {
+    if (!enabled) return
+    const reader = balanceReader(
+      () => joinInFlight(pending, vaultId, () => readBalance(vaultId)),
+      (r) => setHeld((h) => ({ id: vaultId, view: nextBalanceView(h.id === vaultId ? h.view : EMPTY, r) })),
+    )
+    reader.tick()
+    // A disabled money control has to watch the condition that disabled it, or it is a dead end.
+    const stopPoll = startVisiblePoll(reader.tick, 12_000)
+    // Leaving the screen or the vault ends this reader: a late answer about either is dropped.
+    return () => { reader.stop(); stopPoll() }
+  }, [vaultId, enabled])
   return held.id === vaultId ? held.view : EMPTY
 }
 const EMPTY: BalanceView = { bal: null, busy: false }

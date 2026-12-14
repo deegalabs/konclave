@@ -1,5 +1,4 @@
-- **The local bridge sends a payment only when the request says so.** Before, the desktop's local
-  bridge read a send request that was malformed, or did not say whether it was a rehearsal, as an
-  ordinary send, so a request meant only to rehearse a payment could move funds. The app's own
-  screens always sent a complete request, so only another program talking to the bridge could
-  meet this. Now the bridge answers with a clear error and sends nothing.
+- **The local bridge (`konclave serve`) sends a payment only when the request says whether it is a
+  dry run.** A send request that is empty, does not read, or leaves that out is refused with an
+  error, and nothing is sent. Before, such a request was handled as a real send. The app's own screens
+  always say it, so they were not affected; only a request written by hand or by a script could be.

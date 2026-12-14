@@ -46,6 +46,42 @@ describe('the balance hook names the vault, can be switched off, and keeps readi
     expect(result.current.bal).toBeNull()
   })
 
+  it('switched off while a read is in flight, its late answer is not shown', async () => {
+    let release: (v: unknown) => void = () => {}
+    reads.seq = [new Promise((r) => { release = r })]
+    const { result, rerender } = renderHook(({ on }) => useVaultBalance({ vaultId: 'vA', enabled: on }), { initialProps: { on: true } })
+    rerender({ on: false })
+    await act(async () => { release(bal(3_000)) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(result.current.bal).toBeNull()
+  })
+
+  it('a late answer for the vault left does not replace the new vault\'s figure', async () => {
+    let releaseA: (v: unknown) => void = () => {}
+    let releaseB: (v: unknown) => void = () => {}
+    reads.seq = [new Promise((r) => { releaseA = r }), new Promise((r) => { releaseB = r })]
+    const { result, rerender } = renderHook(({ id }) => useVaultBalance({ vaultId: id }), { initialProps: { id: 'vA' } })
+    rerender({ id: 'vB' })
+    expect(reads.by).toEqual(['vA', 'vB'])
+    await act(async () => { releaseB(bal(5_000)) })
+    await waitFor(() => expect(result.current.bal?.spendable_zat).toBe(5_000))
+    await act(async () => { releaseA(bal(9_000)) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(result.current.bal?.spendable_zat).toBe(5_000)
+  })
+
+  it('switched off and on while a read is in flight, it joins that read and starts no second one', async () => {
+    let release: (v: unknown) => void = () => {}
+    reads.seq = [new Promise((r) => { release = r })]
+    const { result, rerender } = renderHook(({ on }) => useVaultBalance({ vaultId: 'vA', enabled: on }), { initialProps: { on: true } })
+    expect(reads.by).toEqual(['vA'])
+    rerender({ on: false })
+    rerender({ on: true })
+    expect(reads.by).toEqual(['vA'])
+    await act(async () => { release(bal(3_000)) })
+    await waitFor(() => expect(result.current.bal?.spendable_zat).toBe(3_000))
+  })
+
   it('the signing panel and the proposal page read the spendable figure through it', () => {
     const panel = codeOf('./screens/SigningPanel.tsx')
     expect(panel).toContain('useVaultBalance({ vaultId: vault?.id, enabled: !!active && !!vault && !started && !result })')

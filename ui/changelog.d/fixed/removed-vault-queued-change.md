@@ -1,0 +1,1 @@
+- **A change to a vault's saved people or recent addresses that is still waiting to be saved is dropped when the vault is removed from this device or locks.** Before, such a change could still be saved after the removal, leaving that vault's saved people or recent addresses on the device.

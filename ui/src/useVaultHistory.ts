@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { readTransactions, type WalletTx } from './api'
 import type { WalletBusy } from './helper'
-import { historyReader, isHistoryAnswer } from './useVaultBalance'
+import { historyReader, isHistoryAnswer, joinInFlight, type InFlight } from './useVaultBalance'
 import { startVisiblePoll } from './usePoll'
 
 export interface VaultHistoryOptions {
@@ -27,13 +27,13 @@ export function useVaultHistory(o: VaultHistoryOptions): WalletTx[] | null {
   cb.current = o
   // A restart (enabled off then on) makes a new reader; it joins a read still in flight, never a
   // second, and lets it go when it settles.
-  const inFlight = useRef<Promise<WalletTx[] | null | WalletBusy> | null>(null)
+  const inFlight = useRef<InFlight<'history', WalletTx[] | null | WalletBusy> | null>(null)
   const enabled = o.enabled(txs)
   useEffect(() => {
     if (!enabled) return
     let on = true
     const reader = historyReader<WalletTx>({
-      read: () => (inFlight.current ??= readTransactions().finally(() => { inFlight.current = null })),
+      read: () => joinInFlight(inFlight, 'history', readTransactions),
       onStart: () => { if (on) cb.current.onStart?.() },
       onResult: (r) => {
         if (!on) return

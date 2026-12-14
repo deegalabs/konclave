@@ -184,6 +184,12 @@ pub struct FeeEra {
 /// id proposed earlier (0x77190AD8) is retired.
 pub const NU7: u32 = 0x7719_0ad9;
 
+/// The consensus branch of NU8 (ZIP 280). Not a row of MAINNET yet: a row is added the day the
+/// upgrade's mainnet activation height is decided (ZIP 280 sets only Testnet, 4,726,000). Until then a
+/// device refuses every NU8 transaction on mainnet, and the tests that judge NU8 run on a table of
+/// their own.
+pub const NU8: u32 = 0x42e1_3092;
+
 /// Mainnet. NU6.3 activated at block 3,428,143. NU7 (#638) activated at block 3,543,405
 /// (`zcash_protocol` 0.11.0, consensus.rs:567; Zebra 7.0.0), whose header time is 1793932442
 /// (2026-11-06 02:34:02 UTC, read from three lightwalletd servers and an explorer): the anchor, so a

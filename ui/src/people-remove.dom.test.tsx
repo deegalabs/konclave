@@ -14,7 +14,7 @@ const en = (k: string): string => dict[k] ?? k
 const getBeneficiaries = vi.hoisted(() => vi.fn())
 const deleteBeneficiary = vi.hoisted(() => vi.fn())
 const getVault = vi.hoisted(() => vi.fn())
-vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getBeneficiaries, deleteBeneficiary, getVault, IS_NET: false }))
+vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getBeneficiaries, readPeople: async (v: string | null) => { const b = await getBeneficiaries(v); return b ? { list: b } : { unavailable: 'failed' } }, deleteBeneficiary, getVault, IS_NET: false }))
 vi.mock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage')>()), listVaults: async () => [] }))
 
 const { default: People } = await import('./screens/People')
@@ -36,6 +36,13 @@ describe('removing a person from the register', () => {
     fireEvent.click(screen.getByRole('button', { name: en('people.confirmDeleteAction') }))
   }
 
+  it('the remove-person dialog is described by its body', async () => {
+    render(<MemoryRouter><I18nProvider><People /></I18nProvider></MemoryRouter>)
+    await screen.findByText('Ana')
+    fireEvent.click(screen.getByTitle(en('common.remove')))
+    const dialog = screen.getByRole('dialog')
+    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toBe(en('people.confirmDeleteBody'))
+  })
   it('a removal that did not land says so, and claims no success', async () => {
     deleteBeneficiary.mockResolvedValue({ ok: false, error: 'not removed' })
     await remove()

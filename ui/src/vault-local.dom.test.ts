@@ -330,7 +330,7 @@ describe('what is set aside, and what a seal is made of', () => {
     const v2 = JSON.stringify({ v: 2, iv: 'a', ct: 'b' })
     localStorage.setItem(k(), v2)
     expect((await m.readLocal(ID, NAME)).s).toBe('unreadable')
-    expect(localStorage.getItem(`konclave.unreadable.benef.${ID}`)).toBe(v2)
+    expect(await handOpen(ID, NAME, localStorage.getItem(`konclave.unreadable.benef.${ID}`)!)).toBe(v2)
     localStorage.removeItem(`konclave.unreadable.benef.${ID}`)
     const damaged = JSON.stringify({ v: 1, iv: 7, ct: 'b' })
     localStorage.setItem(k(), damaged)
@@ -342,7 +342,7 @@ describe('what is set aside, and what a seal is made of', () => {
     localStorage.setItem(k(), odd)
     setReadSecret(ID, S)
     await until(() => localStorage.getItem(k()) === null)
-    expect(localStorage.getItem(`konclave.unreadable.benef.${ID}`)).toBe(odd)
+    expect(await handOpen(ID, NAME, localStorage.getItem(`konclave.unreadable.benef.${ID}`)!)).toBe(odd)
   })
 
   it('(10) two writes of the same value use different IVs', async () => {
@@ -360,7 +360,7 @@ describe('what is set aside, and what a seal is made of', () => {
     localStorage.setItem(k(), 'not json at all')
     setReadSecret(ID, S)
     await until(() => localStorage.getItem(k()) === null)
-    expect(localStorage.getItem(`konclave.unreadable.benef.${ID}`)).toBe('not json at all')
+    expect(await handOpen(ID, NAME, localStorage.getItem(`konclave.unreadable.benef.${ID}`)!)).toBe('not json at all')
   })
 
   it('(8) the sealed keys are named only in vault-local.ts', async () => {
@@ -372,6 +372,147 @@ describe('what is set aside, and what a seal is made of', () => {
     walk(src)
     const named = files.filter((f) => /vaultKey\(\s*'benef'|unreadableKey\(|beneficiariesKey/.test(codeOf(f))).sort()
     expect(named).toEqual(['vault-local.ts'])
+  })
+})
+
+describe('the sealing helper', () => {
+  const ASIDE = `konclave.unreadable.benef.${ID}`
+  it('(11) a value whose aside slot is taken is not reported after the pass', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalLocked(ID)
+    localStorage.setItem(ASIDE, 'earlier')
+    localStorage.setItem(k(), 'not json at all') // its aside slot is taken, so it stays where it is
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.stillInClear(ID)).toEqual([])
+    expect(await m.sealAgain(ID)).toEqual([])
+    expect(await handOpen(ID, NAME, localStorage.getItem(ASIDE)!)).toBe('earlier')
+    expect(await handOpen(ID, NAME, localStorage.getItem(k())!)).toBe('not json at all')
+  })
+  it('(11) a value the storage had no room to seal is reported, and stays', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalLocked(ID)
+    localStorage.setItem(ASIDE, 'not json at all')
+    const real = Storage.prototype.setItem
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === ASIDE) throw new DOMException('full', 'QuotaExceededError')
+      return real.call(this, key, value)
+    })
+    try {
+      m.vaultLocalUnlocked(ID, S)
+      expect(await m.stillInClear(ID)).toEqual(['benef'])
+      expect(localStorage.getItem(ASIDE)).toBe('not json at all')
+    } finally { spy.mockRestore() }
+    expect(await m.sealAgain(ID)).toEqual([])
+  })
+  it('(11) a value set aside reads back to the same bytes', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    const odd = JSON.stringify({ v: 2, note: 'not a list' })
+    localStorage.setItem(k(), odd)
+    expect((await m.readLocal(ID, NAME)).s).toBe('unreadable')
+    const kept = localStorage.getItem(ASIDE)!
+    expect(kept).not.toBe(odd)
+    expect(await handOpen(ID, NAME, kept)).toBe(odd)
+    expect((await m.readLocal(ID, NAME)).s).toBe('unreadable')
+  })
+  it('(11) a value set aside before the unlock reads back after it', async () => {
+    localStorage.setItem(ASIDE, 'not json at all')
+    setReadSecret(ID, S)
+    await until(() => localStorage.getItem(ASIDE) !== 'not json at all')
+    const kept = localStorage.getItem(ASIDE)!
+    expect(await handOpen(ID, NAME, kept)).toBe('not json at all')
+  })
+  it('(11) an envelope that did not open is kept as it came, not wrapped again', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    const bad = JSON.stringify({ v: 1, iv: btoa('x'.repeat(12)), ct: btoa('y'.repeat(40)) })
+    localStorage.setItem(k(), bad)
+    expect((await m.readLocal(ID, NAME)).s).toBe('unreadable')
+    expect(localStorage.getItem(ASIDE)).toBe(bad)
+    await m.sealAgain(ID)
+    expect(localStorage.getItem(ASIDE)).toBe(bad)
+  })
+  it('(11) a value left in place when the aside slot is taken reads back', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalLocked(ID)
+    localStorage.setItem(ASIDE, await handSeal(ID, NAME, 'earlier'))
+    localStorage.setItem(k(), 'not json at all')
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.sealAgain(ID)).toEqual([])
+    const here = localStorage.getItem(k())!
+    expect(here).not.toBe('not json at all')
+    expect(await handOpen(ID, NAME, here)).toBe('not json at all')
+    expect(await m.stillInClear(ID)).toEqual([])
+    expect((await m.readLocal(ID, NAME)).s).toBe('unreadable')
+  })
+  const holdingEncrypt = () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const real = crypto.subtle.encrypt.bind(crypto.subtle)
+    vi.spyOn(crypto.subtle, 'encrypt').mockImplementation(async (...a: Parameters<typeof real>) => { await gate; return real(...a) })
+    return release
+  }
+  const odd = JSON.stringify({ v: 2, note: 'not a list' })
+  it('(11) a value rewritten while the seal is awaited is not moved, and the new value is not overwritten', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID) // the unlock's own pass has ended
+    const release = holdingEncrypt()
+    localStorage.setItem(k(), odd)
+    const reading = m.readLocal(ID, NAME)
+    await new Promise((r) => setTimeout(r, 30))
+    localStorage.setItem(k(), 'rewritten meanwhile') // another tab, during the wait
+    release()
+    await reading
+    expect(localStorage.getItem(k())).toBe('rewritten meanwhile')
+    expect(localStorage.getItem(ASIDE)).toBeNull()
+  })
+  it('(11) a value let go of while the seal is awaited does not come back', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    const release = holdingEncrypt()
+    localStorage.setItem(k(), odd)
+    const reading = m.readLocal(ID, NAME)
+    await new Promise((r) => setTimeout(r, 30))
+    localStorage.removeItem(k())
+    release()
+    await reading
+    expect([localStorage.getItem(k()), localStorage.getItem(ASIDE)]).toEqual([null, null])
+  })
+  it('(11) the copy a backup carries reads back under the vault key', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    localStorage.setItem(k(), 'not json at all')
+    await m.readLocal(ID, NAME)
+    const held = m.heldAside(ID, NAME)!
+    expect(held).not.toContain('not json at all')
+    expect(await handOpen(ID, NAME, held)).toBe('not json at all')
+  })
+  it('(11) a seal that does not open back to the same bytes is not written: the clear copy stays and is reported', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalLocked(ID)
+    localStorage.setItem(k(), PLAIN)
+    const real = crypto.subtle.decrypt.bind(crypto.subtle)
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementation(async (...a: Parameters<typeof real>) => {
+      await real(...a)
+      return new TextEncoder().encode('not what was sealed').buffer // the check back reads another text
+    })
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.stillInClear(ID)).toEqual(['benef'])
+    expect(localStorage.getItem(k())).toBe(PLAIN)
+  })
+  it('(11) a value set aside that is let go of while its seal is awaited does not come back sealed', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalLocked(ID)
+    localStorage.setItem(ASIDE, 'not json at all')
+    const release = holdingEncrypt()
+    m.vaultLocalUnlocked(ID, S)
+    await new Promise((r) => setTimeout(r, 30))
+    localStorage.removeItem(ASIDE) // another tab lets it go, during the wait
+    release()
+    expect(await m.stillInClear(ID)).toEqual([])
+    expect(localStorage.getItem(ASIDE)).toBeNull()
   })
 })
 
@@ -402,5 +543,218 @@ describe('order of writes', () => {
     const b = m.updateLocal(ID2, 'recent', () => ['last'])
     expect(await Promise.all([a, b])).toEqual(['written', 'written'])
     expect(JSON.parse(localStorage.getItem(`konclave.recentPayees.${ID2}`)!)).toEqual(['last'])
+  })
+})
+
+describe('letting go of what does not open, at the member\'s word', () => {
+  const ASIDE = `konclave.unreadable.benef.${ID}`
+  it('(12) the copy set aside goes, the next read is empty and an add is written', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    localStorage.setItem(ASIDE, JSON.stringify({ v: 1, iv: btoa('x'.repeat(12)), ct: btoa('y'.repeat(40)) }))
+    expect((await m.readLocal(ID, NAME)).s).toBe('unreadable')
+    expect(await m.discardUnreadable(ID, NAME)).toBe('discarded')
+    expect(localStorage.getItem(ASIDE)).toBeNull()
+    expect((await m.readLocal(ID, NAME)).s).toBe('absent')
+    expect(await m.updateLocal(ID, NAME, () => ['one'])).toBe('written')
+  })
+  it('(12) with the aside slot taken, the value in place that does not open goes too, and nothing comes back', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    localStorage.setItem(ASIDE, await handSeal(ID, NAME, 'earlier'))
+    localStorage.setItem(k(), await handSeal(ID, NAME, JSON.stringify({ v: 2, note: 'later' })))
+    expect(await m.discardUnreadable(ID, NAME)).toBe('discarded')
+    expect([localStorage.getItem(ASIDE), localStorage.getItem(k())]).toEqual([null, null])
+    expect((await m.readLocal(ID, NAME)).s).toBe('absent')
+  })
+  it('(12) a book that opens is never let go of, and a copy beside it is not touched', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.updateLocal(ID, NAME, () => ['kept'])
+    const book = localStorage.getItem(k())
+    localStorage.setItem(ASIDE, 'earlier')
+    expect(await m.discardUnreadable(ID, NAME)).toBe('nothing')
+    expect(localStorage.getItem(k())).toBe(book)
+    expect(localStorage.getItem(ASIDE)).not.toBeNull()
+    expect((await m.readLocal(ID, NAME)).s).toBe('ok')
+  })
+  it('(12) a copy set aside that opens to a list is not let go of', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    const list = await handSeal(ID, NAME, JSON.stringify(['p']))
+    localStorage.setItem(ASIDE, list)
+    expect(await m.discardUnreadable(ID, NAME)).toBe('restored')
+    expect(await handOpen(ID, NAME, localStorage.getItem(k())!)).toBe(JSON.stringify(['p'])) // back in place
+  })
+  it('(12) a copy set aside that opens to something other than a list is let go of, sealed or in the clear', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    localStorage.setItem(ASIDE, await handSeal(ID, NAME, JSON.stringify({ v: 2, list: ['p'] })))
+    expect(await m.discardUnreadable(ID, NAME)).toBe('discarded')
+    expect(localStorage.getItem(ASIDE)).toBeNull()
+    localStorage.setItem(ASIDE, JSON.stringify({ list: ['p'] }))
+    expect(await m.discardUnreadable(ID, NAME)).toBe('discarded')
+    expect(localStorage.getItem(ASIDE)).toBeNull()
+  })
+  it('(12) with nothing in place, a copy that opens to a list goes back in place, and the list opens', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    localStorage.setItem(ASIDE, await handSeal(ID, NAME, JSON.stringify(['p'])))
+    expect((await m.readLocal(ID, NAME)).s).toBe('unreadable')
+    expect(await m.discardUnreadable(ID, NAME)).toBe('restored')
+    expect(localStorage.getItem(ASIDE)).toBeNull()
+    expect(await m.readLocal(ID, NAME)).toEqual({ s: 'ok', value: ['p'] })
+    expect(await m.updateLocal(ID, NAME, (cur) => [...(cur as string[]), 'q'])).toBe('written')
+  })
+  it('(12) a value in place that does not open, beside a copy that opens to a list, gives way to the list', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    const bad = JSON.stringify({ v: 1, iv: btoa('x'.repeat(12)), ct: btoa('y'.repeat(40)) })
+    localStorage.setItem(ASIDE, await handSeal(ID, NAME, JSON.stringify(['p']))); localStorage.setItem(k(), bad)
+    expect(await m.discardUnreadable(ID, NAME)).toBe('restored')
+    expect(localStorage.getItem(ASIDE)).toBeNull()
+    expect(await m.readLocal(ID, NAME)).toEqual({ s: 'ok', value: ['p'] })
+  })
+  it('(12) a list that would replace the value in place touches nothing when that value changed since it was read', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    const bad = JSON.stringify({ v: 1, iv: btoa('x'.repeat(12)), ct: btoa('y'.repeat(40)) })
+    const list = await handSeal(ID, NAME, JSON.stringify(['p']))
+    localStorage.setItem(ASIDE, list); localStorage.setItem(k(), bad)
+    const real = crypto.subtle.decrypt.bind(crypto.subtle)
+    let calls = 0
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementation(async (...a: Parameters<typeof real>) => {
+      if (++calls === 2) localStorage.setItem(k(), 'written by another tab') // while the copy is tried
+      return real(...a)
+    })
+    expect(await m.discardUnreadable(ID, NAME)).toBe('nothing')
+    expect([localStorage.getItem(k()), localStorage.getItem(ASIDE)]).toEqual(['written by another tab', list])
+  })
+  it('(12) a put-back the storage refuses answers failed and leaves the copy set aside where it is', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    const list = await handSeal(ID, NAME, JSON.stringify(['p']))
+    localStorage.setItem(ASIDE, list)
+    const real = Storage.prototype.setItem
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === k()) throw new DOMException('full', 'QuotaExceededError')
+      return real.call(this, key, value)
+    })
+    try { expect(await m.discardUnreadable(ID, NAME)).toBe('failed') } finally { spy.mockRestore() }
+    expect([localStorage.getItem(ASIDE), localStorage.getItem(k())]).toEqual([list, null])
+    expect(await m.discardUnreadable(ID, NAME)).toBe('restored') // once there is room, the list comes back
+    expect(await m.readLocal(ID, NAME)).toEqual({ s: 'ok', value: ['p'] })
+  })
+  it('(12) the aside slot that changed while the copy was tried is not moved', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    const list = await handSeal(ID, NAME, JSON.stringify(['p']))
+    localStorage.setItem(ASIDE, list)
+    const real = crypto.subtle.decrypt.bind(crypto.subtle)
+    let calls = 0
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementation(async (...a: Parameters<typeof real>) => {
+      if (++calls === 1) localStorage.setItem(ASIDE, 'changed by another tab') // while the copy is tried
+      return real(...a)
+    })
+    await m.discardUnreadable(ID, NAME)
+    expect([localStorage.getItem(k()), localStorage.getItem(ASIDE)]).toEqual([null, 'changed by another tab'])
+  })
+  it('(12) a copy set aside that reads as a list goes back in place and the pass has nothing left to do', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    localStorage.setItem(ASIDE, JSON.stringify(['p']))
+    expect(await m.discardUnreadable(ID, NAME)).toBe('restored')
+    expect(localStorage.getItem(ASIDE)).toBeNull()
+    expect(await handOpen(ID, NAME, localStorage.getItem(k())!)).toBe(JSON.stringify(['p']))
+    expect(await m.stillInClear(ID)).toEqual([])
+    expect(await m.readLocal(ID, NAME)).toEqual({ s: 'ok', value: ['p'] })
+  })
+  it('(12) a sealing step that does not check out answers failed, the copy stays aside and nothing is put in place', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    localStorage.setItem(ASIDE, JSON.stringify(['p']))
+    const real = crypto.subtle.decrypt.bind(crypto.subtle)
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementation(async (...a: Parameters<typeof real>) => {
+      await real(...a)
+      return new TextEncoder().encode('not what was sealed').buffer // the check back reads another text
+    })
+    expect(await m.discardUnreadable(ID, NAME)).toBe('failed')
+    expect([localStorage.getItem(ASIDE), localStorage.getItem(k())]).toEqual([JSON.stringify(['p']), null])
+  })
+  it('(12) a list set aside that the storage refuses to put back answers failed and stays aside', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    localStorage.setItem(ASIDE, JSON.stringify(['p']))
+    const real = Storage.prototype.setItem
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === k()) throw new DOMException('full', 'QuotaExceededError')
+      return real.call(this, key, value)
+    })
+    try { expect(await m.discardUnreadable(ID, NAME)).toBe('failed') } finally { spy.mockRestore() }
+    expect([localStorage.getItem(ASIDE), localStorage.getItem(k())]).toEqual([JSON.stringify(['p']), null])
+  })
+  it('(12) on an open vault a list set aside goes back as it lies, and one the storage refuses stays aside', async () => {
+    const m = await import('./vault-local')
+    const ID2 = 'e5'.repeat(32) // a vault with no key in this module's session
+    await saveVault(ID2, { ...data(), groupKey: new Uint8Array(32).fill(0xe5) }, PASS) // an open vault: the record decides
+    const A2 = `konclave.unreadable.benef.${ID2}`
+    const K2 = k(ID2)
+    localStorage.setItem(A2, JSON.stringify(['p']))
+    const real = Storage.prototype.setItem
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === K2) throw new DOMException('full', 'QuotaExceededError')
+      return real.call(this, key, value)
+    })
+    try { expect(await m.discardUnreadable(ID2, NAME)).toBe('failed') } finally { spy.mockRestore() }
+    expect([localStorage.getItem(A2), localStorage.getItem(K2)]).toEqual([JSON.stringify(['p']), null])
+    expect(await m.discardUnreadable(ID2, NAME)).toBe('restored')
+    expect([localStorage.getItem(A2), localStorage.getItem(K2)]).toEqual([null, JSON.stringify(['p'])])
+  })
+  it('(12) a value in place that changed since it was read is not removed', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    await m.stillInClear(ID)
+    const bad = JSON.stringify({ v: 1, iv: btoa('x'.repeat(12)), ct: btoa('y'.repeat(40)) })
+    localStorage.setItem(ASIDE, bad); localStorage.setItem(k(), bad)
+    const real = crypto.subtle.decrypt.bind(crypto.subtle)
+    let calls = 0
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementation(async (...a: Parameters<typeof real>) => {
+      if (++calls === 2) localStorage.setItem(k(), 'written by another tab') // while the copy is tried
+      return real(...a)
+    })
+    await m.discardUnreadable(ID, NAME)
+    expect(localStorage.getItem(k())).toBe('written by another tab')
+  })
+  it('(12) a slot that changed since it was read is not removed', async () => {
+    const m = await import('./vault-local')
+    m.vaultLocalUnlocked(ID, S)
+    const bad = JSON.stringify({ v: 1, iv: btoa('x'.repeat(12)), ct: btoa('y'.repeat(40)) })
+    localStorage.setItem(ASIDE, bad)
+    await m.stillInClear(ID)
+    const real = crypto.subtle.decrypt.bind(crypto.subtle)
+    vi.spyOn(crypto.subtle, 'decrypt').mockImplementation(async (...a: Parameters<typeof real>) => {
+      localStorage.setItem(ASIDE, 'changed by another tab') // another tab, while the copy is tried
+      return real(...a)
+    })
+    await m.discardUnreadable(ID, NAME)
+    expect(localStorage.getItem(ASIDE)).toBe('changed by another tab')
+  })
+  it('(12) locked: nothing is let go of and nothing is touched', async () => {
+    const m = await import('./vault-local')
+    await saveVault(ID, data(S), PASS)
+    m.vaultLocalLocked(ID)
+    const aside = JSON.stringify({ v: 1, iv: btoa('x'.repeat(12)), ct: btoa('y'.repeat(40)) })
+    localStorage.setItem(ASIDE, aside)
+    localStorage.setItem(k(), 'not json at all')
+    expect(await m.discardUnreadable(ID, NAME)).toBe('locked')
+    expect([localStorage.getItem(ASIDE), localStorage.getItem(k())]).toEqual([aside, 'not json at all'])
   })
 })
