@@ -1720,7 +1720,7 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
     use crate::send::orchestrate_send;
     use std::collections::BTreeSet;
 
-    // F-9: a body that is empty, does not parse, or leaves `dry_run` out is refused and nothing
+    // A body that is empty, does not parse, or leaves `dry_run` out is refused and nothing
     // is sent. A default here would turn a malformed dry run into a real send.
     let dry_run = match serde_json::from_slice::<SendReq>(body) {
         Ok(SendReq { dry_run: Some(d) }) => d,
@@ -4191,7 +4191,7 @@ mod tests {
         assert_eq!(body_json(&r)["error"], "not ready");
     }
 
-    // F-9: a send body that does not read as a SendReq, or does not say dry_run, must not fall
+    // A send body that does not read as a SendReq, or does not say dry_run, must not fall
     // back to a real send. Each of these reaches a Ready proposal with a ceremony configured,
     // so without the check the ceremony is attempted (the 502 of the fake tools).
     #[test]
