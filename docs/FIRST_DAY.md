@@ -5,6 +5,10 @@
 > stops working. It is written from [GUIDE.md](GUIDE.md), [RECOVERY.md](RECOVERY.md),
 > [CLAIMS.md](CLAIMS.md), the [README](../README.md) and the app's own screens; where they say
 > more, they win.
+>
+> The app carries this guide in English and Portuguese, under **Docs → Your first day**
+> ([konclave-demo.vercel.app/#/docs/first-day](https://konclave-demo.vercel.app/#/docs/first-day)),
+> and links it from the last screen of creating a vault. This file stays its English source.
 
 Start small: Konclave runs on the Zcash main network, with real ZEC. It has not been independently
 audited, and until [#567](https://github.com/deegalabs/konclave/issues/567) is fixed a payment the

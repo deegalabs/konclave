@@ -1830,6 +1830,7 @@ export const en: Record<string, string> = {
   'net.backup.copy': 'Copy',
   'net.backup.incomplete': 'This copy came out incomplete: it is missing the vault\'s viewing key, so it restores your seat but not the vault. Keep this file anyway, then take another from Settings → Export once the vault is open.',
   'net.backup.savedOpen': 'Saved it, open the vault →',
+  'net.backup.firstDay': 'Read “Your first day”: what to do before you put money in, and how paying together works →',
   'net.save.eyebrow': 'SAVE YOUR PART',
   'net.save.title': 'Your part of the key is ready',
   'net.save.lead': 'Protect it on this device with a passphrase. The vault’s address appears once every member has saved theirs; until then there is nowhere to deposit.',
