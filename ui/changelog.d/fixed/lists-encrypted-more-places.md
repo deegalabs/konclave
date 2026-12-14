@@ -1,1 +1,0 @@
-- **A private vault's saved lists are encrypted in more of the places this device keeps them.** The next unlock encrypts them, and the Settings notice about lists left unencrypted now counts those places too.

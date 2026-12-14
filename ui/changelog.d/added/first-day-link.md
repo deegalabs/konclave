@@ -1,1 +1,0 @@
-- The last screen of creating a vault, where you keep your backup file, links the "Your first day" page once the file is taken, and the docs menu lists it. The README and `docs/FIRST_DAY.md` point to the in-app page too.

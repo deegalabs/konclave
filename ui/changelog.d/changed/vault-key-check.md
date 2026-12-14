@@ -1,1 +1,0 @@
-- **The vault key check has one home.** When the app opens a saved share or makes a seat certificate, its check of the vault key now asks the same function as the coordinator's registration. It refuses the same keys as before.
