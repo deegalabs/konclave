@@ -242,9 +242,9 @@ export const SECTIONS: Section[] = [
         k: 'note',
         t: {
           'pt-BR':
-            'Comece pequeno: o Konclave roda na rede principal da Zcash, com ZEC de verdade. Ele não passou por auditoria independente, e, até a #567 ser resolvida, um pagamento que o grupo assina é tão seguro quanto o nosso coordenador hospedado. Não guarde valores significativos nele ainda.',
+            'Comece pequeno: o Konclave roda na rede principal da Zcash, com ZEC de verdade. Ele não passou por auditoria independente, e, até a #567 ser resolvida, um pagamento que o grupo assina é tão seguro quanto o nosso coordenador hospedado. Não guarde valores significativos nele ainda. [O que dá para conferir, e o que está em aberto](#/docs/what-you-can-check).',
           en:
-            'Start small: Konclave runs on the Zcash main network, with real ZEC. It has not been independently audited, and until #567 is fixed a payment the group signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet.',
+            'Start small: Konclave runs on the Zcash main network, with real ZEC. It has not been independently audited, and until #567 is fixed a payment the group signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet. [What you can check, and what is open](#/docs/what-you-can-check).',
         },
       },
       { k: 'h', t: { 'pt-BR': '1. Antes de colocar dinheiro', en: '1. Before you put money in' } },
@@ -676,6 +676,103 @@ export const SECTIONS: Section[] = [
         },
       },
       { k: 'img', src: 'diagrams/trust-boundary.svg', alt: { 'pt-BR': 'Fronteira de confiança: o que fica no dispositivo, o que o relay vê, o que a rede vê', en: 'Trust boundary: what stays on the device, what the relay sees, what the chain sees' } },
+      {
+        k: 'p',
+        t: {
+          'pt-BR': 'Numa página só: [o que dá para conferir, o que está em aberto e o que não afirmamos](#/docs/what-you-can-check).',
+          en: 'On one page: [what you can check, what is open, and what we do not claim](#/docs/what-you-can-check).',
+        },
+      },
+    ],
+  },
+  // What you can check, what is open, and what we do not claim, in both languages: docs/WHAT_IS_PROVEN.md
+  // is its English source in the repository, and this section says the same thing (#1041). A claim
+  // changed there is changed here, no softer: the open limits keep the README's and SECURITY.md's words.
+  {
+    id: 'what-you-can-check',
+    nav: { 'pt-BR': 'O que dá para conferir', en: 'What you can check' },
+    title: { 'pt-BR': 'O que dá para conferir, o que está em aberto e o que não afirmamos', en: 'What you can check, what is open, and what we do not claim' },
+    lead: {
+      'pt-BR':
+        'Para quem cuida do dinheiro e está decidindo se usa o Konclave. Uma página, três listas. Ela repete o README, o SECURITY.md, o PROOF.md e o CLAIMS.md; onde eles dizem mais, valem eles.',
+      en:
+        'For a treasurer deciding whether to use Konclave. One page, three lists. It repeats the README, SECURITY.md, PROOF.md and CLAIMS.md; where they say more, they win.',
+    },
+    blocks: [
+      { k: 'h', t: { 'pt-BR': 'O que dá para conferir hoje', en: 'What you can check today' } },
+      {
+        k: 'ul',
+        items: [
+          {
+            'pt-BR': `**As transações na rede principal são reais.** A tela [/proof](#/proof) e o [PROOF.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md) listam as ${PROOF_COUNT} transações do Konclave na rede principal da Zcash, cada uma a primeira vez que o Konclave provou uma capacidade na rede de verdade. Rode \`node scripts/verify-proof.mjs\` (Node 18 ou mais novo, sem instalar nada): ele pergunta a exploradores de blocos públicos se cada uma existe e foi minerada, e só termina com \`0\` se todas foram ([PROOF.md, How to run (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#how-to-run)).`,
+            en: `**The mainnet transactions are real.** The [/proof](#/proof) page and [PROOF.md](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md) list Konclave's ${PROOF_COUNT} Zcash mainnet transactions, each the first time Konclave proved one capability on the live network. Run \`node scripts/verify-proof.mjs\` (Node 18 or newer, no install): it asks public block explorers whether each one exists and is mined, and exits \`0\` only if every one is ([PROOF.md, How to run](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#how-to-run)).`,
+          },
+          {
+            'pt-BR': '**O que a cadeia não mostra.** Na cadeia, uma assinatura FROST não se distingue da assinatura de uma pessoa só, então a cadeia não prova que um quórum assinou. O que atesta isso está escrito no [PROOF.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#what-on-chain-verification-cannot-prove-alone).',
+            en: '**What the chain cannot show.** A FROST signature is indistinguishable on chain from one person’s signature, so the chain cannot prove that a quorum signed. What attests it instead is written down in [PROOF.md](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#what-on-chain-verification-cannot-prove-alone).',
+          },
+          {
+            'pt-BR': '**O app web que o site serve.** Cada versão publica um `web-manifest.json`, então quem tem o Node 22 ou mais novo consegue conferir, de fora do app, que o app web servido pelo site é aquela versão, arquivo por arquivo: `node scripts/verify-web.mjs` ([VERIFY-WEB.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/VERIFY-WEB.md)). Isso é detecção, para quem roda a verificação, naquele momento: não impede um servidor comprometido ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+            en: '**The web app the site serves.** Each release publishes a `web-manifest.json`, so anyone with Node 22 or later can check from outside the app that the web app the site serves is that release, file by file: `node scripts/verify-web.mjs` ([VERIFY-WEB.md](https://github.com/deegalabs/konclave/blob/main/docs/VERIFY-WEB.md)). That is detection, for whoever runs it, at that moment: it does not stop a compromised host ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+          },
+          {
+            'pt-BR': '**As ferramentas em que nos apoiamos.** O Konclave não reimplementa criptografia. Ele se apoia nas [frost-tools](https://github.com/ZcashFoundation/frost-tools) da Zcash Foundation (`frostd`, `frost-client`, `zcash-sign`) e na biblioteca de referência [`frost`](https://github.com/ZcashFoundation/frost), e no [zcash-devtool](https://github.com/zcash/zcash-devtool) e na [librustzcash](https://github.com/zcash/librustzcash) ([README (em inglês)](https://github.com/deegalabs/konclave/blob/main/README.md#built-on-zcashs-open-source-tools)).',
+            en: '**The tools we build on.** Konclave does not reimplement cryptography. It stands on the Zcash Foundation’s [frost-tools](https://github.com/ZcashFoundation/frost-tools) (`frostd`, `frost-client`, `zcash-sign`) and the reference [`frost`](https://github.com/ZcashFoundation/frost) crate, and on [zcash-devtool](https://github.com/zcash/zcash-devtool) and [librustzcash](https://github.com/zcash/librustzcash) ([README](https://github.com/deegalabs/konclave/blob/main/README.md#built-on-zcashs-open-source-tools)).',
+          },
+          {
+            'pt-BR': '**O que o aparelho de um membro confere antes de assinar.** Um aparelho só assina a mensagem que ele mesmo tira da sua cópia da transação, nas duas rodadas da assinatura, então outro membro não consegue trocar a transação por baixo dele. Ele lê o pagamento na transação, confere com o pagamento aprovado, memos incluídos, e recusa uma taxa que não seja exatamente a taxa da ZIP 317 para as ações dela, numa taxa que o aparelho aceita. O coordenador ainda escolhe quais notas um pagamento gasta e como o troco é dividido, então pode fazer um pagamento pagar mais taxa do que precisa, dentro dessa regra; o excedente vai para a rede ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations), "Changing what a payment pays"). Isso protege contra um membro, não contra o coordenador, que é quem monta a transação: até a #567 ser resolvida, um pagamento que o quórum assina é tão seguro quanto o nosso coordenador hospedado.',
+            en: '**What a member’s device checks before it signs.** A device signs only the message it derives from its own copy of the transaction, in both signing rounds, so another member cannot swap the transaction under it. It reads the payment from the transaction, checks it against the approved payment, memos included, and refuses a fee that is not exactly ZIP 317’s fee for its actions at a rate the device accepts. The coordinator still chooses which notes a payment spends and how its change is split, so it can make a payment pay more fee than it needs, within that rule; the extra goes to the network ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations), "Changing what a payment pays"). That guards against a member, not against the coordinator, which builds the transaction to begin with: until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator.',
+          },
+        ],
+      },
+      { k: 'h', t: { 'pt-BR': 'Em aberto e acompanhado', en: 'Open and tracked' } },
+      {
+        k: 'note',
+        t: {
+          'pt-BR': 'O README diz com estas palavras: "O Konclave não passou por auditoria independente e, até a #567 ser resolvida, um pagamento que o quórum assina é tão seguro quanto o nosso coordenador hospedado. Não guarde valores significativos nele ainda." (No original, em inglês: "Konclave has not been independently audited, and until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet.")',
+          en: 'The README says it in these words: "Konclave has not been independently audited, and until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet."',
+        },
+      },
+      {
+        k: 'ul',
+        items: [
+          {
+            'pt-BR': '**Nenhuma auditoria independente.** O Konclave não passou por auditoria independente. A auditoria parcial do FROST feita pela Zcash Foundation deixa de fora o FROST rerandomizado, a variante que a Zcash usa ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+            en: '**No independent audit.** Konclave has not been independently audited. The Zcash Foundation’s partial audit of FROST excludes rerandomized FROST, the variant Zcash uses ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+          },
+          {
+            'pt-BR': '**Uma aprovação ainda não está presa ao conteúdo exato que ela aprova (#567).** Até a #567 ser resolvida, um pagamento que o quórum assina é tão seguro quanto o nosso coordenador hospedado. O que está em aberto: "uma aprovação ainda não está presa ao conteúdo exato da proposta, e o pagamento aprovado com que o aparelho compara é buscado no coordenador na hora de assinar" ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). O plano, no título da issue: "Prender cada aprovação ao conteúdo que ela aprova, e fazer o aparelho conferir isso antes de assinar". O escopo, desde o comentário de 16/10/2026: cada voto assina o conteúdo da proposta, e o aparelho confere esse conteúdo antes de assinar.',
+            en: '**An approval is not yet tied to the exact content it approves (#567).** Until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator. What is open: "an approval is not yet tied to the exact content of the proposal, and the approved payment a device compares with is fetched from the coordinator when it signs" ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). The plan, in the issue’s title: "Bind each approval to the content it approves, and have the device check it before signing". Its scope, since the 2026-10-16 comment: every vote signs the proposal’s content, and the device checks that content before it signs.',
+          },
+          {
+            'pt-BR': '**O nosso coordenador hospedado lê os livros do cofre: valores, destinatários e memos (#516).** "O coordenador guarda a chave de visualização de cada cofre e lê os seus livros" ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). O plano, no título da issue: "Provar no aparelho: tirar a chave de visualização do servidor e medir quanto custa". A situação, nas palavras da issue: em aberto, "com a metade barata agora medida, e não mais estimada".',
+            en: '**Our hosted coordinator reads the vault’s books: amounts, recipients and memos (#516).** "The coordinator holds each vault’s viewing key and reads its books" ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). The plan, in the issue’s title: "Prove on the device: remove the viewing key from the server, and measure what it costs". Its status, in the issue’s words: open, "with the cheap half now measured rather than estimated".',
+          },
+          {
+            'pt-BR': '**O nosso servidor web poderia servir um app modificado.** "Todo membro que usa o app web o carrega do nosso servidor web, então um servidor comprometido poderia servir a todos eles um app modificado de uma vez, e o quórum não impediria isso." A conferência acima detecta isso para quem a roda; um app instalado ainda não recusa uma atualização que não seja uma versão publicada (#605), e os instaladores de mesa não têm assinatura de código (#606) ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+            en: '**Our web host could serve a modified app.** "Every member using the web app loads it from our web host, so a compromised host could serve all of them a modified app at once, and the threshold would not stop that." The check above detects it for whoever runs it; an installed app does not yet refuse an update that is not a release (#605), and the desktop installers are not code-signed (#606) ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+          },
+          {
+            'pt-BR': '**Todo o resto.** O [SECURITY.md, Known limitations (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations) lista os outros itens em aberto por tipo de ataque, cada um com a sua issue.',
+            en: '**Everything else.** [SECURITY.md, Known limitations](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations) lists the other open items by kind of attack, each with its issue.',
+          },
+        ],
+      },
+      { k: 'h', t: { 'pt-BR': 'O que não afirmamos', en: 'What we do not claim' } },
+      {
+        k: 'ul',
+        items: [
+          { 'pt-BR': '**Uma auditoria independente.** Nenhuma foi feita.', en: '**An independent audit.** None has been done.' },
+          {
+            'pt-BR': '**Que o Konclave está pronto para valores significativos.** O README diz: "Não guarde valores significativos nele ainda."',
+            en: '**That Konclave is ready for significant funds.** The README says: "Do not keep significant funds in it yet."',
+          },
+          {
+            'pt-BR': '**Qualquer função que não foi entregue.** Um item do roadmap, uma função planejada ou uma issue aberta não é uma afirmação. O [CLAIMS.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/CLAIMS.md#status-labels-use-them-everywhere) tem os rótulos que toda capacidade anunciada carrega: `proven on-chain`, `dry-run`, `by test` ou `roadmap`.',
+            en: '**Any feature that is not shipped.** A roadmap item, a planned feature or an open issue is not a claim. [CLAIMS.md](https://github.com/deegalabs/konclave/blob/main/docs/CLAIMS.md#status-labels-use-them-everywhere) has the labels every stated capability carries: `proven on-chain`, `dry-run`, `by test` or `roadmap`.',
+          },
+        ],
+      },
     ],
   },
   {

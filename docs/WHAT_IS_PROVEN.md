@@ -3,6 +3,10 @@
 > For a treasurer deciding whether to use Konclave. One page, three lists. It repeats the
 > [README](../README.md), [SECURITY.md](../SECURITY.md#known-limitations), [PROOF.md](PROOF.md) and
 > [CLAIMS.md](CLAIMS.md); where they say more, they win.
+>
+> The app carries this page in English and Portuguese, under **Docs → What you can check**
+> ([konclave-demo.vercel.app/#/docs/what-you-can-check](https://konclave-demo.vercel.app/#/docs/what-you-can-check)),
+> linked from the trust and first-day sections. This file stays its English source.
 
 ## What you can check today
 
