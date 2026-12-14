@@ -34,6 +34,12 @@ describe('Delete on the /net restore row', () => {
   beforeEach(() => { h.list.mockResolvedValue([rec()]); h.remove.mockReset(); h.remove.mockResolvedValue(true); h.select.mockClear() })
   afterEach(cleanup)
 
+  it('an unnamed vault asks for its short id, the word the list and Settings ask for (#1083)', async () => {
+    h.list.mockResolvedValue([rec({ name: '' })])
+    await openConfirm()
+    expect(field().closest('label')!.textContent).toContain(GK.slice(0, 8))
+  })
+
   it('clicking Delete does not delete', async () => {
     await openConfirm()
     expect(h.remove).not.toHaveBeenCalled()

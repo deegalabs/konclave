@@ -1,8 +1,13 @@
 import 'fake-indexeddb/auto'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
 import { openExport, kdfIterationsOf } from '../../scripts/open-export.mjs'
 import { importVault, loadVault, kdfItersOf, type VaultExport } from './storage'
+import { loadWasmForTest } from './test-wasm'
+
+// The export parse and the import ask the format registry, which lives in the WASM (#642).
+beforeAll(loadWasmForTest)
+
 
 // The PBKDF2 count travels with the ciphertext (#443), so a backup names its own. Every reader takes
 // it through one rule: absent means the legacy count, otherwise a whole number between the legacy

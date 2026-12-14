@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useToast } from '../toast'
 import { copyText } from '../clipboard'
-import { SentenceWithSecret, SECRET_MARK } from '../components'
-import { vaultStatus, readAt, readIsStale, openBadgeKey } from '../vault-status'
+import { RevealButton, SentenceWithSecret, SECRET_MARK } from '../components'
+import { useReveal } from '../reveal'
+import { vaultStatus, hasFree, readAt, readIsStale, openBadgeKey } from '../vault-status'
 import { TipAnchor, TipButton, TipGroup } from '../card-tip'
 import { fmtDate, fmtDateTime, fmtZec, zatToZec } from '../format'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
@@ -12,7 +13,9 @@ import { helperConfigured, helperBase, getCustomHelper, setCoordMode, localCoord
 import { parseServiceUrl, serviceUrlForDisplay } from '../service-url'
 import { isDesktop } from '../platform'
 import { HostNotice, HOST_NOTICE_ID } from '../HostNotice'
-import { readVaults, parseVaultExport, updateVaultMeta, type VaultExport, type VaultPublic } from '../storage'
+import { ReleaseLine } from '../release-check'
+import { useExportPaste, MSG_WASM } from '../export-paste'
+import { readVaults, updateVaultMeta, type VaultPublic } from '../storage'
 import { removeVaultFromDevice } from '../remove-vault'
 import { RemoveVaultDialog, removeLabel } from '../remove-vault-dialog'
 import { storageErrorKey } from '../storage-errors'
@@ -26,11 +29,12 @@ import { loadPrfWrap } from '../prf-store'
 import { unlockWithPasskey } from '../passkey-unlock'
 import { OPEN_DENIAL_COPY } from '../prf-denial-copy'
 import type { PrfOpenDenial } from '../prf-wrap'
-import { unlockOnDevice, importAndUnlock, openFailKey, unlockFailKey, isWrongPassphrase } from '../unlock'
+import { unlockOnDevice, importAndUnlock, unlockFailKey, failureOf } from '../unlock'
 import { Identicon, memberSeed } from '../avatar'
 import { Dialog, Letterhead, activateOnKey } from '../components'
 import PasskeyButton from '../PasskeyButton'
 import PlainKeyNotice from '../PlainKeyNotice'
+import { SeatNotice } from '../SeatNotice'
 import ReadState from '../ReadState'
 import { lastReadFailure, type ReadFailureInfo } from '../read-failure'
 import { holdsPlainViewingKey } from '../plain-key'
@@ -42,14 +46,26 @@ import '../redesign.css'
 // card's unlock correctly: 'net' = a browser-DKG vault this device holds a share for (encrypted
 // IndexedDB, unlocked by decrypting the share); 'local' = a local-bridge/orchestrator vault.
 type Src = 'net' | 'local'
-type Row = { v: Vault; src: Src }
+/** `recordName`: the name on this device's record, as saved (`''` when the vault has none). What a
+ *  member types to remove it comes from here, never from `v.name`, which shows a stand-in (#1083). */
+type Row = { v: Vault; src: Src; recordName?: string }
 
 /** What a click on the card belongs to instead of the card: its controls, its tips, its notices, and a
  *  badge's own words (`[data-tip]`), so a tap beside the veil on the amount is not a tap on the vault. */
-const CARD_OWN = 'button, a, input, select, textarea, [role="tooltip"], [data-tip], [role="note"]'
+const CARD_OWN = 'button, a, input, select, textarea, [role="tooltip"], [data-tip], [role="note"], [data-notice]'
 
 export default function Vaults() {
   const t = useT()
+  const { revealed } = useReveal()
+  // Revealing from a card's veil swaps that badge for a button, and the veil's own focus target goes
+  // with it, so focus would fall to the page (#1048). Remember the card and land on its new badge.
+  const freeFocus = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const id = freeFocus.current
+    freeFocus.current = null
+    if (!revealed || !id) return
+    document.querySelector<HTMLElement>(`[data-free-for="${CSS.escape(id)}"] button`)?.focus()
+  }, [revealed])
   const toast = useToast()
   const tr = useTr()
   const { locale } = useI18n()
@@ -164,7 +180,7 @@ export default function Vaults() {
       const b = await buildVaultBackup(id, backupPass, recs[id]?.name)
       setResumeDone((d) => ({ ...d, [id]: b }))
     } catch (e) {
-      setResumeMsg((m) => ({ ...m, [id]: t(openFailKey(isWrongPassphrase(e))) }))
+      setResumeMsg((m) => ({ ...m, [id]: t(unlockFailKey(failureOf(e))) }))
     } finally {
       setBackupPass('')
       concluding.current.delete(id)
@@ -216,7 +232,7 @@ export default function Vaults() {
   function removed(row: Row) {
     setRows((prev) => prev.filter((r) => r.v.id !== row.v.id))
     setRemoving(null)
-    toast.ok(t('toast.vaultRemoved', { name: removeLabel(row.v.id, row.v.name) }))
+    toast.ok(t('toast.vaultRemoved', { name: removeLabel(row.v.id, row.recordName ?? row.v.name) }))
     // The opener is gone with its row; without a target, focus would fall to the document body.
     window.setTimeout(() => document.getElementById('vaults-shell')?.focus(), 0)
   }
@@ -242,7 +258,7 @@ export default function Vaults() {
   // target; the passphrase (stage B) is revealed only after the export validates (validate-then-unlock).
   const [importing, setImporting] = useState(false)
   const [impText, setImpText] = useState('')
-  const [impParsed, setImpParsed] = useState<VaultExport | null>(null)
+  const { parsed: impParsed, problem: impProblem, slow: impSlow, read: readExport, reset: resetExport } = useExportPaste()
   const [dragOver, setDragOver] = useState(false)
   const [impPass, setImpPass] = useState('')
   const [impBusy, setImpBusy] = useState(false)
@@ -251,10 +267,9 @@ export default function Vaults() {
   // Re-validate on every change to the single field (paste, type, or a dropped/chosen file's text).
   function onImpText(txt: string) {
     setImpText(txt); setImpErr(null); setImpPass('')
-    const trimmed = txt.trim()
-    if (!trimmed) { setImpParsed(null); return }
-    try { setImpParsed(parseVaultExport(trimmed)) } catch { setImpParsed(null) }
+    readExport(txt)
   }
+  const showImpProblem = !!impText.trim() && !impParsed && !!impProblem
   function readFile(f: File | undefined | null) {
     if (!f) return
     void f.text().then(onImpText).catch(() => setImpErr(t('import.errFile')))
@@ -268,7 +283,7 @@ export default function Vaults() {
     e.target.value = '' // allow re-picking the same file
   }
   function resetImport() {
-    setImporting(false); setImpText(''); setImpParsed(null); setImpPass(''); setImpErr(null); setDragOver(false)
+    setImporting(false); setImpText(''); resetExport(); setImpPass(''); setImpErr(null); setDragOver(false)
   }
 
   async function doImport() {
@@ -331,7 +346,7 @@ export default function Vaults() {
       }
       setUnlockErr(t(unlockFailKey(r, src)))
     } catch (e) {
-      setUnlockErr(t(openFailKey(isWrongPassphrase(e), src)))
+      setUnlockErr(t(unlockFailKey(failureOf(e), src)))
     } finally {
       setUnlockBusy(false)
     }
@@ -363,6 +378,7 @@ export default function Vaults() {
       setRereading(false)
       const netRows: Row[] = saved.map((s) => ({
         src: 'net',
+        recordName: s.name ?? '',
         v: {
           id: s.id,
           name: s.name || t('vaults.networkedVault'),
@@ -420,7 +436,7 @@ export default function Vaults() {
             <span className="rd-door-t">{t('vaults.doorJoin')}</span>
             <span className="rd-door-d">{t('vaults.doorJoinSub')}</span>
           </button>
-          <button type="button" className="rd-door" onClick={() => { setImpText(''); setImpParsed(null); setImpPass(''); setImpErr(null); setImporting(true) }}>
+          <button type="button" className="rd-door" onClick={() => { setImpText(''); resetExport(); setImpPass(''); setImpErr(null); setImporting(true) }}>
             <span className="rd-door-ic" aria-hidden="true">↑</span>
             <span className="rd-door-t">{t('vaults.doorImport')}</span>
             <span className="rd-door-d">{t('vaults.doorImportSub')}</span>
@@ -440,7 +456,15 @@ export default function Vaults() {
             onRetry={() => { setRereading(true); setReload((r) => r + 1) }} />
         )}
 
-        {(rows.length > 0 || !loaded) && <div className="rd-vlabel">{t('vaults.onThisDevice')}</div>}
+        {(rows.length > 0 || !loaded) && (
+          <div className="rd-vlabel-row">
+            <div className="rd-vlabel">{t('vaults.onThisDevice')}</div>
+            {/* The list is outside the shell, so it carries its own Hide/Show (#1048): a revealed
+                amount's bar leaves the keyboard and the tree, and nothing else here hides it again.
+                Only where there is an amount to hide. */}
+            {rows.some(({ v }) => hasFree(vaultStatus(v.id))) && <RevealButton amounts />}
+          </div>
+        )}
 
         <TipGroup>
         <div className="rd-grid">
@@ -469,6 +493,7 @@ export default function Vaults() {
                 {v.secured === true && <TipButton id={`tip-${v.id}-secured`} className="rd-sectag safe" tip={t('vaults.securedHint')}>{t('vaults.securedBadge')}</TipButton>}
                 {v.secured === false && <TipButton id={`tip-${v.id}-secured`} className="rd-sectag open" tip={t('vaults.openHint')}><span aria-hidden="true">⚠ </span>{t('vaults.openBadge')}</TipButton>}
                 <h3>{v.name}</h3>
+                <SeatNotice vaultId={v.id} quiet />
                 {plainKey[v.id] && <PlainKeyNotice vaultId={v.id} onSealed={() => setPlainKey((m) => ({ ...m, [v.id]: false }))} />}
                 <div className="rd-avatars">
                   {avatars.slice(0, 4).map((_, i) => <Identicon key={i} seed={memberSeed(v.id, i)} />)}
@@ -479,7 +504,7 @@ export default function Vaults() {
                     line up, each explaining itself; then the one time they carry. */}
                 {(() => {
                   const st = vaultStatus(v.id)
-                  const free = !!st && st.freeZat !== null && st.freeAt !== null
+                  const free = hasFree(st)
                   const count = !!st && st.openCount !== null && st.proposalsAt !== null
                   const tid = (k: string) => `tip-${v.id}-${k}`
                   if (!st || (!free && !count)) {
@@ -507,11 +532,20 @@ export default function Vaults() {
                             {t('vaults.badgeLast', { date: fmtDate(st.lastProposal, locale) })}
                           </TipButton>
                         )}
-                        {free && (
+                        {free && revealed && (
+                          // Revealed, the veil has left the keyboard and the tree (#904), so the badge is the
+                          // control that carries the tip, as the others are (#1048). It renders only while
+                          // revealed, so the amount is in the page exactly when the veil would show it.
+                          <span className="rd-free" data-free-for={v.id}><TipButton id={tid('free')} className="rd-badge" tip={t('vaults.tipFree')}>
+                            {/* Plain text: a veil inside it would put its bar, a button, inside this one. */}
+                            {t('vaults.badgeFree', { amount: fmtZec(zatToZec(st.freeZat!)) })}
+                          </TipButton></span>
+                        )}
+                        {free && !revealed && (
                           // The veil is the one control here, so it carries the tip: on a phone it is what a finger taps.
                           <TipAnchor id={tid('free')} tip={t('vaults.tipFree')}>
                             {({ 'aria-describedby': describedBy, ...barEvents }) => (
-                              <span className="rd-badge"><SentenceWithSecret sentence={t('vaults.badgeFree', { amount: SECRET_MARK })} sm describedBy={describedBy} barEvents={barEvents}><span>{fmtZec(zatToZec(st.freeZat!))}</span></SentenceWithSecret></span>
+                              <span className="rd-badge"><SentenceWithSecret sentence={t('vaults.badgeFree', { amount: SECRET_MARK })} sm describedBy={describedBy} barEvents={{ ...barEvents, onClick: () => { freeFocus.current = v.id; barEvents.onClick?.() } }}><span>{fmtZec(zatToZec(st.freeZat!))}</span></SentenceWithSecret></span>
                             )}
                           </TipAnchor>
                         )}
@@ -685,7 +719,7 @@ export default function Vaults() {
       </main>
 
       {removing && (
-        <RemoveVaultDialog id={removing.v.id} name={removing.v.name}
+        <RemoveVaultDialog id={removing.v.id} name={removing.recordName ?? removing.v.name}
           remove={async () => ((await removeVaultFromDevice(removing.v.id)) ? 'ok' : 'fail')}
           onExport={() => { setSelectedVault(removing.v.id); nav('/settings') }}
           onClose={() => setRemoving(null)}
@@ -701,7 +735,7 @@ export default function Vaults() {
           {!impParsed ? (
             // Stage A: one field — drop a .konclave OR paste/type the export text (validated live).
             <>
-              <p>{t('import.help')}</p>
+              <p id="imp-help">{t('import.help')}</p>
               {/* A drop zone, not a label. As a <label> wrapping both controls, clicking "choose a
                   file" activated the label's FIRST labelable descendant - the textarea - so the file
                   dialog never opened. The file input gets a label of its own. */}
@@ -710,13 +744,21 @@ export default function Vaults() {
                 onDragLeave={() => setDragOver(false)}
                 onDrop={onDrop}>
                 <textarea className="imp-field-ta mono" placeholder={t('import.dropOrPaste')}
+                  aria-labelledby="imp-help" aria-describedby="imp-status" aria-invalid={showImpProblem || undefined}
                   value={impText} onChange={(e) => onImpText(e.target.value)} spellCheck={false} autoFocus />
                 <label className="imp-field-file">
                   {t('import.orFile')}
-                  <input type="file" accept=".json,.konclave,application/json" hidden onChange={onImportFile} />
+                  <input type="file" accept=".json,.konclave,application/json" className="visually-hidden" onChange={onImportFile} />
                 </label>
               </div>
-              {impText.trim() && !impParsed && <div className="hint warn mt-xs">{t('import.notRecognized')}</div>}
+              {/* One region, always mounted, so a screen reader announces what lands in it. The last message
+                  stays while a new read runs; "reading" appears only when a read is slow. */}
+              <div id="imp-status" className={'hint mt-xs' + (showImpProblem ? ' warn' : '')} role="status" aria-live="polite">
+                {impSlow ? t('import.reading') : showImpProblem && impProblem ? t(impProblem) : ''}
+              </div>
+              {showImpProblem && impProblem === MSG_WASM && (
+                <button type="button" className="rd-enter" onClick={() => readExport(impText)}>{t('import.retry')}</button>
+              )}
               {impErr && <div className="unlock-err" role="alert">{impErr}</div>}
               <div className="unlock-btns">
                 <button className="rd-enter" onClick={resetImport}>{t('common.cancel')}</button>
@@ -751,13 +793,15 @@ export default function Vaults() {
               <div className="hint dim mt-xs">{t('import.stillSealed')}</div>
               {impErr && <div className="unlock-err" role="alert">{impErr}</div>}
               <div className="unlock-btns">
-                <button className="rd-enter" onClick={() => { setImpParsed(null); setImpPass(''); setImpErr(null) }}>{t('common.back')}</button>
+                <button className="rd-enter" onClick={() => { resetExport(); setImpPass(''); setImpErr(null) }}>{t('common.back')}</button>
                 <button className="rd-enter primary" onClick={() => void doImport()} disabled={impBusy || !impPass}>
                   {impBusy ? t('import.importing') : t('import.btn')}
                 </button>
               </div>
             </>
           )}
+          {/* At the foot, as on LockOverlay, so the field keeps the dialog's first focus (#605). */}
+          <ReleaseLine />
         </Dialog>
       )}
 
@@ -788,6 +832,8 @@ export default function Vaults() {
               {unlockBusy ? t('vaults.verifying') : t('vaults.enterArrow')}
             </button>
           </div>
+          {/* At the foot, as on LockOverlay, so the field keeps the dialog's first focus (#605). */}
+          <ReleaseLine />
         </Dialog>
       )}
 

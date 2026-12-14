@@ -8,7 +8,9 @@
 **Konclave** is a local-first app that lets a group create and operate a **collective,
 private, single-person-proof fund vault** on Zcash using **threshold signatures (FROST)**.
 Two equally weighted faces: **quorum-approved payment** and **private payroll**. The
-cryptography is the Zcash Foundation's; Konclave is the **human layer** on top.
+signing and transaction cryptography is the Zcash ecosystem's own: the Zcash Foundation's FROST
+tools, and the Zcash libraries and tools that build and prove transactions. Konclave is the
+**human layer** on top.
 
 **Design rule:** *hide the cryptography, expose the trust.* You never see "FROST", "DKG",
 or "SIGHASH" - you see *vault, members, approval, payment*.
@@ -37,8 +39,9 @@ or "SIGHASH" - you see *vault, members, approval, payment*.
   Layer 2 · ORCHESTRATOR  Rust: proposal state machine · validation (ZIP-317, addresses) ·
      │                    payroll · sealed key custody · SQLite/SQLCipher store · FROST↔PCZT bridge
      │  structured I/O (never "screen-scraping" a CLI)
-  Layer 1 · ENGINE        official Zcash Foundation tools (crypto is NOT reimplemented):
-                          frostd · frost-client · zcash-sign · zcash-devtool · librustzcash
+  Layer 1 · ENGINE        official Zcash tools (crypto is NOT reimplemented):
+                          Zcash Foundation: frostd · frost-client · zcash-sign
+                          zcash (GitHub org): zcash-devtool · librustzcash
 ```
 
 Each layer has a clear job. The orchestrator never reimplements cryptography - it wraps the
@@ -436,7 +439,8 @@ Cross-cutting guarantees that hold across every use case:
 ### UC-12 - Members registry
 - **Flow:** displays the real members (name + FROST comm pubkey), coordinator vs. signer role,
   and the quorum seal `t of n`.
-- **Honest limits:** membership is fixed at DKG; this screen is a viewer, not an editor.
+- **Honest limits:** membership is fixed at DKG; this screen is a viewer, not an editor. When a
+  member leaves, the group moves the money to a new vault: [WHEN_A_MEMBER_LEAVES.md](WHEN_A_MEMBER_LEAVES.md).
 
 ### UC-13 - Beneficiaries registry (address book)
 - **Flow:** list/register/edit/delete beneficiaries (name, address, default memo, public flag);
@@ -724,7 +728,7 @@ What is shipped, dry-run-only, or roadmap - validated against the code (not just
 | Multi-note signing over the live relay | **Wired + unit-tested; live proof pending** |
 | On-device share persistence + sign-after-restore | **Wired + live-exercised; `storage.ts` lacks a direct unit test** |
 | Social recovery (RTS) / Inheritance policy engine | **Core proven by tests; not yet wired into a live vault UI** |
-| Tauri single desktop binary | **Shipped** (first released as **v0.2.0** on 2026-08-03, now **v0.25.0**, a pre-release; `src-tauri/`: Windows, Linux and Apple Silicon macOS installers, not code-signed or notarized). Open: embedding the orchestrator and the OS keychain (#212), live per-platform hardware validation, and signed installers (#606). The loopback bridge remains the local delivery form; see [ADR-0004](adr/0004-local-http-bridge.md) |
+| Tauri single desktop binary | **Shipped** (first released as **v0.2.0** on 2026-08-03, now **v0.26.0**, a pre-release; `src-tauri/`: Windows, Linux and Apple Silicon macOS installers, not code-signed or notarized). Open: embedding the orchestrator and the OS keychain (#212), live per-platform hardware validation, and signed installers (#606). The loopback bridge remains the local delivery form; see [ADR-0004](adr/0004-local-http-bridge.md) |
 
 See [CLAIMS.md](CLAIMS.md) and [PROOF.md](PROOF.md) for the authoritative, evidence-linked ladder.
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The backup builder reports a backup made without the saved people, apart from "no viewing key".
 vi.hoisted(() => { vi.stubEnv('VITE_HELPER_BASE', 'https://helper.test') })
@@ -11,6 +11,10 @@ vi.mock('./vault-receivers', async (orig) => ({ ...(await orig<typeof import('./
 
 import { saveVault, deleteVault } from './storage'
 import { buildVaultBackup } from './build-backup'
+import { loadWasmForTest } from './test-wasm'
+
+// The export reads the scan floor's ceiling from the real wasm (#1224).
+beforeAll(loadWasmForTest)
 
 // This suite is about what a protected vault keeps on the device, with a stand-in share. The share
 // check (#965) has its own real-wasm tests in share-import-check.test.ts, so here it is let through.
@@ -77,5 +81,15 @@ describe('buildVaultBackup', () => {
     expect(incompleteNotices({ complete: true })).toEqual([])
     expect(incompleteNotices({ complete: false, peopleLeftOut: true, keyMissing: true })).toEqual(['export.peopleLeftOut', 'vaults.resumeBackupIncomplete'])
     expect(incompleteNotices({ complete: false, peopleLeftOut: true })).toEqual(['export.peopleLeftOut'])
+  })
+
+  it('a backup whose floor could not be bounded gets its own notice, which says what clears it', async () => {
+    const { incompleteNotices } = await import('./build-backup')
+    const { en } = await import('./i18n/en')
+    const { ptBR } = await import('./i18n/pt-BR')
+    expect(incompleteNotices({ complete: false, floorUnchecked: true })).toEqual(['export.floorUnchecked'])
+    expect(incompleteNotices({ complete: false, floorUnchecked: true, keyMissing: true })).toEqual(['export.floorUnchecked', 'vaults.resumeBackupIncomplete'])
+    expect(en['export.floorUnchecked']).toMatch(/another of your devices[^.]*make the backup there/i)
+    expect(ptBR['export.floorUnchecked']).toMatch(/outro dispositivo seu[^.]*faça o backup nele/i)
   })
 })

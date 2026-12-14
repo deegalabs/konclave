@@ -5,8 +5,15 @@
 //! Confidentiality comes from here; plaintext authenticity is guaranteed independently (the DKG
 //! checks each round-2 share; the transport signs every relay message).
 
+pub mod approval;
+pub mod domains;
+pub mod envelope;
 pub mod epochs;
+pub mod formats;
 pub mod hex;
+pub mod proposal;
+pub mod sign_request;
+pub mod ufvk;
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
@@ -119,7 +126,7 @@ pub fn write_message(
     nonce: &str,
 ) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"konclave-write-v1\0");
+    out.extend_from_slice(domains::WRITE_V1);
     for field in [vault_id, action.tag(), target, nonce] {
         out.extend_from_slice(&(field.len() as u32).to_be_bytes());
         out.extend_from_slice(field.as_bytes());
@@ -199,6 +206,11 @@ pub fn seal(recipient_pub: &[u8; 32], plaintext: &[u8], aad: &[u8]) -> Result<Ve
     Ok(out)
 }
 
+/// The fixed texts of the two AEAD refusals. A reader that classifies a refusal compares against
+/// these in full, never by searching the message: a message can carry text from the wire.
+pub(crate) const ERR_OPEN_TAMPERED: &str = "open: wrong recipient or tampered message";
+pub(crate) const ERR_OPEN_BODY_TAMPERED: &str = "open_body: wrong key or tampered message";
+
 /// Open a sealed message with this device's secret. `aad` must equal what was sealed, or
 /// the tag check fails. A wrong key or any tampering is an error, never a silent bad open.
 pub fn open(device: &DeviceKey, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>, String> {
@@ -222,7 +234,7 @@ pub fn open(device: &DeviceKey, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>, St
     let cipher = XChaCha20Poly1305::new(Key::from_slice(&key));
     cipher
         .decrypt(XNonce::from_slice(&nonce), Payload { msg: ct, aad })
-        .map_err(|_| "open: wrong recipient or tampered message".to_string())
+        .map_err(|_| ERR_OPEN_TAMPERED.to_string())
 }
 
 // ---------- Hybrid sealing: encrypt a large body ONCE, seal only the small key to each recipient ----
@@ -271,7 +283,22 @@ pub fn open_body(key: &[u8; 32], sealed: &[u8]) -> Result<Vec<u8>, String> {
     let cipher = XChaCha20Poly1305::new(Key::from_slice(key));
     cipher
         .decrypt(XNonce::from_slice(&nonce), Payload { msg: ct, aad: b"" })
-        .map_err(|_| "open_body: wrong key or tampered message".to_string())
+        .map_err(|_| ERR_OPEN_BODY_TAMPERED.to_string())
+}
+
+/// Seal a hybrid body key to one device. The AAD is the recipient's own public key, so a box cannot
+/// be lifted out of one device's slot and replayed into another's. The coordinator's envelope and the
+/// v2 signing request both box through this, so the rule is written once in Rust. The browser
+/// opens a box only behind the WASM bindings, through `open_envelope` and `sign_request::open_v2`.
+pub fn seal_key_box(recipient_pub: &[u8; 32], body_key: &[u8; 32]) -> Result<Vec<u8>, String> {
+    seal(recipient_pub, body_key, recipient_pub)
+}
+
+/// Open this device's box for the hybrid body key (the mirror of `seal_key_box`).
+pub fn open_key_box(device: &DeviceKey, sealed: &[u8]) -> Result<[u8; 32], String> {
+    open(device, sealed, &device.public_bytes())?
+        .try_into()
+        .map_err(|_| "open: body key is not 32 bytes".to_string())
 }
 
 /// Every action, so a caller cannot iterate a list that is missing one.
@@ -299,11 +326,29 @@ pub mod spends;
 #[cfg(feature = "receivers")]
 pub mod receivers;
 
+#[cfg(feature = "receivers")]
+pub mod destination;
+
 #[cfg(feature = "share-sig")]
 pub mod share_sig;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn write_message_v1_matches_the_hand_written_bytes() {
+        // The governance write the released apps sign today: any byte change refuses their votes.
+        let mut want = b"konclave-write-v1\0".to_vec();
+        for f in [&b"ab"[..], b"approve", b"p1", b"n"] {
+            want.extend((f.len() as u32).to_be_bytes());
+            want.extend(f);
+        }
+        want.extend([0, 2]);
+        want.extend(7i64.to_be_bytes());
+        assert_eq!(
+            super::write_message("ab", super::WriteAction::Approve, "p1", 2, 7, "n"),
+            want
+        );
+    }
 
     /// #288 / ADR-0011 D1. Nothing is stored, so the key MUST be reproducible from the share alone -
     /// and it must be independent of the comms key, or one identity's compromise is both.

@@ -12,7 +12,7 @@
 //                       caller's `gate`, so the signer never has to know the governance model.
 
 import { SigningMachine, parseSignWire, type SigningDeps } from './signing-machine'
-import { parseSignRequest } from './net-sign'
+import type { RequestReader, SignRequest } from './net-sign'
 import { unb64 } from './net'
 
 const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
@@ -143,12 +143,18 @@ export type GovernanceGate = (ctx: { sighash: string }) => boolean | Promise<boo
 
 export interface BackgroundSignerDeps extends SigningDeps {
   gate: GovernanceGate
+  /** The device's one reader of a signing request (`requestReader`). REQUIRED, as `decideApproval`
+   *  is: a signer built without one would have to read the wire itself. */
+  readRequest: RequestReader
 }
 
 export class BackgroundSigner {
   private readonly machine: SigningMachine
   private readonly gate: GovernanceGate
-  private readonly msgs: { seq: number; from: string; data: string }[] = []
+  private readonly readRequest: RequestReader
+  /** `req` is read once per message, the first time the pump looks at it: undefined until then, null
+   *  for a message that is not a request. */
+  private readonly msgs: { seq: number; from: string; data: string; req?: SignRequest | null }[] = []
   private readonly consumed = new Set<number>()
   /** Never reset: a number a drain kept from before a `rearm` must not name a message after it. */
   private seq = 0
@@ -159,8 +165,9 @@ export class BackgroundSigner {
   private rerun = false
 
   constructor(deps: BackgroundSignerDeps) {
-    const { gate, ...machineDeps } = deps
+    const { gate, readRequest, ...machineDeps } = deps
     this.gate = gate
+    this.readRequest = readRequest
     this.machine = new SigningMachine(machineDeps)
   }
 
@@ -212,11 +219,12 @@ export class BackgroundSigner {
             if (this.gen !== gen) break drain
             if (this.consumed.has(m.seq)) continue
             // A helper sign-request (coordinator kickoff): gate on the payment's sighash.
-            const req = parseSignRequest(m.data)
+            if (m.req === undefined) m.req = this.readRequest(m.data)
+            const req = m.req
             if (req) {
               if (!(await this.gate({ sighash: req.sighash }))) continue // pending, not rejected
               if (this.gen !== gen) break drain
-              const taken = await this.machine.tryHelperRequest(m.data)
+              const taken = await this.machine.tryHelperRequest(req)
               if (this.gen !== gen) break drain
               if (taken) {
                 this.consumed.add(m.seq)

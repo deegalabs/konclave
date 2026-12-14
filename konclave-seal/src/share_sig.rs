@@ -24,10 +24,10 @@ pub const N_MAX: u16 = 16;
 /// it, confirm the largest seat count among the vaults in use.
 pub const IMPORT_N_MAX: u16 = 32;
 
-const ROOM_DOMAIN: &[u8] = b"konclave-room-v1\0";
-const SEAT_DOMAIN: &[u8] = b"konclave-seat-v1\0";
-const PKP_DOMAIN: &[u8] = b"konclave-pkp-v1\0";
-const READKEY_DOMAIN: &[u8] = b"konclave-readkey-v1\0";
+const ROOM_DOMAIN: &[u8] = crate::domains::ROOM;
+const SEAT_DOMAIN: &[u8] = crate::domains::SEAT;
+const PKP_DOMAIN: &[u8] = crate::domains::PKP;
+const READKEY_DOMAIN: &[u8] = crate::domains::READKEY;
 
 /// A quorum the signing library accepts: frost-core refuses fewer than 2 signers.
 pub fn quorum_is_possible(t: u16, n: u16) -> bool {
@@ -161,10 +161,6 @@ pub struct ProofJson {
     pub sig: String,
 }
 
-fn hex_lower(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 fn lower_hex_bytes<const N: usize>(text: &str) -> Option<[u8; N]> {
     if text.bytes().any(|b| b.is_ascii_uppercase()) {
         return None;
@@ -176,10 +172,10 @@ impl From<&SeatProof> for ProofJson {
     fn from(p: &SeatProof) -> Self {
         ProofJson {
             seat: p.seat,
-            comms_pub: hex_lower(&p.comms_pub),
-            write_pub: hex_lower(&p.write_pub),
-            read_key_hash: hex_lower(&p.read_key_hash),
-            sig: hex_lower(&p.sig),
+            comms_pub: crate::hex::encode_lower(&p.comms_pub),
+            write_pub: crate::hex::encode_lower(&p.write_pub),
+            read_key_hash: crate::hex::encode_lower(&p.read_key_hash),
+            sig: crate::hex::encode_lower(&p.sig),
         }
     }
 }
@@ -289,8 +285,7 @@ fn package_up_to(pkp: &PkpCanonical, vault_id: &[u8; 32], max_n: u16) -> Result<
     if !quorum_up_to(pkp.t, n, max_n) {
         return Err(PackageError::Quorum);
     }
-    // A group key with an odd y can never be a vault's spend-validating key.
-    if pkp.group_key[31] & 0x80 != 0 {
+    if !group_key_is_point(&pkp.group_key) {
         return Err(PackageError::BadPoint);
     }
     // The polynomial is fixed by its value at 0 (the group key) and at seats 1..t-1.
@@ -308,6 +303,13 @@ fn package_up_to(pkp: &PkpCanonical, vault_id: &[u8; 32], max_n: u16) -> Result<
         }
     }
     Ok(())
+}
+
+/// A key a vault can have as its group key: a canonical Pallas point, not the identity, with an even
+/// y. A key with an odd y can never be a vault's spend-validating key, and a creation never yields
+/// one. The ONE rule: the package check above and the coordinator's registration both ask it.
+pub fn group_key_is_point(bytes: &[u8; 32]) -> bool {
+    bytes[31] & 0x80 == 0 && point_of(bytes).is_ok()
 }
 
 /// A canonical point that is not the identity.
@@ -453,16 +455,11 @@ mod tests {
 
     #[test]
     fn no_konclave_domain_is_a_prefix_of_another() {
-        // Written out: the write one lives in this crate, the vote one is reserved for the change
-        // that defines it.
-        let all: [&[u8]; 6] = [
-            ROOM_DOMAIN,
-            SEAT_DOMAIN,
-            PKP_DOMAIN,
-            READKEY_DOMAIN,
-            b"konclave-write-v1\0",
-            b"konclave-vote-v2\0",
-        ];
+        // The closed list lives in `domains`; this crate's own four are on it.
+        for d in [ROOM_DOMAIN, SEAT_DOMAIN, PKP_DOMAIN, READKEY_DOMAIN] {
+            assert!(crate::domains::ALL.contains(&d));
+        }
+        let all = crate::domains::ALL;
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 assert!(i == j || !b.starts_with(a), "{i} is a prefix of {j}");
@@ -658,6 +655,38 @@ mod tests {
             verify_package(&pkp, &pkp.group_key),
             Err(PackageError::BadPoint)
         );
+    }
+
+    #[test]
+    fn a_group_key_is_an_even_y_point_that_is_not_the_identity() {
+        let mut even = 5;
+        while bytes(point(even))[31] & 0x80 != 0 {
+            even += 1;
+        }
+        let mut odd = 5;
+        while bytes(point(odd))[31] & 0x80 == 0 {
+            odd += 1;
+        }
+        assert!(group_key_is_point(&bytes(point(even))));
+        assert!(!group_key_is_point(&bytes(point(odd))));
+        // The identity encodes as all zeros.
+        assert_eq!(bytes(pallas::Point::identity()), [0u8; 32]);
+        assert!(!group_key_is_point(&[0u8; 32]));
+        // Not a point at all: an x with no y on the curve, found here rather than assumed.
+        let off = (1u8..=255)
+            .map(|b| {
+                let mut x = [0u8; 32];
+                x[0] = b;
+                x
+            })
+            .find(|x| bool::from(pallas::Point::from_bytes(x).is_none()))
+            .expect("some small x is off the curve");
+        assert!(!group_key_is_point(&off));
+        // A non-canonical x (the field modulus itself, which reduces to 0) is refused, not reduced.
+        let modulus =
+            crate::hex::decode("01000000ed302d991bf94c09fc98462200000000000000000000000000000040")
+                .unwrap();
+        assert!(!group_key_is_point(&modulus.try_into().unwrap()));
     }
 
     /// `PkpCanonical`'s fields are public, so the check cannot lean on `parse`.

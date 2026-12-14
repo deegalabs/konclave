@@ -29,7 +29,8 @@ describe('one signer per vault', () => {
     // vault" is how the first one drifted (#610 third review).
     const panel = codeOf('./screens/SigningPanel.tsx')
     expect(panel).not.toMatch(/getBalance\(\)|getProposalDetail\(active\.id\)/)
-    expect(panel).toMatch(/getBalance\(vault\.id\)/)
+    expect(panel).toMatch(/useVaultBalance\(\{ vaultId: vault\?\.id,/)
+    expect(codeOf('./useVaultBalance.ts')).toMatch(/readBalance\(vaultId\)/)
   })
 
   it('the rail follows a switch, so it names the vault the signer is on', () => {

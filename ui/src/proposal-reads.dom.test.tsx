@@ -36,6 +36,7 @@ const ROWS = [
   { ...row('r-prev', '', 'confirmed', T0 + 10, 100), kind: 'payroll', lines: [{ label: 'Old', to: OLD, amount_zat: 100 }] },
 ]
 
+// The screen's own 8 s proposal poll, apart from the balance hook's 12 s one.
 const polls: Array<() => void> = []
 
 async function setup(id: string) {
@@ -45,7 +46,7 @@ async function setup(id: string) {
   vi.resetModules()
   vi.doMock('./usePoll', async (orig) => ({
     ...(await orig<typeof import('./usePoll')>()),
-    usePoll: (fn: () => void, _ms: number, on = true) => { if (on) polls.push(fn) },
+    usePoll: (fn: () => void, ms: number, on = true) => { if (on && ms === 8000) polls.push(fn) },
   }))
   vi.doMock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage')>()), listVaults: async () => [] }))
   vi.doMock('./VaultSigner', () => ({ useVaultSigner: () => ({ open: () => {} }) }))

@@ -1,4 +1,4 @@
-import { isWrongPassphrase, openFailKey } from './unlock'
+import { failureOf, isWrongPassphrase, unlockFailKey } from './unlock'
 import { useState, type FormEvent } from 'react'
 import { loadVault } from './storage'
 import { useT } from './i18n'
@@ -24,7 +24,7 @@ export default function PlainKeyNotice({ vaultId, onSealed }: { vaultId: string;
       setPass('')
       onSealed()
     } catch (e) {
-      setErr(t(isWrongPassphrase(e) ? 'vaults.plainKeyWrong' : openFailKey(false)))
+      setErr(t(isWrongPassphrase(e) ? 'vaults.plainKeyWrong' : unlockFailKey(failureOf(e))))
     } finally {
       setBusy(false)
     }

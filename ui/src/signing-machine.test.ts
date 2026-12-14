@@ -16,16 +16,21 @@ import init, {
   participantRound2WithRandomizer,
   pcztSighash,
   readPayment,
+  DeviceKey,
+  sealBody,
+  sealTo,
 } from './wasm-pkg/konclave_wasm.js'
 import { bytesEqual, b64, unb64 } from './net'
 import { dkg2of3, dkgFirstSpendKey, dkgOtherPczt, OTHER_EXPIRY, dkgProvenPczt, dkgVaultKey, fixtureVault, VECTOR_VIEWING_KEY, VECTOR_RECEIVERS } from './rekeyed-vault'
 import { VECTOR_EXPIRY, honestExpiry, withExpiry, pinClock, unpinClock } from './test-vectors'
 import { parseAlphas } from './signing'
-import { bytesToHex, parseSignRequest, RESPONSE_KIND } from './net-sign'
+import { bytesToHex, requestReader, RESPONSE_KIND, type RequestReader } from './net-sign'
 import { OpenVaultError, describeSigningError } from './signing-refusal'
 import { SigningMachine, refusalKey, type SignPreview, type SigningDeps } from './signing-machine'
 import type { GateDecision } from './approved-payment'
 import { codeAt, codeOf } from './source-scan'
+import { OwnerSigning } from './owner-signing'
+import { readSigned, type RecordStore } from './signed-record'
 
 vi.mock('./wasm-pkg/konclave_wasm.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('./wasm-pkg/konclave_wasm.js')>()
@@ -165,8 +170,9 @@ vi.mock('./signing', async (importOriginal) => {
   }
 })
 
-// NU6.3's consensus branch id: an oracle written out here, not read from the code under test.
-const NU63 = 0x37a5165b
+// NU7's consensus branch id, the one `withExpiry` moves the vectors to: an oracle written out here,
+// not read from the code under test.
+const NU7 = 0x77190ad9
 
 const SEATS: Record<string, number> = { A: 1, B: 2, C: 3 }
 
@@ -256,6 +262,38 @@ function makeUnseatedCoordinator(tag: string, bus: Bus, mat: () => { keyPackage:
   return dev
 }
 
+// The device's one reader, as the pump of both drivers holds it. The machine takes a request already
+// read; every request these tests post is a plaintext one, which any device key reads.
+let reader: RequestReader | undefined
+const readerKey = () => DeviceKey.fromSecret(new Uint8Array(32).fill(7))
+const readRequest: RequestReader = (data) => (reader ??= requestReader(readerKey()))(data)
+
+// A THIRD PARTY's sealer, from the public key alone: this is what anyone who can read the wire can do,
+// which is the point of the tests that use it. It is test-side on purpose: the wire it writes is only
+// worth anything because the Rust reader accepts it (each test asserts that first), and the wires
+// Rust itself wrote are read in net-sign.test.ts. The v1 envelope is `orchestrator::envelope`'s shape,
+// the v2 one is `konclave_seal::sign_request`'s (`konclave-sign-request-v2\0`, sighash, content flag
+// and hash, a 4-byte length, the PCZT).
+const toHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+const toB64 = (b: Uint8Array) => Buffer.from(b).toString('base64')
+function sealedV1(innerJson: string, extraBoxTo: Uint8Array[] = []): string {
+  const key = new Uint8Array(32).fill(9)
+  const pubs = [readerKey().publicBytes(), ...extraBoxTo]
+  const boxes: Record<string, string> = {}
+  for (const p of pubs) boxes[toHex(p)] = toHex(sealTo(p, key, p))
+  return JSON.stringify({ kind: 'net-sign-request-sealed', body: toHex(sealBody(key, new TextEncoder().encode(innerJson))), boxes })
+}
+function sealedV2(sighash: Uint8Array, pczt: Uint8Array, content?: Uint8Array): string {
+  const len = new Uint8Array(4)
+  new DataView(len.buffer).setUint32(0, pczt.length)
+  const plain = Uint8Array.from([
+    ...new TextEncoder().encode('konclave-sign-request-v2\0'), ...sighash, content ? 1 : 0, ...(content ?? []), ...len, ...pczt,
+  ])
+  const key = new Uint8Array(32).fill(8)
+  const p = readerKey().publicBytes()
+  return JSON.stringify({ kind: 'net-sign-request-v2', body: toB64(sealBody(key, plain)), boxes: { [toHex(p)]: toB64(sealTo(p, key, p)) } })
+}
+
 // A helper's Architecture-B sign-request over the vault's proven PCZT (sighash = the PCZT's real
 // sighash, so each device's on-device H1 check passes by construction).
 function signRequestFor(pczt: Uint8Array, spendsOf: Uint8Array = pczt, listedUnder: Uint8Array = dkgVaultKey()): { json: string; spendCount: number } {
@@ -274,8 +312,9 @@ async function pump(dev: Device, bus: Bus) {
     progressed = false
     for (const m of bus.msgs) {
       if (dev.consumed.has(m.seq)) continue
-      if (await dev.machine.tryHelperRequest(m.data)) { dev.consumed.add(m.seq); progressed = true; continue }
-      if (parseSignRequest(m.data)) continue // pending, as both drivers leave it (SIGNER-SEAT1)
+      const req = readRequest(m.data)
+      if (req && await dev.machine.tryHelperRequest(req)) { dev.consumed.add(m.seq); progressed = true; continue }
+      if (req) continue // pending, as both drivers leave it (SIGNER-SEAT1)
       let parsed: { type?: string }
       try { parsed = JSON.parse(m.data) as { type?: string } } catch { dev.consumed.add(m.seq); continue }
       if (parsed.type && ['sreq', 's1', 'sp', 's2', 'signed'].includes(parsed.type)) {
@@ -351,10 +390,13 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
 
     const pczt = withExpiry(dkgProvenPczt())
     const spends = parseAlphas(pczt, dkgVaultKey()).map((s) => ({ index: s.index, alpha: bytesToHex(s.alpha) }))
-    // `sealed: true` is what unsealSignRequest marks on a request it opened from a box.
-    bus.post('helper', JSON.stringify({
-      kind: 'net-sign-request', sighash: bytesToHex(pcztSighash(pczt)), spends, pczt_hex: bytesToHex(pczt), sealed: true,
+    // Only a wire that was really SEALED reads as sealed (a plaintext one never does, whatever it
+    // claims): so this one is sealed to the device, as the coordinator does once every seat registered.
+    const wire = sealedV1(JSON.stringify({
+      kind: 'net-sign-request', sighash: bytesToHex(pcztSighash(pczt)), spends, pczt_hex: bytesToHex(pczt),
     }))
+    expect(readRequest(wire)?.sealed).toBe(true)
+    bus.post('helper', wire)
 
     await runCeremony(A, B, bus)
 
@@ -609,7 +651,7 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
     // share. The store keeps one entry per transaction however often it is asked.
     expect(A.records.length).toBe(parseAlphas(pczt, dkgVaultKey()).length)
     expect(A.records.length).toBeGreaterThan(1)
-    for (const r of A.records) expect(r).toEqual([local, expiry, NU63])
+    for (const r of A.records) expect(r).toEqual([local, expiry, NU7])
     expect(A.claimExpiries).toEqual([expiry])
   })
 
@@ -618,7 +660,7 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
   // (any field, any spelling) changes nothing: that is the coordinator's word, and a record written
   // from it would say what the device was told. The lie rides in all three places, so a driver that
   // read the branch from any of them is caught.
-  const LIE = { branch: 0x77190ad9, branch_id: 0x77190ad9, b: 0x77190ad9, consensus_branch_id: 0x77190ad9, expiry: 7, expiry_height: 7 }
+  const LIE = { branch: 0x37a5165b, branch_id: 0x37a5165b, b: 0x37a5165b, consensus_branch_id: 0x37a5165b, expiry: 7, expiry_height: 7 }
   const lyingBus = () => {
     const bus = new Bus()
     bus.tamper = (data) => {
@@ -638,7 +680,8 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
       const expiry = honestExpiry()
       const pczt = withExpiry(dkgProvenPczt(), expiry)
       const honest = JSON.parse(signRequestFor(pczt).json) as Record<string, unknown>
-      bus.post('helper', JSON.stringify({ ...honest, ...LIE, ...(sealed ? { sealed: true } : {}) }))
+      const lying = JSON.stringify({ ...honest, ...LIE })
+      bus.post('helper', sealed ? sealedV1(lying) : lying)
       await runCeremony(A, B, bus)
       // The lie was really on the wire for the devices to read.
       const sreqs = bus.msgs.map((m) => { try { return JSON.parse(m.data) as Record<string, unknown> } catch { return {} } }).filter((p) => p.type === 'sreq')
@@ -647,7 +690,7 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
       expect(A.sig?.ok).toBe(true)
       for (const dev of [A, B]) {
         expect(dev.records.length).toBeGreaterThan(0)
-        for (const r of dev.records) expect([r[1], r[2]]).toEqual([expiry, NU63])
+        for (const r of dev.records) expect([r[1], r[2]]).toEqual([expiry, NU7])
       }
     })
   }
@@ -713,6 +756,47 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
     expect(A.errors).toContain('net.err.recordFailed')
     expect(A.errors.every((k) => describeSigningError(k, (x) => x).kind === 'refusal')).toBe(true)
     expect(bus.msgs.some((m) => m.from === 'A' && m.data.includes('"s2"'))).toBe(false)
+  })
+
+  // L1: the owner's real OwnerSigning, a payment of several spends, the first record failing. A
+  // `signed` for spend 0 made without this device (seats 1 and 3) moves it on to spend 1 with a fresh
+  // nonce; the storage is back by then, and the click whose record failed must cover no share of it.
+  it('a click whose record failed covers no share of a later spend of the same transaction (L1)', async () => {
+    const { s0, s1, s2, groupVk, pubkeys } = dkg2of3()
+    const pczt = withExpiry(dkgProvenPczt())
+    expect(parseAlphas(pczt, dkgVaultKey()).length).toBeGreaterThan(1)
+    // A valid signature of spend 0 by seats 1 and 3, made in another room.
+    const side = new Bus()
+    const A2 = makeDevice('A', side, () => ({ keyPackage: s0.keyPackage(), groupVk, pubkeys }))
+    const C2 = makeDevice('C', side, () => ({ keyPackage: s2.keyPackage(), groupVk, pubkeys }))
+    side.post('helper', signRequestFor(pczt).json)
+    await runCeremony(A2, C2, side)
+    const signed0 = side.msgs.find((m) => m.from === 'A' && m.data.includes('"signed"') && m.data.includes('"k":0'))
+    expect(signed0, 'spend 0 was signed without B').toBeDefined()
+    // B's owner signs once; B's store refuses the first write.
+    const data = new Map<string, string>()
+    let blocked = true
+    const store: RecordStore = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => { if (blocked) throw new Error('blocked'); data.set(k, v) } }
+    const owner = new OwnerSigning(store)
+    owner.give('p1', Date.now())
+    const bus = new Bus()
+    const A = makeDevice('A', bus, () => ({ keyPackage: s0.keyPackage(), groupVk, pubkeys }))
+    const B = makeDevice('B', bus, () => ({ keyPackage: s1.keyPackage(), groupVk, pubkeys }))
+    const d = (B.machine as unknown as { d: SigningDeps }).d
+    d.claim = async (h, expiry) => (await owner.claim('v1', 'p1', h, expiry)) === 'ok'
+    d.record = (h, expiry, branch) => owner.record(h, expiry, branch)
+    bus.post('helper', signRequestFor(pczt).json)
+    await runCeremony(A, B, bus)
+    expect(B.errors).toContain('net.err.recordFailed')
+    const s2From = (k: number) => bus.msgs.filter((m) => m.from === 'B' && m.data.includes('"s2"') && m.data.includes(`"k":${k}`)).length
+    expect(s2From(0)).toBe(0)
+    blocked = false
+    bus.post('A', signed0!.data)
+    await runCeremony(A, B, bus)
+    expect(bus.msgs.some((m) => m.from === 'B' && m.data.includes('"s1"') && m.data.includes('"k":1')), 'B reached spend 1').toBe(true)
+    expect(bus.msgs.some((m) => m.from === 'A' && m.data.includes('"sp"') && m.data.includes('"k":1')), 'and was asked for its share').toBe(true)
+    expect(s2From(1), 'no share of spend 1 from B').toBe(0)
+    expect(readSigned(store, 'v1', 'p1')).toEqual([])
   })
 
   it('a claim the consent refuses contributes no share, and says why', async () => {
@@ -1269,7 +1353,7 @@ describe('SigningMachine - relay orchestration (the /net ceremony state machine)
     const bus = new Bus()
     const A = makeDevice('A', bus, () => ({ keyPackage: s0.keyPackage(), groupVk, pubkeys }))
     const gate = gatedKey(A, 1)
-    const asking = A.machine.tryHelperRequest(signRequestFor(withExpiry(dkgProvenPczt())).json)
+    const asking = A.machine.tryHelperRequest(readRequest(signRequestFor(withExpiry(dkgProvenPczt())).json)!)
     await until(() => gate.calls() >= 1)
     A.machine.rearm()
     gate.release()
@@ -1663,7 +1747,7 @@ describe('a device signs the transaction it checked', () => {
     for (const d of [A, B]) d.gate = (o) => (JSON.stringify(o) === approvedOutputs ? 'match' : 'mismatch')
     // Sealed, so the coordinator adds no message of its own and the one below is the only one.
     const spends = parseAlphas(helperPczt, dkgVaultKey()).map((s) => ({ index: s.index, alpha: bytesToHex(s.alpha) }))
-    bus.post('helper', JSON.stringify({ kind: 'net-sign-request', sighash: bytesToHex(pcztSighash(helperPczt)), spends, pczt_hex: bytesToHex(helperPczt), sealed: true }))
+    bus.post('helper', sealedV1(JSON.stringify({ kind: 'net-sign-request', sighash: bytesToHex(pcztSighash(helperPczt)), spends, pczt_hex: bytesToHex(helperPczt) })))
     bus.post('A', JSON.stringify({ type: 'sreq', msg: b64(msgOf), pczt: b64(inlinePczt) }))
     await runCeremony(A, B, bus)
     const s1Tags = bus.msgs
@@ -1699,6 +1783,48 @@ describe('a device signs the transaction it checked', () => {
     expect(r.s1Tags.every((h) => h === r.approvedTag), 'every commitment is for the approved payment').toBe(true)
     expect(r.A.sig).toBeNull()
     expect(r.B.sig).toBeNull()
+  })
+})
+
+// F1 (#821): that a request OPENED is not that it came from the coordinator. Anyone who can read the
+// wire has the devices' public keys and can seal a request to them, v1 or v2, for a transaction of
+// their own. The device decides from the payment it approved, never from how the request arrived.
+describe('a request sealed by a third party for a payment nobody approved is not signed (#821 F1)', () => {
+  const outputsOf = (p: Uint8Array) => JSON.stringify((JSON.parse(readPayment(p)) as { outputs: unknown[] }).outputs)
+
+  /** The member approved the payment of `approved`; a third party seals `wireFor(attackerPczt)`. */
+  async function refused(wireFor: (p: Uint8Array) => string) {
+    const approvedOutputs = outputsOf(withExpiry(dkgOtherPczt(), honestExpiry(), OTHER_EXPIRY))
+    // A real, well-formed transaction that pays the vault's fixture payment: it passes the reading,
+    // the sighash check and the fee bound, so the only thing standing between it and a share is
+    // the question of whether it is the payment the member approved.
+    const attacker = withExpiry(dkgProvenPczt())
+    expect(outputsOf(attacker)).not.toBe(approvedOutputs)
+    const { s0, s1, groupVk, pubkeys } = dkg2of3()
+    const bus = new Bus()
+    const A = makeDevice('A', bus, () => ({ keyPackage: s0.keyPackage(), groupVk, pubkeys }))
+    const B = makeDevice('B', bus, () => ({ keyPackage: s1.keyPackage(), groupVk, pubkeys }))
+    for (const d of [A, B]) d.gate = (o) => (JSON.stringify(o) === approvedOutputs ? 'match' : 'mismatch')
+    const wire = wireFor(attacker)
+    // The reader took it: refusing an unreadable wire would pass this test for the wrong reason.
+    expect(readRequest(wire)).toEqual({ sighash: bytesToHex(pcztSighash(attacker)), pcztHex: bytesToHex(attacker), sealed: true })
+    bus.post('helper', wire)
+    await runCeremony(A, B, bus)
+    expect(A.errors).toEqual(['net.err.notApproved'])
+    expect(B.errors).toEqual(['net.err.notApproved'])
+    expect(A.sig).toBeNull()
+    expect(B.sig).toBeNull()
+    expect(bus.msgs.some((m) => (m.from === 'A' || m.from === 'B') && (m.data.includes('"s1"') || m.data.includes('"s2"')))).toBe(false)
+  }
+  const innerV1 = (p: Uint8Array) => JSON.stringify({
+    kind: 'net-sign-request', sighash: bytesToHex(pcztSighash(p)),
+    spends: parseAlphas(p, dkgVaultKey()).map((s) => ({ index: s.index, alpha: bytesToHex(s.alpha) })), pczt_hex: bytesToHex(p),
+  })
+
+  it('a sealed v1: no share', async () => { await refused((p) => sealedV1(innerV1(p))) })
+  it('a sealed v2 with no content hash: no share, the same as v1', async () => { await refused((p) => sealedV2(pcztSighash(p), p)) })
+  it('a sealed v2 carrying a content hash of its own: no share, the hash binds nothing yet', async () => {
+    await refused((p) => sealedV2(pcztSighash(p), p, new Uint8Array(32).fill(0x22)))
   })
 })
 

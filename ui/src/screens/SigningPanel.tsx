@@ -21,7 +21,8 @@ import { useVaultSigner } from '../VaultSigner'
 import { unlockFailKey, unlockOnDevice } from '../unlock'
 import { executeProposal, listProposals } from '../helper'
 import { alreadySent, applyPlan, panelStep, resolvedStep, unresolvedNoteKey, watchSent, type ShownStep } from '../send-preflight'
-import { errorCode, getBalance, writeProof } from '../api'
+import { errorCode, writeProof } from '../api'
+import { useVaultBalance } from '../useVaultBalance'
 import type { ApprovedPlan } from '../approved-payment'
 import { relayBase } from '../net'
 import { OutcomeBook, peerFailureMayShow, readReply, resolveOutcome, sentTxidOf, RESOLVE_ATTEMPTS, type PanelResult } from '../send-outcome'
@@ -264,7 +265,6 @@ export default function SigningPanel() {
   // Signing is where a payment the vault cannot pay must stop. Approval is consent and stays open;
   // this is the act that spends, and letting it run cost two people and a full ceremony to learn
   // what one balance read would have said in a second.
-  const [spendableZat, setSpendableZat] = useState<number | null>(null)
 
   // A DIFFERENT payment starts from nothing (#354). The panel deliberately keeps its result when it
   // CLOSES, so a stray click on the scrim cannot erase a failure nobody read - but that same
@@ -302,13 +302,11 @@ export default function SigningPanel() {
     return () => window.clearInterval(id)
   }, [runSince])
 
-  useEffect(() => {
-    if (!active || !vault) return
-    let on = true
-    // The signer's own vault, never the shared selection another tab can switch (#610 review).
-    void getBalance(vault.id).then((b) => { if (on && b?.configured) setSpendableZat(b.spendable_zat ?? b.total_zat ?? null) })
-    return () => { on = false }
-  }, [active, vault])
+  // The signer's own vault, never the shared selection another tab can switch (#610 review). Polled
+  // while the panel is open and Sign is still to come: a short reading disables it, so it has to watch
+  // for the funds; once signing starts or a result is in, the figure no longer decides anything.
+  const { bal: signerBal } = useVaultBalance({ vaultId: vault?.id, enabled: !!active && !!vault && !started && !result })
+  const spendableZat = signerBal ? signerBal.spendable_zat ?? signerBal.total_zat ?? null : null
 
   // A member who signed but did not send learns the outcome here. Only the sending device gets the
   // reply, so this is the ONLY way the rest of the vault finds out the payment is not coming.

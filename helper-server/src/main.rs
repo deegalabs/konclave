@@ -69,6 +69,18 @@ fn resp(status: u16, body: impl Into<String>) -> Resp {
     }
 }
 
+/// The body of a sealed viewing-key answer. A failure to serialise the envelope is a 500, like a
+/// failure to seal: falling back to the plaintext answer would turn the seal into a preference.
+fn sealed_answer(env: &impl serde::Serialize) -> Resp {
+    match serde_json::to_string(env) {
+        Ok(body) => resp(200, body),
+        Err(e) => resp(
+            500,
+            json!({ "error": format!("could not seal: {e}") }).to_string(),
+        ),
+    }
+}
+
 /// The vault's PUBLIC view for a response. Deliberately omits the UFVK and the account uuid: the
 /// UFVK decrypts the whole tx graph and the browser does not need it (the helper holds it). The
 /// browser only needs the address (to receive) and the id.
@@ -262,7 +274,7 @@ fn handle_request(
             payload.as_bytes(),
             &pubs,
         ) {
-            Ok(Some(env)) => resp(200, serde_json::to_string(&env).unwrap_or(payload)),
+            Ok(Some(env)) => sealed_answer(&env),
             Ok(None) => resp(200, payload),
             // A vault WITH devices whose seal fails must not fall back to plaintext: that would
             // turn the control into a preference an attacker can trigger by corrupting a pubkey.
@@ -399,6 +411,12 @@ fn handle_request(
                 /// ignores it. Absent clears the seat's report.
                 #[serde(default)]
                 fee_from: Option<serde_json::Value>,
+                /// The newest signing request version the device's build reads (#821). Outside
+                /// every signed payload, like `fee_from`: a report, ignored by an older coordinator.
+                /// NOT authenticated: whoever can register for the seat can set or clear it, so it
+                /// is a hint, never a guarantee. Absent clears the seat's report. Nothing reads it yet.
+                #[serde(default)]
+                reads_sign_request: Option<serde_json::Value>,
             }
             let req: Req = match serde_json::from_slice(body) {
                 Ok(r) => r,
@@ -412,6 +430,23 @@ fn handle_request(
                         return resp(
                             400,
                             json!({ "error": "fee_from must be a block height" }).to_string(),
+                        )
+                    }
+                },
+            };
+            let reads_sign_request = match &req.reads_sign_request {
+                None | Some(serde_json::Value::Null) => None,
+                Some(v) => match v
+                    .as_u64()
+                    .and_then(|n| u16::try_from(n).ok())
+                    .filter(|&n| n > 0)
+                {
+                    Some(n) => Some(n),
+                    None => {
+                        return resp(
+                            400,
+                            json!({ "error": "reads_sign_request must be a version number" })
+                                .to_string(),
                         )
                     }
                 },
@@ -469,6 +504,7 @@ fn handle_request(
                         write_pub: req.write_pub.as_deref(),
                         proof: proof.as_ref(),
                         fee_from,
+                        reads_sign_request,
                     };
                     match seats::offer_device(&cfg.vaults_dir, &reg, read_token, &claim) {
                         Ok(seats::DeviceOutcome::NeedsReadKey) => resp(
@@ -2306,7 +2342,7 @@ fn relays_from(raw: &str) -> Vec<String> {
 
 /// The `kind` a sealed viewing-key response carries, so a reader tells an envelope from the
 /// plaintext it replaced without guessing (#481).
-const SEALED_UFVK_KIND: &str = "konclave-ufvk-sealed";
+use konclave_seal::formats::UFVK_V1 as SEALED_UFVK_KIND;
 
 /// A vault registration, as the coordinator will act on it.
 struct Registration {
@@ -2577,6 +2613,15 @@ fn parse_registration(body: &[u8]) -> Result<Registration, Resp> {
             json!({ "error": "group_key must be 64 hex chars" }).to_string(),
         ));
     }
+    // #590. The shape is not enough: a key that is not a point a vault can have would reach the
+    // engine, and once counted it holds a place under the new-vault limits. Refused here, before
+    // admission counts it, by the rule the package check uses.
+    if !orchestrator::helper::is_registrable_group_key(&req.group_key) {
+        return Err(resp(
+            400,
+            json!({ "error": "group_key is not a valid vault key" }).to_string(),
+        ));
+    }
     // The creation gate lives HERE and nowhere else: this function is the one the handler, admission
     // and `serve` all read (#558), so there is no second copy of the rule to fall out of step.
     let min = creation_min();
@@ -2592,7 +2637,16 @@ fn parse_registration(body: &[u8]) -> Result<Registration, Resp> {
     if (req.threshold == 0) != (req.total == 0) || req.threshold > req.total {
         return Err(resp(
             400,
-            json!({ "error": "threshold must be between 1 and total" }).to_string(),
+            json!({ "error": "threshold must be between 2 and total" }).to_string(),
+        ));
+    }
+    // #589. A quorum of one is a vault any single member spends alone, and frost-core refuses fewer
+    // than 2 signers, so no proposal of it could ever be signed. 0/0 passes this check; an older client
+    // that sends it is refused by the creation gate above.
+    if req.threshold == 1 {
+        return Err(resp(
+            400,
+            json!({ "error": "a vault needs at least 2 approvals" }).to_string(),
         ));
     }
     // #821. The app offers at most this many seats, and the signing request is sized for it: a vault
@@ -3290,6 +3344,30 @@ use orchestrator::helper::set_read_key;
 
 #[cfg(test)]
 mod tests {
+    /// A sealed viewing-key answer that cannot be serialised is a 500, never the plaintext answer.
+    /// Not reachable with today's envelope; the arm is tested with a value serde_json refuses.
+    #[test]
+    fn a_sealed_answer_that_cannot_be_serialised_is_a_500_not_plaintext() {
+        let refused: std::collections::HashMap<(u8, u8), u8> = [((1, 2), 3)].into();
+        let r = sealed_answer(&refused);
+        assert_eq!(r.status, 500);
+        assert!(!r.body.contains("uview"), "no viewing key in the body");
+        let ok = sealed_answer(&serde_json::json!({ "kind": "k" }));
+        assert_eq!(ok.status, 200);
+        assert_eq!(ok.body, r#"{"kind":"k"}"#);
+    }
+
+    /// A key a vault can have (#590), from `n`: the point `n·G`, or its negation when that one has
+    /// the even y, so distinct small `n` give distinct keys. `0` is the identity, which is not one.
+    fn point_key(n: u64) -> String {
+        use pasta_curves::group::{Group, GroupEncoding};
+        let p = pasta_curves::pallas::Point::generator() * pasta_curves::pallas::Scalar::from(n);
+        let mut b = p.to_bytes();
+        if b[31] & 0x80 != 0 {
+            b = (-p).to_bytes();
+        }
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    }
 
     /// No answer of the coordinator may be kept by the browser's HTTP cache. Its private reads
     /// (proposals, ledger, transactions, members, the viewing key) are fetched under URLs that carry
@@ -6297,6 +6375,16 @@ mod tests {
             inner.contains("uviewtest1sealufvk") && inner.contains("3400000"),
             "the key AND the scan floor are inside: {inner}"
         );
+
+        // The helper's writer and the one reader agree on the payload's field names: renaming a
+        // field on either side turns the answer malformed, and this goes red.
+        use konclave_seal::ufvk::{read_answer, Answer, Keys};
+        let keys = Keys {
+            ufvk: "uviewtest1sealufvk".into(),
+            birthday: Some(3_400_000),
+        };
+        assert_eq!(read_answer(None, &before.body), Answer::Plain(keys.clone()));
+        assert_eq!(read_answer(Some(&dk), &after.body), Answer::Sealed(keys));
     }
 
     #[test]
@@ -6354,6 +6442,18 @@ mod tests {
             good.body.contains("3400000"),
             "and the scan floor, or the rebuilt wallet sees nothing: {}",
             good.body
+        );
+        // No device is registered here, so the route still writes the registry's version 0 of the
+        // answer: plaintext, with no `kind` (#642).
+        let j: serde_json::Value = serde_json::from_str(&good.body).unwrap();
+        assert!(j.get("kind").is_none(), "{}", good.body);
+        let v0 =
+            &konclave_seal::formats::spec(konclave_seal::formats::Family::UfvkAnswer).versions[0];
+        assert_eq!((v0.number, v0.kind), (0, None));
+        assert!(
+            konclave_seal::formats::spec(konclave_seal::formats::Family::UfvkAnswer)
+                .produced
+                .contains(&0)
         );
 
         // The OPEN read still withholds it, so this adds a door rather than widening one.
@@ -7079,6 +7179,121 @@ mod tests {
         );
     }
 
+    /// #821: what a seat says it reads is stored on that seat's record, beside its fee
+    /// report and apart from it, cleared by a registration without it, and refused when malformed.
+    /// Nothing reads it yet.
+    #[test]
+    fn read_version_report_is_stored_per_seat_apart_from_the_fee_and_refused_when_malformed() {
+        let gk = "58".repeat(32);
+        let st = HelperState::new();
+        seed(&st, &gk);
+        let c = cfg();
+        let _ = std::fs::remove_dir_all(c.vaults_dir.join(&gk));
+        let call = |b: Vec<u8>| handle(&st, &c, &Method::Post, "/api/vault/devicekey", &b);
+        let reads = |seat: u16| {
+            orchestrator::helper::load_device_records(&c.vaults_dir, &gk)
+                .unwrap()
+                .into_iter()
+                .find(|r| r.seat == Some(seat))
+                .and_then(|r| r.reads_sign_request)
+        };
+        let fees = || orchestrator::helper::seat_fee_reports(&c.vaults_dir, &gk, 3).unwrap();
+        let (a, b) = ("aa".repeat(32), "bb".repeat(32));
+
+        let r = call(seat_body(&gk, &a, 1, r#","reads_sign_request":2"#));
+        assert_eq!(r.status, 200, "{}", r.body);
+        assert_eq!(call(seat_body(&gk, &b, 2, "")).status, 200);
+        assert_eq!((reads(1), reads(2)), (Some(2), None));
+
+        // Each field speaks for itself: a fee report alone clears what the seat reads, and back.
+        call(seat_body(&gk, &a, 1, r#","fee_from":3590000"#));
+        assert_eq!((reads(1), fees()[0]), (None, Some(3_590_000)));
+        let both = call(seat_body(
+            &gk,
+            &a,
+            1,
+            r#","fee_from":3590000,"reads_sign_request":2"#,
+        ));
+        assert!(both.body.contains("\"added\":false"), "{}", both.body);
+        assert_eq!((reads(1), fees()[0]), (Some(2), Some(3_590_000)));
+
+        for bad in [
+            "0",
+            "-1",
+            "2.5",
+            "65536",
+            "65537",
+            r#""2""#,
+            "true",
+            "[2]",
+            r#"{"v":2}"#,
+        ] {
+            let r = call(seat_body(
+                &gk,
+                &a,
+                1,
+                &format!(r#","reads_sign_request":{bad}"#),
+            ));
+            assert_eq!(r.status, 400, "reads_sign_request {bad}: {}", r.body);
+        }
+        assert_eq!(reads(1), Some(2), "a refused body changes nothing");
+
+        // No seat named: writes and clears nothing.
+        let no_seat = |extra: &str| {
+            format!(r#"{{"group_key":"{gk}","device_pub":"{a}"{extra}}}"#).into_bytes()
+        };
+        assert_eq!(call(no_seat(r#","reads_sign_request":3"#)).status, 200);
+        assert_eq!(call(no_seat("")).status, 200);
+        assert_eq!(reads(1), Some(2));
+
+        // The largest version fits; null is the same as absent.
+        call(seat_body(&gk, &a, 1, r#","reads_sign_request":65535"#));
+        assert_eq!(reads(1), Some(65535));
+        assert_eq!(
+            call(seat_body(&gk, &a, 1, r#","reads_sign_request":null"#)).status,
+            200
+        );
+        assert_eq!(reads(1), None);
+    }
+
+    /// VERSION MATRIX for #821: a rollback to a coordinator without the field (the `DeviceRecord`
+    /// of staging f7cc7a43, frozen) still reads the registry, and the field rides in no signed
+    /// payload.
+    #[test]
+    fn a_coordinator_without_the_read_version_field_reads_the_registry_and_it_is_unsigned() {
+        #[derive(Deserialize, Debug, PartialEq)]
+        struct FrozenRecord {
+            comms: String,
+            #[serde(default)]
+            seat: Option<u16>,
+            #[serde(default)]
+            write: Option<String>,
+            #[serde(default)]
+            fee_from: Option<u32>,
+        }
+        let gk = "59".repeat(32);
+        let st = HelperState::new();
+        seed(&st, &gk);
+        let c = cfg();
+        let _ = std::fs::remove_dir_all(c.vaults_dir.join(&gk));
+        let a = "aa".repeat(32);
+        let r = handle(
+            &st,
+            &c,
+            &Method::Post,
+            "/api/vault/devicekey",
+            &seat_body(&gk, &a, 1, r#","reads_sign_request":2"#),
+        );
+        assert_eq!(r.status, 200, "{}", r.body);
+        let file =
+            std::fs::read_to_string(c.vaults_dir.join(&gk).join("device-keys.json")).unwrap();
+        assert!(file.contains("\"reads_sign_request\":2"), "{file}");
+        let read: Vec<FrozenRecord> = serde_json::from_str(&file).expect("the older one reads it");
+        assert_eq!(read[0].seat, Some(1));
+        let seal = include_str!("../../konclave-seal/src/share_sig.rs");
+        assert!(!seal.contains("reads_sign_request"));
+    }
+
     #[test]
     fn unknown_route_is_404() {
         let st = HelperState::new();
@@ -7457,13 +7672,69 @@ mod tests {
             br#"{"group_key":"aa","threshold":4,"total":3}"#.as_slice(),
         ];
         for body in bad {
-            let key = "a".repeat(64);
+            let key = point_key(9);
             let b = String::from_utf8(body.to_vec())
                 .unwrap()
                 .replace("\"aa\"", &format!("\"{key}\""));
             let r = handle(&st, &cfg(), &Method::Post, "/api/vault", b.as_bytes());
             assert_eq!(r.status, 400, "an unusable quorum must not register: {b}");
         }
+    }
+
+    /// #589. A quorum of one is refused at registration (any member could spend alone, and frost-core
+    /// signs nothing below 2), for every vault size; 0/0 from an older client and 2-of-2 still pass.
+    #[test]
+    fn a_quorum_of_one_is_refused_and_two_or_the_legacy_zero_is_not() {
+        let body = |t: u16, n: u16| {
+            format!(
+                r#"{{"group_key":"{}","threshold":{t},"total":{n}}}"#,
+                point_key(9)
+            )
+        };
+        for n in 1..=5 {
+            let r = parse_registration(body(1, n).as_bytes())
+                .err()
+                .unwrap_or_else(|| panic!("1-of-{n} must be refused"));
+            assert_eq!(r.status, 400, "1-of-{n}");
+            assert!(r.body.contains("at least 2 approvals"), "{}", r.body);
+        }
+        for (t, n) in [(0, 0), (2, 2), (2, 3)] {
+            assert!(
+                parse_registration(body(t, n).as_bytes()).is_ok(),
+                "{t}-of-{n}"
+            );
+        }
+    }
+
+    /// #590. A key of the right shape that no vault can have is refused with a 400 that names the key,
+    /// before the creation gate, the quorum or anything else is read.
+    #[test]
+    fn a_registration_key_that_is_not_a_vault_key_is_refused() {
+        let mut odd = konclave_seal::hex::decode_exact::<32>(&point_key(9)).unwrap();
+        odd[31] |= 0x80;
+        let odd: String = odd.iter().map(|x| format!("{x:02x}")).collect();
+        for key in [
+            "00".repeat(32),
+            odd,
+            "ff".repeat(32),
+            "01000000ed302d991bf94c09fc98462200000000000000000000000000000040".to_string(),
+        ] {
+            let body = format!(r#"{{"group_key":"{key}","threshold":2,"total":3}}"#);
+            let r = parse_registration(body.as_bytes())
+                .err()
+                .unwrap_or_else(|| panic!("{key} must be refused"));
+            assert_eq!(r.status, 400, "{key}");
+            assert!(
+                r.body.contains("not a valid vault key"),
+                "{key}: {}",
+                r.body
+            );
+        }
+        let real = format!(
+            r#"{{"group_key":"{}","threshold":2,"total":3}}"#,
+            point_key(9)
+        );
+        assert!(parse_registration(real.as_bytes()).is_ok());
     }
 
     /// #821: the signing request is sized for at most `MAX_SEATS` devices, so no vault has more seats.
@@ -7473,7 +7744,7 @@ mod tests {
         let body = |total: u16| {
             format!(
                 r#"{{"group_key":"{}","threshold":2,"total":{total}}}"#,
-                "a".repeat(64)
+                point_key(9)
             )
         };
         assert!(parse_registration(body(max).as_bytes()).is_ok());
@@ -8160,8 +8431,11 @@ mod tests {
     const T0: i64 = 1_800_000_000;
 
     fn register_body(n: u32, threshold: u16, total: u16) -> Vec<u8> {
-        format!(r#"{{"group_key":"{n:064x}","name":"v","threshold":{threshold},"total":{total}}}"#)
-            .into_bytes()
+        format!(
+            r#"{{"group_key":"{}","name":"v","threshold":{threshold},"total":{total}}}"#,
+            point_key(n.into())
+        )
+        .into_bytes()
     }
 
     fn registering(
@@ -8178,7 +8452,7 @@ mod tests {
     #[test]
     fn a_vault_the_coordinator_already_knows_is_never_counted() {
         let (l, st) = (admission::Limits::new(), HelperState::new());
-        let known = format!("{:064x}", 7);
+        let known = point_key(7);
         seed(&st, &known);
         let body = format!(r#"{{"group_key":"{known}","threshold":2,"total":3}}"#);
         for i in 0..200 {
@@ -8210,8 +8484,11 @@ mod tests {
             register_body(1, 3, 2), // threshold above total
             register_body(2, 0, 3), // a quorum of zero
             register_body(3, 2, 0), // a total of zero
-            format!(r#"{{"group_key":"{:064x}","name":7}}"#, 4).into_bytes(),
-            format!(r#"{{"group_key":"{:064x}","threshold":70000}}"#, 5).into_bytes(),
+            register_body(6, 1, 3), // a quorum of one (#589)
+            br#"{"group_key":"0000000000000000000000000000000000000000000000000000000000000000","threshold":2,"total":3}"#.to_vec(), // the identity (#590)
+            br#"{"group_key":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","threshold":2,"total":3}"#.to_vec(), // not a vault key (#590)
+            format!(r#"{{"group_key":"{}","name":7}}"#, point_key(4)).into_bytes(),
+            format!(r#"{{"group_key":"{}","threshold":70000}}"#, point_key(5)).into_bytes(),
         ];
         for body in &refused_by_the_handler {
             // The premise, checked rather than assumed: the handler does refuse each of these.
@@ -8565,7 +8842,8 @@ mod tests {
         let limits = admission::Limits::new();
         for n in 0..20u32 {
             let body = format!(
-                r#"{{"group_key":"{n:064x}","vault":"decoy","name":"v","threshold":2,"total":2}}"#
+                r#"{{"group_key":"{}","vault":"decoy","name":"v","threshold":2,"total":2}}"#,
+                point_key(u64::from(n) + 1)
             );
             let r = serve(
                 &st,
@@ -10221,8 +10499,8 @@ mod tests {
             let hexish = format!("{i:0>63x}{}", "z".repeat(64 * 1024));
             let bodies = [
                 json!({ "group_key": hexish }).to_string(),
-                json!({ "group_key": format!("{i:064x}"), "threshold": 3, "total": 2 }).to_string(),
-                json!({ "group_key": format!("{i:064x}"), "threshold": 1, "total": 0 }).to_string(),
+                json!({ "group_key": point_key(i + 1), "threshold": 3, "total": 2 }).to_string(),
+                json!({ "group_key": point_key(i + 1), "threshold": 1, "total": 0 }).to_string(),
                 "not json".to_string(),
             ];
             for body in &bodies {
@@ -11298,7 +11576,11 @@ mod tests {
 
     fn body_with_cp(n: u32, cp: Option<&str>) -> Vec<u8> {
         let cp = cp.map_or(String::new(), |c| format!(r#","cp":{c}"#));
-        format!(r#"{{"group_key":"{n:064x}","name":"v","threshold":2,"total":3{cp}}}"#).into_bytes()
+        format!(
+            r#"{{"group_key":"{}","name":"v","threshold":2,"total":3{cp}}}"#,
+            point_key(n.into())
+        )
+        .into_bytes()
     }
 
     /// The constant ships at `4`: this is the one test that changes when the number does. Everything
@@ -11385,7 +11667,7 @@ mod tests {
     #[test]
     fn a_known_key_without_cp_is_refused_below_the_minimum() {
         let st = HelperState::new();
-        let id = format!("{:064x}", 7);
+        let id = point_key(7);
         seed(&st, &id);
         let body = body_with_cp(7, None);
         let no_minimum = handle(&st, &cfg(), &Method::Post, "/api/vault", &body);
@@ -11449,7 +11731,7 @@ mod tests {
             "null",
         ];
         for (i, shape) in shapes.iter().enumerate() {
-            let body = body_with_cp(i as u32, Some(shape));
+            let body = body_with_cp(i as u32 + 1, Some(shape));
             let a = parse_registration(&body).ok().expect("accepted at 0");
             assert_eq!(a.cp, None, "{shape}");
             with_creation_min(2, || {
@@ -11473,7 +11755,7 @@ mod tests {
     #[test]
     fn a_refused_registration_takes_no_lock_and_does_not_queue() {
         let st = HelperState::new();
-        let known = format!("{:064x}", 0x77);
+        let known = point_key(0x77);
         seed(&st, &known);
         let c = cfg();
         let locks = concurrency::VaultLocks::new();
@@ -11563,7 +11845,7 @@ mod tests {
             "fake-devtool",
             "#!/bin/sh\ncase \"$4\" in\n  init-fvk) mkdir -p \"$3\"; printf 'network = \"main\"\\nbirthday = 3400000\\n' > \"$3/keys.toml\" ;;\n  list-addresses) echo 'Account AccountUuid(11111111-1111-1111-1111-111111111111)' ;;\nesac\n",
         );
-        let id = format!("{:064x}", 0x5151);
+        let id = point_key(0x5151);
         let r = handle(
             &st,
             &c,
@@ -11628,7 +11910,7 @@ mod tests {
             "fake-devtool",
             "#!/bin/sh\ncase \"$4\" in\n  init-fvk) mkdir -p \"$3\"; if [ -e \"$3/keys.toml\" ]; then echo 'File exists' >&2; exit 1; fi; printf 'network = \"main\"\\nbirthday = 3400000\\n' > \"$3/keys.toml\"; if [ -e \"$(dirname \"$0\")/block-registration\" ]; then mkdir -p \"$(dirname \"$3\")/registration.json\"; fi ;;\n  list-addresses) echo 'Account AccountUuid(11111111-1111-1111-1111-111111111111)' ;;\nesac\n",
         );
-        let id = format!("{:064x}", 0x6161);
+        let id = point_key(0x6161);
         let blocker = c.vaults_dir.join(&id).join("registration.json");
         std::fs::write(dir.join("block-registration"), "").unwrap();
 
@@ -11664,7 +11946,7 @@ mod tests {
         assert!(orchestrator::helper::load_registration(&c.vaults_dir, &id).is_some());
 
         // Three leftovers from earlier attempts: the next one is refused with the other code.
-        let id2 = format!("{:064x}", 0x6262);
+        let id2 = point_key(0x6262);
         for n in 1..=3 {
             std::fs::create_dir_all(
                 c.vaults_dir
@@ -11761,7 +12043,7 @@ mod tests {
             "fake-devtool",
             "#!/bin/sh\ncase \"$4\" in\n  init-fvk) echo 'engine says no' >&2; exit 1 ;;\nesac\n",
         );
-        let id = format!("{:064x}", 0x7171);
+        let id = point_key(0x7171);
         let r = handle(
             &st,
             &c,
@@ -11812,7 +12094,7 @@ mod tests {
                 "#!/bin/sh\ncase \"$4\" in\n  init-fvk) sleep 0.3; mkdir -p \"$3\" || exit 1; set -C; if ! printf 'network = \"main\"\\nbirthday = 3400000\\n' > \"$3/keys.toml\" 2>/dev/null; then echo 'File exists' >&2; exit 1; fi ;;\n  list-addresses) [ -e \"$3/keys.toml\" ] || { echo 'no wallet' >&2; exit 1; }; echo 'Account AccountUuid(11111111-1111-1111-1111-111111111111)' ;;\nesac\n",
             );
             let n = 0x7b00 + round;
-            let id = format!("{n:064x}");
+            let id = point_key(n.into());
             let locks = concurrency::VaultLocks::new();
             let limits = admission::Limits::new();
             let barrier = std::sync::Barrier::new(2);
@@ -12057,7 +12339,7 @@ mod tests {
             br#"{"group_key":"short"}"#.to_vec(),
             register_body(1, 3, 2),
             register_body(2, 0, 3),
-            format!(r#"{{"group_key":"{:064x}","name":7}}"#, 4).into_bytes(),
+            format!(r#"{{"group_key":"{}","name":7}}"#, point_key(4)).into_bytes(),
         ];
         for body in &bodies {
             let direct = handle(&st, &c, &Method::Post, "/api/vault", body);
@@ -12296,6 +12578,29 @@ mod tests {
                 assert_eq!(code(&r), "bundle_invalid", "{}", r.body);
             }
             assert!(!c.vaults_dir.join(hex(&v.id)).exists());
+        }
+
+        /// At the shipped minimum, a key no vault can have is answered as such, before the creation
+        /// gate reads the bundle: not as a package that is not well formed, which is what the
+        /// count said before #590. No vault folder is created.
+        #[test]
+        fn at_the_shipped_minimum_a_key_no_vault_can_have_is_named_before_the_bundle() {
+            with_creation_min(MIN_CREATION, || {
+                let v = vault(2, 3);
+                let (st, c) = (HelperState::new(), coordinator("odd-key", &v));
+                let good = [proof(&v, 1, &READ_KEY), proof(&v, 2, &READ_KEY)];
+                let mut odd = v.id;
+                odd[31] |= 0x80;
+                let mut b: serde_json::Value = serde_json::from_slice(&body(&v, &good)).unwrap();
+                b["cp"] = json!(MIN_CREATION);
+                b["group_key"] = json!(hex(&odd));
+                let r = post(&st, &c, b.to_string().as_bytes());
+                assert_eq!(r.status, 400, "{}", r.body);
+                assert_ne!(code(&r), "bundle_invalid", "{}", r.body);
+                assert!(r.body.contains("not a valid vault key"), "{}", r.body);
+                assert!(!c.vaults_dir.join(hex(&odd)).exists());
+                assert!(!st.contains(&hex(&odd)));
+            });
         }
 
         #[test]
@@ -12662,6 +12967,16 @@ mod tests {
             assert_eq!(sealed.status, 200, "{}", sealed.body);
             assert!(sealed.body.contains("boxes"), "{}", sealed.body);
             assert!(!sealed.body.contains("uview"), "{}", sealed.body);
+            // The kind the route wrote is the registry's produced version of the answer family.
+            let j: serde_json::Value = serde_json::from_str(&sealed.body).unwrap();
+            let kind = j["kind"].as_str().unwrap();
+            assert_eq!(
+                konclave_seal::formats::parse_kind(kind),
+                konclave_seal::formats::Kind::Known {
+                    family: konclave_seal::formats::Family::UfvkAnswer,
+                    version: 1
+                }
+            );
 
             std::fs::remove_file(c.vaults_dir.join(&id).join("device-keys.json")).unwrap();
             let none = with(&st, &c, &Method::Get, &path, b"", Some(&token()));

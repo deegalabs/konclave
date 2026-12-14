@@ -36,31 +36,38 @@ fn err(what: &str, detail: impl Into<String>) -> ToolError {
     ToolError::parse(what, detail.into())
 }
 
-/// A directory wiped (recursively) when this guard drops, so the cleartext configs never
-/// outlive the ceremony, even on panic (audit C3).
-struct DirGuard(std::path::PathBuf);
-impl Drop for DirGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+/// The vault's directory `{vaults_dir}/{slug}-{id}`: new, 0700, never reused, in a `vaults_dir`
+/// (made 0700 if missing) checked first, so no other user can replace it ([`parent_rule`]).
+fn new_vault_dir(vaults_dir: &str, slug: &str, id: &str) -> Result<String, ToolError> {
+    secrets::create_private_dir(std::path::Path::new(vaults_dir), true).map_err(ToolError::Io)?;
+    check_vaults_dir(vaults_dir)?;
+    let vdir = format!("{vaults_dir}/{slug}-{id}");
+    secrets::create_private_dir(std::path::Path::new(&vdir), false).map_err(ToolError::Io)?;
+    Ok(vdir)
 }
 
-/// A fresh 0700 directory in tmpfs (`/dev/shm`, never touches disk) when available, else the
-/// OS temp dir - for the transient cleartext frost-client configs (C3).
-fn make_tmpfs_dir() -> Result<std::path::PathBuf, ToolError> {
-    let base = if std::path::Path::new("/dev/shm").is_dir() {
-        std::path::PathBuf::from("/dev/shm")
-    } else {
-        std::env::temp_dir()
-    };
-    let dir = base.join(format!("konclave-dkg-{}", short_id()));
-    std::fs::create_dir_all(&dir).map_err(ToolError::Io)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+/// No other user can rename entries of a directory with this owner and mode: it is ours (`me`) or
+/// root's, and not writable by group or others unless sticky. Only `vaults_dir` itself is checked,
+/// not its ancestors, and for a link only what it points to.
+fn parent_rule(owner: u32, mode: u32, me: u32) -> bool {
+    (owner == me || owner == 0) && (mode & 0o022 == 0 || mode & 0o1000 != 0)
+}
+
+#[cfg(unix)]
+fn check_vaults_dir(vaults_dir: &str) -> Result<(), ToolError> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata(vaults_dir).map_err(ToolError::Io)?;
+    // SAFETY: geteuid takes no arguments, has no preconditions and cannot fail.
+    if parent_rule(m.uid(), m.mode(), unsafe { libc::geteuid() }) {
+        return Ok(());
     }
-    Ok(dir)
+    let why = format!("{vaults_dir} (mode {:o}) lets others replace a vault's directory: own it, then chmod g-w,o-w it", m.mode() & 0o7777);
+    Err(err("dkg", why))
+}
+
+#[cfg(not(unix))]
+fn check_vaults_dir(_vaults_dir: &str) -> Result<(), ToolError> {
+    Ok(())
 }
 
 /// A quorum the signing library accepts: frost-core refuses `min_signers < 2` (#589). The UI's
@@ -104,16 +111,17 @@ pub fn create_vault_dkg(
             }
         })
         .collect();
-    let vdir = format!("{vaults_dir}/{slug}-{}", short_id());
-    std::fs::create_dir_all(&vdir).map_err(ToolError::Io)?;
-    // C3: the cleartext configs (which hold the raw share) live ONLY in tmpfs and are wiped
-    // when `_cfg_guard` drops - even on panic. The durable vault dir gets only the sealed
+    let vdir = new_vault_dir(vaults_dir, &slug, &short_id()?)?;
+    // C3: the cleartext configs (which hold the raw share) live ONLY in a private directory in
+    // tmpfs (the temp dir where there is no /dev/shm), made by the shared rule in `secrets` and
+    // wiped when `cfg_dir` drops - even on panic. The durable vault dir gets only the sealed
     // outputs + the view-only wallet.
-    let tmp_cfg_dir = make_tmpfs_dir()?;
-    let _cfg_guard = DirGuard(tmp_cfg_dir.clone());
+    let cfg_dir =
+        secrets::PrivateDir::create("konclave-dkg-").map_err(|e| err("secrets", e.to_string()))?;
     let configs: Vec<String> = (0..n)
         .map(|i| {
-            tmp_cfg_dir
+            cfg_dir
+                .path()
                 .join(format!("m{i}.toml"))
                 .to_string_lossy()
                 .into_owned()
@@ -230,9 +238,9 @@ pub fn create_vault_dkg(
         let plaintext = zeroize::Zeroizing::new(std::fs::read(cfg).map_err(ToolError::Io)?);
         let blob = secrets::seal(&plaintext, &key).map_err(|e| err("secrets", e.to_string()))?;
         // The sealed output lands in the DURABLE vault dir; the tmpfs cleartext is removed
-        // now (best-effort) and again by `_cfg_guard` on drop (C3).
+        // now (best-effort) and again by `cfg_dir` on drop (C3).
         let sealed = format!("{vdir}/m{i}.toml.sealed");
-        std::fs::write(&sealed, &blob).map_err(ToolError::Io)?;
+        secrets::write_private(std::path::Path::new(&sealed), &blob).map_err(ToolError::Io)?;
         let _ = std::fs::remove_file(cfg);
         members.push((nm.clone(), pk_of(nm)?, sealed));
     }
@@ -362,15 +370,86 @@ fn parse_group_pubkey(out: &str) -> Result<String, ToolError> {
         .ok_or_else(|| err("dkg", "groups output missing 'Public key'"))
 }
 
-fn short_id() -> String {
-    let mut b = [0u8; 4];
-    let _ = getrandom::getrandom(&mut b);
-    b.iter().map(|x| format!("{x:02x}")).collect()
+/// A random hex suffix (64 bits) for the vault's directory. An error when the OS RNG fails, so two
+/// ceremonies never share an all-zero directory (#1044).
+fn short_id() -> Result<String, ToolError> {
+    crate::secrets::random_hex(8).map_err(|e| ToolError::Io(std::io::Error::other(e.to_string())))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_ceremony_suffix_needs_randomness() {
+        // #1044: a failed RNG used to give "00000000", so two ceremonies shared a directory.
+        assert!(crate::secrets::with_failing_rng(super::short_id).is_err());
+        assert_eq!(super::short_id().unwrap().len(), 16);
+    }
+
     use super::*;
+
+    #[test]
+    fn a_vault_directory_that_already_exists_is_refused_untouched() {
+        let tmp = secrets::PrivateDir::create("konclave-test-vdir-").unwrap();
+        let base = tmp.path().join("vaults");
+        let vaults = base.to_string_lossy().into_owned();
+        // A fresh one is made, 0700, with its parent.
+        let made = new_vault_dir(&vaults, "fund", "aaaa0001").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&made).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        // One already there is refused and left as it was.
+        let theirs = format!("{made}/m0.toml.sealed");
+        std::fs::write(&theirs, b"theirs").unwrap();
+        assert!(new_vault_dir(&vaults, "fund", "aaaa0001").is_err());
+        assert_eq!(std::fs::read(&theirs).unwrap(), b"theirs");
+        // A vaults_dir others can write to (no sticky bit) is refused before anything is made in it.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let open = std::fs::Permissions::from_mode(0o777);
+            std::fs::set_permissions(&base, open).unwrap();
+            assert!(new_vault_dir(&vaults, "fund", "aaaa0002").is_err());
+            assert!(!base.join("fund-aaaa0002").exists());
+            let sticky = std::fs::Permissions::from_mode(0o1777);
+            std::fs::set_permissions(&base, sticky).unwrap();
+            assert!(new_vault_dir(&vaults, "fund", "aaaa0003").is_ok());
+        }
+    }
+
+    #[test]
+    fn a_vaults_dir_another_user_could_rename_in_is_refused() {
+        assert!(parent_rule(1000, 0o40700, 1000));
+        assert!(parent_rule(0, 0o41777, 1000)); // /tmp
+        assert!(!parent_rule(1001, 0o41777, 1000)); // someone else's, sticky
+        assert!(!parent_rule(1000, 0o40770, 1000) && !parent_rule(1000, 0o40757, 1000));
+    }
+
+    #[test]
+    fn the_ceremony_makes_its_directories_only_through_the_shared_rule() {
+        let src = include_str!("dkg.rs");
+        let prod = src.split("#[cfg(test)]\nmod tests {").next().unwrap();
+        for banned in [
+            "set_permissions",
+            "fs::write(",
+            "create_dir(",
+            "DirBuilder",
+            "File::create",
+            "File::options",
+            "OpenOptions",
+            "fs::copy(",
+            "fs::rename(",
+            "use std::fs",
+            "create_dir_all(",
+        ] {
+            assert!(!prod.contains(banned), "dkg.rs must not use {banned}");
+        }
+        assert!(prod.contains("let vdir = new_vault_dir(vaults_dir, &slug, &short_id()?)?;"));
+        assert!(prod.contains("secrets::PrivateDir::create(\"konclave-dkg-\")"));
+        assert!(prod.contains("secrets::write_private("));
+    }
 
     #[test]
     fn quorum_floor_is_two_and_the_roster_cap_is_32() {

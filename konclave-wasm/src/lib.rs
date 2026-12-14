@@ -257,6 +257,7 @@ pub mod ceremony {
     use frost::round2::SignatureShare;
     use frost::{Identifier, SigningPackage, VerifyingKey};
     use rerandomized::RandomizedParams;
+    use zeroize::Zeroize;
 
     type E = String;
     fn e<T: core::fmt::Display>(x: T) -> E {
@@ -295,8 +296,10 @@ pub mod ceremony {
             NonceSlot(Some(nonces))
         }
 
-        /// Run `sign` with the nonce and, only if it returns a share, drop the nonce (frost-core
-        /// zeroizes `SigningNonces` on drop).
+        /// Run `sign` with the nonce and, only if it returns a share, wipe the nonce. The slot is
+        /// wiped with the zeroize crate's `Option` impl, which overwrites the slot's bytes with
+        /// volatile writes, so the wipe does not rest on frost-core's own `Nonce::zeroize` (a plain
+        /// store, ZcashFoundation/frost#1110). Copies made while signing are not covered.
         fn sign_once(
             &mut self,
             sign: impl FnOnce(&SigningNonces) -> Result<SignatureShare, E>,
@@ -306,8 +309,20 @@ pub mod ceremony {
                 .as_ref()
                 .ok_or_else(|| NONCE_ALREADY_USED.to_string())?;
             let share = sign(nonces)?;
-            self.0 = None;
+            self.0.zeroize();
             Ok(share.serialize())
+        }
+    }
+
+    /// A nonce that never produced a share is wiped the same way when the slot is dropped. This is
+    /// a best effort: when JS frees the handle, the value can be moved out of its heap box before it
+    /// is dropped, and the box's own bytes are not reached. A spent slot is already wiped, so it is
+    /// left alone.
+    impl Drop for NonceSlot {
+        fn drop(&mut self) {
+            if self.0.is_some() {
+                self.0.zeroize();
+            }
         }
     }
 
@@ -1187,6 +1202,7 @@ pub mod creation {
     use frost::keys::dkg::{part1, part2, round1, round2};
     use frost::Identifier;
     use seal::share_sig;
+    use zeroize::{Zeroize, Zeroizing};
 
     type E = String;
     fn e<T: core::fmt::Display>(x: T) -> E {
@@ -1284,6 +1300,28 @@ pub mod creation {
         group_vk: Vec<u8>,
         /// One certificate per seat, set once, and the bundle is built only from this.
         certificates: BTreeMap<u16, share_sig::SeatProof>,
+    }
+
+    /// The DKG secrets this device holds are wiped with volatile writes when the creation is
+    /// dropped, which for the browser is when JS frees the `CreationSession`: the round-1 and
+    /// round-2 secret packages, the round-2 shares other seats sent it, and its own serialized key
+    /// package. Best effort, as in `NonceSlot`: the handle's own heap bytes are not reached, nor
+    /// the frost-core values this crate decodes along the way (the packages read in `part2` and
+    /// `add_round2`, the key package built in round 3), whose own `Zeroize` impls are plain stores
+    /// (ZcashFoundation/frost#1110). The round-1 coefficients are wiped by the zeroize crate's `Vec`
+    /// impl, whose volatile overwrite of the whole buffer holds for the exact version
+    /// `Cargo.toml` pins. A spent `Option` is left alone.
+    impl Drop for Creation {
+        fn drop(&mut self) {
+            if self.r1_secret.is_some() {
+                self.r1_secret.zeroize();
+            }
+            if self.r2_secret.is_some() {
+                self.r2_secret.zeroize();
+            }
+            self.r2_in.values_mut().for_each(Zeroize::zeroize);
+            self.key_package.zeroize();
+        }
     }
 
     /// What a seat's certificate came to.
@@ -1587,7 +1625,8 @@ pub mod creation {
                     continue;
                 }
                 let pkg = outgoing.get(&id(*seat)?).ok_or("missing round-2 package")?;
-                let bytes = pkg.serialize().map_err(e)?;
+                // The serialized package is the other seat's secret share: wiped once sealed.
+                let bytes = Zeroizing::new(pkg.serialize().map_err(e)?);
                 out.push((
                     *seat,
                     seal::seal(&m.enc_pub, &bytes, &aad("r2", self.my_seat, *seat))?,
@@ -1607,7 +1646,13 @@ pub mod creation {
             {
                 return Err("round 2 box from an unknown or repeated seat".into());
             }
-            let opened = seal::open(&self.device, sealed, &aad("r2", from, self.my_seat))?;
+            // The opened box is this seat's share of the sender's polynomial: wiped if it is refused
+            // below, and moved (not copied) into `r2_in` if it is kept.
+            let mut opened = Zeroizing::new(seal::open(
+                &self.device,
+                sealed,
+                &aad("r2", from, self.my_seat),
+            )?);
             let pkg = round2::Package::deserialize(&opened).map_err(e)?;
             // The share must be the sender's polynomial at this seat, per the commitment it revealed;
             // a box that is not is refused before it is kept, so it cannot take the sender's place.
@@ -1619,7 +1664,7 @@ pub mod creation {
             frost::keys::SecretShare::new(id(self.my_seat)?, *pkg.signing_share(), commitment)
                 .verify()
                 .map_err(|_| "round 2 share does not match its sender's commitment")?;
-            self.r2_in.insert(from, opened);
+            self.r2_in.insert(from, core::mem::take(&mut *opened));
             if self.r2_in.len() < self.n as usize - 1 {
                 return Ok(false);
             }
@@ -1628,7 +1673,8 @@ pub mod creation {
             // `part3_wire` is what puts this path under `tests/dkg_even_y.rs`. This only hands it
             // the revealed round-1 packages and the opened round-2 boxes, by seat.
             let mut r1 = Vec::new();
-            let mut r2 = Vec::new();
+            // Copies of the opened boxes, wiped when this call returns, whatever it returns.
+            let mut r2 = Zeroizing::new(Vec::new());
             for (seat, m) in &self.members {
                 if *seat == self.my_seat {
                     continue;
@@ -4241,9 +4287,10 @@ pub mod pczt_bridge {
         )
     }
 
-    /// A clock reading in the 5,000-only era, for the test-only readers above and below.
+    /// A clock reading in the 5,000-only era, for the test-only readers above and below: a day after
+    /// the anchor, weeks before the window reaches the ZIP 2009 switch.
     #[cfg(test)]
-    pub(crate) const FIXTURE_CLOCK: i64 = MAINNET.anchor.unix + 30 * 86_400;
+    pub(crate) const FIXTURE_CLOCK: i64 = MAINNET.anchor.unix + 86_400;
 
     /// The one reader of a PCZT's outputs, with the rules and the clock the fee is judged by (D3).
     /// What a device signs on: with no viewing key, a payment that spends a note of the vault is refused.
@@ -5556,14 +5603,27 @@ pub mod pczt_bridge {
         // The header a device can check before its share leaves, from its own clock and the network
         // the build is for, never from the coordinator's height or the PCZT's own claims.
         const T_ANCHOR: i64 = 1_785_247_643; // block 3,428,143 (NU6.3 activation), header time
-        /// What the device read before NU7's row existed: the NU6.3 row alone, with mainnet's anchor.
+        /// The NU6.3 activation block, mainnet's anchor until it moved to NU7's measured block.
+        const NU63_ANCHOR: konclave_seal::epochs::Anchor = konclave_seal::epochs::Anchor {
+            height: 3_428_143,
+            unix: T_ANCHOR,
+        };
+        /// Mainnet's two rows with the NU6.3 anchor: what the device read from the NU7 row's arrival
+        /// until the anchor moved. The tests of the rules at dates before NU7 read it, because the real
+        /// table confirms no clock before its anchor. They are tests of the rule, not of the date.
+        const PRE_NU7: NetworkRules = NetworkRules {
+            epochs: MAINNET.epochs,
+            fees: MAINNET.fees,
+            anchor: NU63_ANCHOR,
+        };
+        /// What the device read before NU7's row existed: the NU6.3 row alone, with the NU6.3 anchor.
         /// The tests that pin the behaviour that did not change (the pinned window, the turning point of
         /// a record, a record that never stops counting) read it, because past the real upgrade height
         /// the real table rightly answers differently. They are tests of the rule, not of the date.
         const ONE_ROW: NetworkRules = NetworkRules {
             epochs: &[MAINNET.epochs[0]],
             fees: MAINNET.fees,
-            anchor: MAINNET.anchor,
+            anchor: NU63_ANCHOR,
         };
         /// A record entry of an NU6.3 transaction, as every record written so far is.
         fn signed(sighash: &str, expiry: u32) -> SignedTx {
@@ -5584,7 +5644,7 @@ pub mod pczt_bridge {
             }
         }
         fn honest(now: i64) -> TxHeader {
-            let b = MAINNET.height_bounds(now);
+            let b = PRE_NU7.height_bounds(now);
             // An honest builder: the chain runs slower than 75 s a block, so its tip is behind `est`.
             TxHeader {
                 tx_version: 6,
@@ -5597,12 +5657,12 @@ pub mod pczt_bridge {
 
         #[test]
         fn height_bounds_hold_a_margin_that_grows_with_time_since_the_anchor() {
-            let b = MAINNET.height_bounds(T_ANCHOR);
+            let b = PRE_NU7.height_bounds(T_ANCHOR);
             assert_eq!(
                 (b.lo, b.est, b.hi),
                 (3_428_143 - 144, 3_428_143, 3_428_143 + 40 + 144)
             );
-            let b = MAINNET.height_bounds(T_ANCHOR + 75 * 87_500);
+            let b = PRE_NU7.height_bounds(T_ANCHOR + 75 * 87_500);
             assert_eq!(b.est, 3_428_143 + 87_500);
             assert_eq!(b.est - b.lo, 144 + 875);
             assert_eq!(b.hi - b.est, 40 + 144 + 875);
@@ -5697,16 +5757,16 @@ pub mod pczt_bridge {
         #[test]
         fn an_honest_header_passes_today() {
             let now = T_ANCHOR + 75 * 87_500;
-            check_header(&MAINNET, &honest(now), now).unwrap();
+            check_header(&PRE_NU7, &honest(now), now).unwrap();
         }
 
         #[test]
         fn a_header_outside_what_the_device_can_confirm_is_refused() {
             let now = T_ANCHOR + 75 * 87_500;
             let h = honest(now);
-            let b = MAINNET.height_bounds(now);
+            let b = PRE_NU7.height_bounds(now);
             let refused = |h: TxHeader, tag: &str| {
-                let e = check_header(&MAINNET, &h, now).unwrap_err();
+                let e = check_header(&PRE_NU7, &h, now).unwrap_err();
                 assert!(e.starts_with(tag), "{tag}: {e}");
             };
             refused(
@@ -5747,7 +5807,7 @@ pub mod pczt_bridge {
             );
             refused(TxHeader { lock_time: 1, ..h }, "[locktime]");
             check_header(
-                &MAINNET,
+                &PRE_NU7,
                 &TxHeader {
                     expiry_height: b.lo + 1,
                     ..h
@@ -5756,7 +5816,7 @@ pub mod pczt_bridge {
             )
             .unwrap();
             check_header(
-                &MAINNET,
+                &PRE_NU7,
                 &TxHeader {
                     expiry_height: b.hi,
                     ..h
@@ -5791,7 +5851,7 @@ pub mod pczt_bridge {
             (
                 NetworkRules {
                     epochs: e,
-                    fees: MAINNET.fees,
+                    fees: PRE_NU7.fees,
                     anchor,
                 },
                 T_ANCHOR,
@@ -5887,21 +5947,21 @@ pub mod pczt_bridge {
         fn a_crossing_still_needs_the_right_network_and_no_lock_time() {
             // The exemption is for the expiry only: the rest of the header is checked as always.
             let now = T_ANCHOR + 75 * 87_500;
-            let b = MAINNET.height_bounds(now);
+            let b = PRE_NU7.height_bounds(now);
             let long = zip318_expiry(b.est - 412);
             let h = TxHeader {
                 branch_id: 0xc8e7_1055,
                 expiry_height: long,
                 ..honest(now)
             };
-            let e = check_header_for(&MAINNET, &h, now, true).unwrap_err();
+            let e = check_header_for(&PRE_NU7, &h, now, true).unwrap_err();
             assert!(e.starts_with("[network]"), "{e}");
             let h = TxHeader {
                 lock_time: 1,
                 expiry_height: long,
                 ..honest(now)
             };
-            let e = check_header_for(&MAINNET, &h, now, true).unwrap_err();
+            let e = check_header_for(&PRE_NU7, &h, now, true).unwrap_err();
             assert!(e.starts_with("[locktime]"), "{e}");
         }
 
@@ -5911,7 +5971,7 @@ pub mod pczt_bridge {
             let k = 3_428_143 / period + 3;
             let since = k * period + 5 - 3_428_143;
             let now = T_ANCHOR + 75 * since as i64;
-            let b = MAINNET.height_bounds(now);
+            let b = PRE_NU7.height_bounds(now);
             let target_hi = b.hi - 40;
             assert!(
                 zip318_expiry(b.lo) < zip318_expiry(target_hi),
@@ -5922,20 +5982,20 @@ pub mod pczt_bridge {
                 ..honest(now)
             };
             assert!(
-                check_header_for(&MAINNET, &h, now, true).is_err(),
+                check_header_for(&PRE_NU7, &h, now, true).is_err(),
                 "a non-ZIP-318 long expiry passed"
             );
             let h = TxHeader {
                 expiry_height: zip318_expiry(target_hi),
                 ..honest(now)
             };
-            check_header_for(&MAINNET, &h, now, true).unwrap();
+            check_header_for(&PRE_NU7, &h, now, true).unwrap();
         }
 
         #[test]
         fn a_crossing_expiry_one_period_early_is_refused() {
             let now = T_ANCHOR + 75 * 87_500;
-            let b = MAINNET.height_bounds(now);
+            let b = PRE_NU7.height_bounds(now);
             let h = TxHeader {
                 expiry_height: zip318_expiry(b.lo) - 34_560,
                 ..honest(now)
@@ -5945,7 +6005,7 @@ pub mod pczt_bridge {
                 "a long expiry, outside the plain window"
             );
             assert!(
-                check_header_for(&MAINNET, &h, now, true).is_err(),
+                check_header_for(&PRE_NU7, &h, now, true).is_err(),
                 "one period before ZIP 318's passed"
             );
         }
@@ -5954,9 +6014,9 @@ pub mod pczt_bridge {
         fn a_second_transaction_is_judged_by_the_latest_earlier_one() {
             // The screen says until when the earlier attempts can go out: the last of them.
             let now = T_ANCHOR + 75 * 87_500;
-            let b = MAINNET.height_bounds(now);
+            let b = PRE_NU7.height_bounds(now);
             let d = approval_decision(
-                &MAINNET,
+                &PRE_NU7,
                 &[signed("aa", b.est + 41), signed("cc", b.est + 30)],
                 "bb",
                 now,
@@ -5968,15 +6028,15 @@ pub mod pczt_bridge {
         fn a_crossing_may_carry_the_zip318_expiry_and_nothing_else_may() {
             let now = T_ANCHOR + 75 * 87_500;
             let h = honest(now);
-            let b = MAINNET.height_bounds(now);
+            let b = PRE_NU7.height_bounds(now);
             let target = b.est - 412;
             let zip318 = target - target % 34_560 + 69_120;
             let long = TxHeader {
                 expiry_height: zip318,
                 ..h
             };
-            check_header_for(&MAINNET, &long, now, true).unwrap();
-            assert!(check_header_for(&MAINNET, &long, now, false)
+            check_header_for(&PRE_NU7, &long, now, true).unwrap();
+            assert!(check_header_for(&PRE_NU7, &long, now, false)
                 .unwrap_err()
                 .starts_with("[expiry]"));
             // A long expiry that is not ZIP 318's, even on a crossing, is refused.
@@ -5984,18 +6044,18 @@ pub mod pczt_bridge {
                 expiry_height: zip318 + 34_560,
                 ..h
             };
-            assert!(check_header_for(&MAINNET, &off, now, true)
+            assert!(check_header_for(&PRE_NU7, &off, now, true)
                 .unwrap_err()
                 .starts_with("[expiry]"));
             let off = TxHeader {
                 expiry_height: zip318 - 1,
                 ..h
             };
-            assert!(check_header_for(&MAINNET, &off, now, true)
+            assert!(check_header_for(&PRE_NU7, &off, now, true)
                 .unwrap_err()
                 .starts_with("[expiry]"));
             // An ordinary expiry still passes on a crossing.
-            check_header_for(&MAINNET, &h, now, true).unwrap();
+            check_header_for(&PRE_NU7, &h, now, true).unwrap();
         }
 
         // One approval, one transaction: this device's record of the transactions its share went
@@ -6004,29 +6064,29 @@ pub mod pczt_bridge {
         #[test]
         fn a_new_transaction_for_an_approval_is_judged_against_what_this_device_signed() {
             let now = T_ANCHOR + 75 * 87_500;
-            let b = MAINNET.height_bounds(now);
+            let b = PRE_NU7.height_bounds(now);
             let alive = b.est + 41;
             let dead = b.lo - 11;
             assert_eq!(
-                approval_decision(&MAINNET, &[], "aa", now),
+                approval_decision(&PRE_NU7, &[], "aa", now),
                 ApprovalDecision::First
             );
             assert_eq!(
-                approval_decision(&MAINNET, &[signed("aa", alive)], "AA", now),
+                approval_decision(&PRE_NU7, &[signed("aa", alive)], "AA", now),
                 ApprovalDecision::Same
             );
             assert_eq!(
-                approval_decision(&MAINNET, &[signed("aa", alive)], "bb", now),
+                approval_decision(&PRE_NU7, &[signed("aa", alive)], "bb", now),
                 second(alive)
             );
             assert_eq!(
-                approval_decision(&MAINNET, &[signed("aa", dead)], "bb", now),
+                approval_decision(&PRE_NU7, &[signed("aa", dead)], "bb", now),
                 ApprovalDecision::AfterExpiry
             );
             // Any signed transaction still alive counts, whichever came first.
             assert_eq!(
                 approval_decision(
-                    &MAINNET,
+                    &PRE_NU7,
                     &[signed("aa", dead), signed("cc", alive)],
                     "bb",
                     now
@@ -6035,7 +6095,7 @@ pub mod pczt_bridge {
             );
             // Just past the window's floor is not yet dead: ten blocks of margin.
             assert_eq!(
-                approval_decision(&MAINNET, &[signed("aa", b.lo - 5)], "bb", now),
+                approval_decision(&PRE_NU7, &[signed("aa", b.lo - 5)], "bb", now),
                 second(b.lo - 5)
             );
         }
@@ -6073,7 +6133,7 @@ pub mod pczt_bridge {
         #[test]
         fn a_device_clock_before_the_anchor_confirms_nothing() {
             let h = honest(T_ANCHOR);
-            let e = check_header(&MAINNET, &h, T_ANCHOR - 86_400).unwrap_err();
+            let e = check_header(&PRE_NU7, &h, T_ANCHOR - 86_400).unwrap_err();
             assert!(e.starts_with("[expiry]"), "{e}");
         }
 
@@ -6179,9 +6239,9 @@ pub mod pczt_bridge {
             ));
         }
 
-        // ---- The same rules on the REAL mainnet table, with NU7's real height (#638). The tests above
-        // use a table with a made-up height so they stay true whatever the chain does; these pin what
-        // this build does at block 3,543,405.
+        // ---- The same rules on mainnet's rows, with NU7's real height (#638), read with the NU6.3
+        // anchor (PRE_NU7): they pin what a device did around block 3,543,405 before the anchor moved
+        // there. What this build does on the real table is pinned after them.
         const A_MAIN: u32 = 3_543_405;
         const NU7_MAIN: u32 = 0x7719_0ad9;
         /// The clock at which block A_MAIN is estimated on mainnet (75 s a block from the anchor).
@@ -6199,27 +6259,27 @@ pub mod pczt_bridge {
             let nu7 = |expiry| hdr(NU7_MAIN, expiry);
             // Seventy-five days after the anchor the window is nowhere near A: NU7 is refused.
             let early = T_ANCHOR + 75 * 86_400;
-            let b = MAINNET.height_bounds(early);
-            let e = check_header(&MAINNET, &nu7(b.est + 100), early).unwrap_err();
+            let b = PRE_NU7.height_bounds(early);
+            let e = check_header(&PRE_NU7, &nu7(b.est + 100), early).unwrap_err();
             assert!(e.starts_with("[network]"), "{e}");
             // At the estimated moment of A the window straddles it: both branches are accepted.
-            let b = MAINNET.height_bounds(T_A_MAIN);
+            let b = PRE_NU7.height_bounds(T_A_MAIN);
             assert!(b.lo < A_MAIN && b.top > A_MAIN);
-            check_header(&MAINNET, &nu7(A_MAIN + 100), T_A_MAIN).unwrap();
-            check_header(&MAINNET, &hdr(NU6_3, A_MAIN - 20), T_A_MAIN).unwrap();
+            check_header(&PRE_NU7, &nu7(A_MAIN + 100), T_A_MAIN).unwrap();
+            check_header(&PRE_NU7, &hdr(NU6_3, A_MAIN - 20), T_A_MAIN).unwrap();
             // Three days later the floor is past A: an NU6.3 header (which cannot be mined) is refused,
             // an NU7 one still accepted.
             let late = T_A_MAIN + 3 * 86_400;
-            let b = MAINNET.height_bounds(late);
+            let b = PRE_NU7.height_bounds(late);
             assert!(b.lo > A_MAIN);
             assert_eq!(
                 b.hi - b.top,
                 120,
                 "an ordinary NU7 transaction expires 120 blocks past its target"
             );
-            let e = check_header(&MAINNET, &hdr(NU6_3, b.est + 40), late).unwrap_err();
+            let e = check_header(&PRE_NU7, &hdr(NU6_3, b.est + 40), late).unwrap_err();
             assert!(e.starts_with("[network]"), "{e}");
-            check_header(&MAINNET, &nu7(b.est + 100), late).unwrap();
+            check_header(&PRE_NU7, &nu7(b.est + 100), late).unwrap();
         }
 
         #[test]
@@ -6227,35 +6287,107 @@ pub mod pczt_bridge {
             // Past A the modulus is 103,680 blocks (ZIP 318 at 25 s blocks): an honest crossing built by
             // the new engine has that expiry, and the device must not read it with the old 34,560.
             let late = T_A_MAIN + 3 * 86_400;
-            let b = MAINNET.height_bounds(late);
-            let new_scale = MAINNET.crossing_expiry(b.est);
+            let b = PRE_NU7.height_bounds(late);
+            let new_scale = PRE_NU7.crossing_expiry(b.est);
             assert_eq!(new_scale % 103_680, 0);
-            check_header_for(&MAINNET, &hdr(NU7_MAIN, new_scale), late, true).unwrap();
+            check_header_for(&PRE_NU7, &hdr(NU7_MAIN, new_scale), late, true).unwrap();
             // The old scale for a target past A is a pre-NU7 builder's: refused.
             let old_scale = b.est - b.est % 34_560 + 69_120;
-            assert!(check_header_for(&MAINNET, &hdr(NU7_MAIN, old_scale), late, true).is_err());
+            assert!(check_header_for(&PRE_NU7, &hdr(NU7_MAIN, old_scale), late, true).is_err());
             // A crossing built just before A at the old scale is still accepted around A.
             let around = T_A_MAIN;
-            let b = MAINNET.height_bounds(around);
-            let before = MAINNET.crossing_expiry(A_MAIN - 50);
-            check_header_for(&MAINNET, &hdr(NU6_3, before), around, true).unwrap();
+            let b = PRE_NU7.height_bounds(around);
+            let before = PRE_NU7.crossing_expiry(A_MAIN - 50);
+            check_header_for(&PRE_NU7, &hdr(NU6_3, before), around, true).unwrap();
             assert!(b.lo < A_MAIN);
         }
 
         #[test]
         fn on_mainnet_a_crossing_expiry_is_accepted_only_at_the_scale_of_its_own_branch() {
             // Around A the window straddles both scales; the header's branch decides which one is honest.
-            let b = MAINNET.height_bounds(T_A_MAIN);
+            let b = PRE_NU7.height_bounds(T_A_MAIN);
             assert!(b.lo < A_MAIN && b.top > A_MAIN);
             let (old_scale, new_scale) = (
-                MAINNET.crossing_expiry(A_MAIN - 1),
-                MAINNET.crossing_expiry(A_MAIN),
+                PRE_NU7.crossing_expiry(A_MAIN - 1),
+                PRE_NU7.crossing_expiry(A_MAIN),
             );
             assert_ne!(old_scale, new_scale);
-            check_header_for(&MAINNET, &hdr(NU6_3, old_scale), T_A_MAIN, true).unwrap();
-            check_header_for(&MAINNET, &hdr(NU7_MAIN, new_scale), T_A_MAIN, true).unwrap();
-            assert!(check_header_for(&MAINNET, &hdr(NU7_MAIN, old_scale), T_A_MAIN, true).is_err());
-            assert!(check_header_for(&MAINNET, &hdr(NU6_3, new_scale), T_A_MAIN, true).is_err());
+            check_header_for(&PRE_NU7, &hdr(NU6_3, old_scale), T_A_MAIN, true).unwrap();
+            check_header_for(&PRE_NU7, &hdr(NU7_MAIN, new_scale), T_A_MAIN, true).unwrap();
+            assert!(check_header_for(&PRE_NU7, &hdr(NU7_MAIN, old_scale), T_A_MAIN, true).is_err());
+            assert!(check_header_for(&PRE_NU7, &hdr(NU6_3, new_scale), T_A_MAIN, true).is_err());
+        }
+
+        // ---- NU8 (ZIP 280): a new consensus branch, 0x42E13092. ZIP 280 also brings v7 (ZIP 248); the row
+        // keeps v6, the format librustzcash suggests for Nu8 (transaction/mod.rs). Mainnet's height is not
+        // decided, so these run on mainnet's rows plus a made-up NU8 row, defined here only.
+        const NU8_TEST_HEIGHT: u32 = A_MAIN + 200_000;
+        const WITH_NU8: NetworkRules = NetworkRules {
+            epochs: &[
+                MAINNET.epochs[0],
+                MAINNET.epochs[1],
+                Epoch {
+                    activation_height: NU8_TEST_HEIGHT,
+                    branch_id: konclave_seal::epochs::NU8,
+                    tx_version: 6,
+                    version_group_id: 0xD884_B698,
+                    spacing_s: 25,
+                    expiry_delta: 120,
+                },
+            ],
+            fees: MAINNET.fees,
+            anchor: MAINNET.anchor,
+        };
+        /// The clock at which NU8_TEST_HEIGHT is estimated: 25 s a block from MAINNET's anchor (the NU7 block).
+        const T_NU8: i64 =
+            MAINNET.anchor.unix + 25 * (NU8_TEST_HEIGHT - MAINNET.anchor.height) as i64;
+
+        #[test]
+        fn nu8_is_branch_0x42e13092_and_no_mainnet_row_yet() {
+            assert_eq!(konclave_seal::epochs::NU8, 0x42E1_3092, "ZIP 280");
+            assert!(MAINNET
+                .epoch_by_branch(konclave_seal::epochs::NU8)
+                .is_none());
+            // This build's mainnet table refuses an NU8 transaction at any clock: no height, no row.
+            for now in [T_A_MAIN + 3 * 86_400, T_NU8, T_NU8 + 3 * 86_400] {
+                let b = MAINNET.height_bounds(now);
+                let e = check_header(&MAINNET, &hdr(konclave_seal::epochs::NU8, b.est + 100), now)
+                    .unwrap_err();
+                assert!(e.starts_with("[network]"), "{e}");
+            }
+        }
+
+        #[test]
+        fn past_an_nu8_activation_the_device_takes_only_the_nu8_branch() {
+            let nu8 = konclave_seal::epochs::NU8;
+            // Around the activation the window straddles it: both NU7 and NU8 are accepted.
+            let b = WITH_NU8.height_bounds(T_NU8);
+            assert!(b.lo < NU8_TEST_HEIGHT && b.top > NU8_TEST_HEIGHT);
+            check_header(&WITH_NU8, &hdr(nu8, NU8_TEST_HEIGHT + 100), T_NU8).unwrap();
+            check_header(&WITH_NU8, &hdr(NU7_MAIN, NU8_TEST_HEIGHT - 20), T_NU8).unwrap();
+            // Three days later the floor is past it: an NU7 header cannot be mined and is refused.
+            let late = T_NU8 + 3 * 86_400;
+            let b = WITH_NU8.height_bounds(late);
+            assert!(b.lo > NU8_TEST_HEIGHT);
+            check_header(&WITH_NU8, &hdr(nu8, b.est + 100), late).unwrap();
+            let e = check_header(&WITH_NU8, &hdr(NU7_MAIN, b.est + 100), late).unwrap_err();
+            assert!(e.starts_with("[network]"), "{e}");
+            // The NU8 branch with another format or group id is not a row of the table.
+            let mut v7 = hdr(nu8, b.est + 100);
+            v7.tx_version = 7;
+            assert!(check_header(&WITH_NU8, &v7, late)
+                .unwrap_err()
+                .starts_with("[network]"));
+            let mut group = hdr(nu8, b.est + 100);
+            group.version_group_id = 0x8787_A320;
+            assert!(check_header(&WITH_NU8, &group, late)
+                .unwrap_err()
+                .starts_with("[network]"));
+            // Before the clock can reach the activation, NU8 is refused.
+            let early = T_A_MAIN + 3 * 86_400;
+            let b = WITH_NU8.height_bounds(early);
+            let e = check_header(&WITH_NU8, &hdr(nu8, b.est + 100), early).unwrap_err();
+            assert!(e.starts_with("[network]"), "{e}");
         }
 
         #[test]
@@ -6264,14 +6396,14 @@ pub mod pczt_bridge {
             // dead at A, so the device stops warning "pays twice" once its floor is past A + 9.
             for expiry in [A_MAIN + 50, A_MAIN + 34_560] {
                 let rec = [signed("aa", expiry)];
-                let t = lapses_at(&MAINNET, expiry, NU6_3).expect("it lapses");
-                let lo = |t: i64| MAINNET.height_bounds(t).lo;
+                let t = lapses_at(&PRE_NU7, expiry, NU6_3).expect("it lapses");
+                let lo = |t: i64| PRE_NU7.height_bounds(t).lo;
                 assert!(
                     lo(t) > A_MAIN - 1 + 10 && lo(t - 1) <= A_MAIN - 1 + 10,
                     "expiry {expiry}: the turn is at A + 9"
                 );
                 assert_eq!(
-                    approval_decision(&MAINNET, &rec, "bb", t - 1),
+                    approval_decision(&PRE_NU7, &rec, "bb", t - 1),
                     ApprovalDecision::Second {
                         first_expiry: expiry,
                         until_unix: Some(t),
@@ -6281,7 +6413,7 @@ pub mod pczt_bridge {
                     "expiry {expiry}"
                 );
                 assert_eq!(
-                    approval_decision(&MAINNET, &rec, "bb", t),
+                    approval_decision(&PRE_NU7, &rec, "bb", t),
                     ApprovalDecision::AfterExpiry,
                     "expiry {expiry}"
                 );
@@ -6292,6 +6424,41 @@ pub mod pczt_bridge {
                     (t - T_A_MAIN) / 3_600
                 );
             }
+        }
+
+        // ---- The REAL mainnet table, anchored at NU7's measured block (3,543,405 at 1,793,932,442).
+        const T_NU7: i64 = 1_793_932_442;
+
+        #[test]
+        fn on_the_real_table_the_window_at_the_anchor_straddles_nu7_and_closes_on_nu63_days_later()
+        {
+            let b = MAINNET.height_bounds(T_NU7);
+            assert!(b.lo < A_MAIN && b.top > A_MAIN);
+            check_header(&MAINNET, &hdr(NU7_MAIN, A_MAIN + 100), T_NU7).unwrap();
+            check_header(&MAINNET, &hdr(NU6_3, A_MAIN - 20), T_NU7).unwrap();
+            let late = T_NU7 + 3 * 86_400;
+            let b = MAINNET.height_bounds(late);
+            assert!(b.lo > A_MAIN);
+            assert_eq!(b.hi - b.top, 120);
+            let e = check_header(&MAINNET, &hdr(NU6_3, b.est + 40), late).unwrap_err();
+            assert!(e.starts_with("[network]"), "{e}");
+            check_header(&MAINNET, &hdr(NU7_MAIN, b.est + 100), late).unwrap();
+        }
+
+        #[test]
+        fn on_the_real_table_a_clock_before_nu7_confirms_nothing() {
+            let e = check_header(&MAINNET, &hdr(NU7_MAIN, A_MAIN + 100), T_NU7 - 1).unwrap_err();
+            assert!(e.starts_with("[expiry]"), "{e}");
+        }
+
+        #[test]
+        fn on_the_real_table_an_honest_header_at_the_measured_tip_passes() {
+            // The tip was 3,635,269 at 1,796,233,973 (2026-12-02 17:52:53 UTC): a builder there targets
+            // the next block and expires 120 past it.
+            let now = 1_796_233_973;
+            check_header(&MAINNET, &hdr(NU7_MAIN, 3_635_270 + 120), now).unwrap();
+            let b = MAINNET.height_bounds(now);
+            assert!(b.lo <= 3_635_269 && 3_635_269 <= b.top);
         }
 
         #[test]
@@ -6714,10 +6881,10 @@ pub mod pczt_bridge {
         /// 4,000, i.e. 1,000 each. Its proofs and binding signature no longer match, so the network
         /// would refuse it; it exists only so the device's READER is exercised at the ZIP 2009 rate,
         /// which no real PCZT in the repository pays yet. The clock readings are worked out by hand
-        /// in konclave-seal (`T_F` there): 3,590,000 is estimated at 1,795,057,168.
+        /// in konclave-seal (`T_F` there): 3,590,000 is estimated at 1,795,097,317.
         #[test]
         fn the_device_reads_a_payment_at_the_lower_rate_only_once_its_window_reaches_the_switch() {
-            const T_F: i64 = 1_795_057_168;
+            const T_F: i64 = 1_795_097_317;
             let low = patch_once(IW_PROVEN, &varint(20_000), &varint(4_000));
             // Well before the switch: the lower rate is not one this clock allows yet.
             let e = read_payment_with(
@@ -6730,7 +6897,7 @@ pub mod pczt_bridge {
             .unwrap_err();
             assert!(e.starts_with("[clock]"), "{e}");
             // The window straddles the switch, and after it: both rates read.
-            for now in [T_F - 100_000, T_F + 30 * 86_400] {
+            for now in [T_F - 10_000, T_F + 30 * 86_400] {
                 assert_eq!(
                     read_payment_with(&MAINNET, &low, now, None, Some(&fvk_in(IW_PROVEN)))
                         .unwrap()
@@ -7518,6 +7685,7 @@ mod js_dkg {
     use super::seal;
     use frost::keys::dkg::{round1, round2};
     use wasm_bindgen::prelude::*;
+    use zeroize::Zeroize;
 
     fn je(e: impl core::fmt::Display) -> JsValue {
         JsValue::from_str(&e.to_string())
@@ -7537,6 +7705,26 @@ mod js_dkg {
         key_package: Vec<u8>,
         pubkeys: Vec<u8>,
         group_vk: Vec<u8>,
+    }
+
+    /// Wiped with volatile writes when the session is dropped, as `creation::Creation` is: the
+    /// secret packages, the round-2 packages in both directions, and the serialized key package.
+    /// The same limits apply: the handle's own heap bytes, the frost-core values decoded in
+    /// `part2_wire` and `part3_wire`, and any bytes already handed to JS are not reached, and the
+    /// round-1 coefficients rest on the same pinned zeroize version.
+    impl Drop for DkgSession {
+        fn drop(&mut self) {
+            if self.r1_secret.is_some() {
+                self.r1_secret.zeroize();
+            }
+            if self.r2_secret.is_some() {
+                self.r2_secret.zeroize();
+            }
+            for (_, pkg) in self.r2_in.iter_mut().chain(self.r2_out.iter_mut()) {
+                pkg.zeroize();
+            }
+            self.key_package.zeroize();
+        }
     }
 
     #[wasm_bindgen]
@@ -7932,6 +8120,112 @@ mod js_dkg {
         pub fn open(&self, sealed: &[u8], aad: &[u8]) -> Result<Vec<u8>, JsValue> {
             seal::open(&self.inner, sealed, aad).map_err(je)
         }
+        /// Read a signing request addressed to this device: the ONE reader of every wire it comes
+        /// on (v2, v1 sealed, v1 plaintext), in `konclave_seal::sign_request::read`. Errors on
+        /// another device's request, any tampering, another kind, and anything the strict decode
+        /// refuses; the message is then passed over. The thrown message starts with `[category] `
+        /// (`not-a-request`, `no-box`, `tampered`, `malformed`, `update`), decided in Rust, for the log. What it returns is unauthenticated: anyone who
+        /// can write to the room can post a v1, and anyone who can read the wire can seal a v2 to
+        /// this device. The signer recomputes the sighash from the PCZT, checks the PCZT against
+        /// its own armed proposal, and decides from that proposal, never from this request,
+        /// whether a content hash is required.
+        #[wasm_bindgen(js_name = readSignRequest)]
+        pub fn read_sign_request(&self, wire: &str) -> Result<SignRequestRead, JsValue> {
+            seal::sign_request::read_classified(&self.inner, wire)
+                .map(|inner| SignRequestRead { inner })
+                // The message starts with `[<category>] `, written here and never from the wire:
+                // "not-a-request", "no-box", "tampered", "malformed" or "update". The browser logs from that
+                // prefix alone; what follows can carry text from the wire and is never matched.
+                .map_err(|e| je(format!("[{}] {}", e.reason.code(), e.message)))
+        }
+        /// Read the viewing-key answer, opening it with this device if it is sealed: the one reader,
+        /// `konclave_seal::ufvk::read_answer`.
+        #[wasm_bindgen(js_name = readUfvkAnswer)]
+        pub fn read_ufvk_answer(&self, wire: &str) -> UfvkAnswerRead {
+            UfvkAnswerRead {
+                inner: seal::ufvk::read_answer(Some(&self.inner), wire),
+            }
+        }
+    }
+
+    /// The viewing-key answer as this build read it, decided in `konclave_seal::ufvk::read_answer`:
+    /// `kind` is "plain", "sealed", "update" or "refused"; `ufvk` and `birthday` are set for the
+    /// first two, and `code` for a refusal ("no-device", "no-box", "tampered", "malformed").
+    #[wasm_bindgen]
+    pub struct UfvkAnswerRead {
+        inner: seal::ufvk::Answer,
+    }
+
+    #[wasm_bindgen]
+    impl UfvkAnswerRead {
+        #[wasm_bindgen(getter)]
+        pub fn kind(&self) -> String {
+            match &self.inner {
+                seal::ufvk::Answer::Plain(_) => "plain",
+                seal::ufvk::Answer::Sealed(_) => "sealed",
+                seal::ufvk::Answer::Update => "update",
+                seal::ufvk::Answer::Refused(_) => "refused",
+            }
+            .to_string()
+        }
+        fn keys(&self) -> Option<&seal::ufvk::Keys> {
+            match &self.inner {
+                seal::ufvk::Answer::Plain(k) | seal::ufvk::Answer::Sealed(k) => Some(k),
+                _ => None,
+            }
+        }
+        #[wasm_bindgen(getter)]
+        pub fn ufvk(&self) -> Option<String> {
+            self.keys().map(|k| k.ufvk.clone())
+        }
+        /// A block height, which Rust has already checked is one (at most 2^53 - 1).
+        #[wasm_bindgen(getter)]
+        pub fn birthday(&self) -> Option<f64> {
+            self.keys().and_then(|k| k.birthday).map(|b| b as f64)
+        }
+        #[wasm_bindgen(getter)]
+        pub fn code(&self) -> Option<String> {
+            match &self.inner {
+                seal::ufvk::Answer::Refused(r) => Some(r.code().to_string()),
+                _ => None,
+            }
+        }
+    }
+
+    /// Read the viewing-key answer with no device key: the plaintext of an unmigrated vault reads, a
+    /// sealed answer is refused ("no-device") and a newer one is "update".
+    #[wasm_bindgen(js_name = readUfvkAnswerNoDevice)]
+    pub fn read_ufvk_answer_no_device(wire: &str) -> UfvkAnswerRead {
+        UfvkAnswerRead {
+            inner: seal::ufvk::read_answer(None, wire),
+        }
+    }
+
+    /// A signing request as this device read it: the sighash, the content hash (a v2 only), the
+    /// PCZT, and whether it came sealed.
+    #[wasm_bindgen]
+    pub struct SignRequestRead {
+        inner: seal::sign_request::Read,
+    }
+
+    #[wasm_bindgen]
+    impl SignRequestRead {
+        #[wasm_bindgen(getter)]
+        pub fn sighash(&self) -> Vec<u8> {
+            self.inner.sighash.to_vec()
+        }
+        #[wasm_bindgen(getter)]
+        pub fn content(&self) -> Option<Vec<u8>> {
+            self.inner.content.map(|c| c.to_vec())
+        }
+        #[wasm_bindgen(getter)]
+        pub fn pczt(&self) -> Vec<u8> {
+            self.inner.pczt.clone()
+        }
+        #[wasm_bindgen(getter)]
+        pub fn sealed(&self) -> bool {
+            self.inner.sealed
+        }
     }
 
     /// This device's Ed25519 write-verifying key for a vault, hex (#288 / ADR-0011 D1).
@@ -8005,14 +8299,6 @@ mod js_dkg {
     pub fn seal_body(key: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, JsValue> {
         let k: [u8; 32] = key.try_into().map_err(|_| je("key must be 32 bytes"))?;
         Ok(seal::seal_body(&k, plaintext))
-    }
-
-    /// Decrypt the shared body of a sealed request, with the 32-byte key this device recovered from
-    /// its own box (`DeviceKey.open`). A wrong key or any tampering is an error.
-    #[wasm_bindgen(js_name = openBody)]
-    pub fn open_body(key: &[u8], sealed: &[u8]) -> Result<Vec<u8>, JsValue> {
-        let k: [u8; 32] = key.try_into().map_err(|_| je("key must be 32 bytes"))?;
-        seal::open_body(&k, sealed).map_err(je)
     }
 
     /// Deterministic identifier bytes for participant number `index` (1-based), so every device
@@ -8310,6 +8596,19 @@ mod js_pczt {
         Ok(outputs_json(&outs))
     }
 
+    /// The highest scan floor a vault first recorded at `created_ms` (the record's `createdAt`, in
+    /// milliseconds) may carry, from the one rule (`konclave_seal::epochs::Table::floor_ceiling`).
+    /// `-1` for a time before Orchard (a record stamped 0 or damaged): no ceiling to give.
+    #[wasm_bindgen(js_name = floorCeiling)]
+    pub fn floor_ceiling(created_ms: f64) -> f64 {
+        if !created_ms.is_finite() {
+            return -1.0;
+        }
+        pczt_bridge::MAINNET
+            .floor_ceiling((created_ms / 1000.0) as i64)
+            .map_or(-1.0, f64::from)
+    }
+
     /// The fee a screen shows and reserves for a payment to `destinations`, in zatoshis, read from the
     /// one rule (`konclave_seal::epochs`, ZIP 2009) with this device's clock. `0` when the clock
     /// confirms no window: the caller treats that as unknown and blocks, never as a default.
@@ -8399,6 +8698,22 @@ mod js_pczt {
                 }
             },
         )
+    }
+
+    /// Whether this build opens a version of a sealed or stored format: "open", "newer" (made by a
+    /// later Konclave) or "unknown". `family` is one of "sign-request", "ufvk-answer", "vault-export",
+    /// "vault-record", "local-store", "prf-wrap"; the list itself is `konclave_seal::formats`. The
+    /// version is taken as given: anything that is not a whole number in 0..=u32::MAX answers unknown.
+    #[wasm_bindgen(js_name = formatSupport)]
+    pub fn format_support(family: &str, version: &JsValue) -> String {
+        konclave_seal::formats::support_by_number(family, version.as_f64()).to_string()
+    }
+
+    /// The versions a writer of a family emits today, from the same registry (empty for a family this
+    /// build does not have).
+    #[wasm_bindgen(js_name = formatProduces)]
+    pub fn format_produces(family: &str) -> Vec<u32> {
+        konclave_seal::formats::produced_by_name(family).to_vec()
     }
 
     /// Whether this viewing key is the vault's for this device: the check `readForSigning` makes
@@ -8499,3 +8814,8 @@ mod js_pczt {
         Ok(digest.to_vec())
     }
 }
+
+// Step 0 of the hybrid box, off by default. Declared last so the lines above, which the module's
+// panic locations name, do not move when the feature is added.
+#[cfg(feature = "hybrid")]
+pub mod hybrid_kat;

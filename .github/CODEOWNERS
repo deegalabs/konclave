@@ -12,4 +12,6 @@
 /scripts/build-wasm.mjs            @danielgorgonha
 /konclave-wasm/rust-toolchain.toml @danielgorgonha
 /scripts/wasm-imports.allowlist.json @danielgorgonha
+/scripts/check-crate-deps.mjs       @danielgorgonha
+/scripts/signing-crates.deny.json   @danielgorgonha
 /ui/src/wasm-pkg/                  @danielgorgonha

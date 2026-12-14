@@ -44,3 +44,9 @@ You can also build installers for an existing tag from the Actions tab
 ("Desktop release" -> Run workflow): choose the tag itself under "Use workflow from" and enter the
 same tag. A run started from a branch is refused, because the web manifest's attestation names the
 commit the run started from.
+
+The workflow only fills a **draft**. A re-run of a tag whose draft exists replaces the installers on
+it and keeps its notes, and fails if the web app it rebuilds gives a different manifest from the
+one already attached. A re-run of a tag whose release is already published fails before attaching
+anything, so the files members downloaded are never swapped, and only one run of a tag goes at a
+time. A published release is not rebuilt: cut a new version instead.

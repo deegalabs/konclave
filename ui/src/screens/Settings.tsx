@@ -8,7 +8,7 @@ import CopyButton from '../CopyButton'
 import { changePassphrase } from '../storage'
 import { newPassphraseProblem } from '../passphrase'
 import { StorageError, storageErrorKey } from '../storage-errors'
-import { isWrongPassphrase, openFailKey } from '../unlock'
+import { failureOf, isWrongPassphrase, unlockFailKey } from '../unlock'
 import { useNavigate, Link } from 'react-router-dom'
 import { Seal } from '../components'
 import { PageHeader, PageFooter } from '../page'
@@ -18,6 +18,8 @@ import { enrolPrf } from '../prf-wrap'
 import { DENIAL_COPY } from '../prf-denial-copy'
 import { readSecretFor } from '../session'
 import { buildVaultBackup, incompleteNotices } from '../build-backup'
+import { ReleaseCheck } from '../release-check'
+import { sealAgain, stillInClear } from '../vault-local'
 import { getVault, health, shortAddr, deleteVault, IS_NET, type Vault } from '../api'
 import { getSelectedVault, pinnedAnswer, refusalKey, shownVault } from '../shown-vault'
 import { listVaults, type Governance, type VaultPublic } from '../storage'
@@ -27,6 +29,7 @@ import { trustRows, type Cell } from '../trust-facts'
 import { downloadText } from '../download'
 import { vaultFingerprint } from '../format'
 import { ReceiversRepair } from './ReceiversRepair'
+import { SeatRecord } from './SeatRecord'
 import { getCoordMode, setCoordMode, getCustomHelper, localCoordAvailable, HELPER_BASE, type CoordMode } from '../helper'
 import { parseServiceUrl, readServiceUrl } from '../service-url'
 import { isDesktop } from '../platform'
@@ -72,6 +75,47 @@ export default function Settings() {
   // and changes under us; what this screen shows and acts on is this one, and every action asks
   // `shownVault` whether it is still the selected one before it does anything.
   const [pinned] = useState(() => getSelectedVault())
+  // What this device could not seal for the vault this screen opened on. Decided from the device's own
+  // record and storage, never from the coordinator's answer: an unreachable coordinator must not hide it.
+  const [clearLeft, setClearLeft] = useState(false)
+  const [sealingAgain, setSealingAgain] = useState(false)
+  // What the polite region says (a dictionary key): the warning when it appears, and a retry that
+  // still could not encrypt or found the vault locked. A retry that did is said by the line that takes
+  // the focus instead.
+  const [clearSaid, setClearSaid] = useState<string | null>(null)
+  // What the last retry left to say inside the card: still in the clear, or the vault locked meanwhile.
+  const [retrySaid, setRetrySaid] = useState<'set.stillInClearStill' | 'set.stillInClearLocked' | null>(null)
+  const [sealedNow, setSealedNow] = useState(false)
+  const sealedRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (sealedNow) sealedRef.current?.focus() }, [sealedNow])
+  useEffect(() => {
+    if (!pinned) return
+    let on = true
+    void (async () => {
+      try {
+        // Only a protected vault has a session key here, so an open one answers no list.
+        const left = await stillInClear(pinned)
+        if (on && left.length > 0) { setClearLeft(true); setClearSaid('set.stillInClearTitle') }
+      } catch { /* a failed read leaves the notice as it was */ }
+    })()
+    return () => { on = false }
+  }, [pinned])
+  const retrySeal = async () => {
+    if (!pinned || sealingAgain) return
+    setSealingAgain(true)
+    setRetrySaid(null)
+    setClearSaid(null)
+    let left: unknown[] | null = null
+    let threw = false
+    try { left = await sealAgain(pinned) } catch { threw = true /* said below, the warning stays */ }
+    setSealingAgain(false)
+    if (left !== null && left.length === 0) { setClearLeft(false); setSealedNow(true); return }
+    // Not tried (the vault locked meanwhile, null), or tried and still in the clear: the focus stays on
+    // the button, the warning stays, and the region says which. A throw is counted as still in the clear.
+    const said = left === null && !threw ? 'set.stillInClearLocked' : 'set.stillInClearStill'
+    setRetrySaid(said)
+    setClearSaid(said)
+  }
   // The first answer was about another vault and was dropped: nothing is known of THIS one.
   const [foreign, setForeign] = useState(false)
   const [settled, setSettled] = useState(false)
@@ -225,7 +269,7 @@ export default function Settings() {
       const msg = e instanceof StorageError && e.code === 'same-passphrase' ? t('rotate.errSame')
         : e instanceof StorageError && e.code === 'sealed-field-unreadable' ? t('storage.err.sealedFieldUnreadable')
         : e instanceof StorageError && e.code === 'weak-passphrase' ? t('storage.err.weakPassphrase')
-        : t(isWrongPassphrase(e) ? 'rotate.errWrong' : openFailKey(false))
+        : t(isWrongPassphrase(e) ? 'rotate.errWrong' : unlockFailKey(failureOf(e)))
       if (!mounted.current) { toast.err(msg); return }
       setRotErr(msg)
       setRotAt(e instanceof StorageError && (e.code === 'same-passphrase' || e.code === 'weak-passphrase') ? 'new'
@@ -252,7 +296,9 @@ export default function Settings() {
       if (said.length) setXpErr(said.join(' '))
       return { json: b.json, name: b.name, complete: b.complete }
     } catch (e) {
-      setXpErr(t(storageErrorKey(e, 'export.errGeneric')))
+      // A damaged record or another seat's share is said as the unlock says it, not as a bad backup file.
+      const f = failureOf(e)
+      setXpErr(f.damaged || f.notThisSeat ? t(unlockFailKey(f)) : t(storageErrorKey(e, 'export.errGeneric')))
       return null
     }
   }
@@ -353,6 +399,23 @@ export default function Settings() {
 
       {/* Relay selection (#213) is PARKED (single relay via VITE_RELAY_BASE for now); the picker lives
           on the feat/relay-in-invite branch until a real relay network exists. */}
+
+      {/* What this device could not encrypt, outside the wait for the coordinator: a coordinator that
+          never answers keeps the skeleton below, never this. The region is there from the first render
+          and carries only the words to announce; the card beside it is a note. */}
+      <p role="status" className="visually-hidden">{clearSaid ? t(clearSaid) : ''}</p>
+      {clearLeft && (
+        <div className="plain-key still-in-clear" role="note" aria-labelledby="still-in-clear-title">
+          <strong id="still-in-clear-title">{t('set.stillInClearTitle')}</strong>
+          <p className="dim">{t('set.stillInClearLead')}</p>
+          {retrySaid && <p>{t(retrySaid)}</p>}
+          {/* aria-disabled, not disabled: a disabled button drops the focus to the page. */}
+          <button type="button" className="btn sm-btn" aria-disabled={sealingAgain || undefined} onClick={() => void retrySeal()}>
+            {t(sealingAgain ? 'set.stillInClearBusy' : 'set.stillInClearRetry')}
+          </button>
+        </div>
+      )}
+      {sealedNow && <p className="dim still-in-clear" ref={sealedRef} tabIndex={-1}>{t('set.stillInClearDone')}</p>}
 
       {live === null && <SkeletonDetail rows={4} />}
 
@@ -557,6 +620,9 @@ export default function Settings() {
           </div>
         </div>
       ) : null}
+      {/* What the coordinator should hold for this device's seat, read from the unlocked share, for
+          when the group compares it with the coordinator's record (RECOVERY F). Closed by default. */}
+      {settled && hasLocal && localRec && <SeatRecord vaultId={localRec.id} />}
 
       {localRec && <ReceiversRepair rec={localRec} onDone={() => { void listVaults().then((all) => setLocalRec(all.find((v) => v.id === localRec.id) ?? null)) }} />}
 
@@ -585,9 +651,17 @@ export default function Settings() {
       </section>
       </div>
       </>}
+      {/* Which build this is and where its release page is: the same for every vault, so it sits
+          outside the wait on the coordinator above and waits on nothing (#605). */}
+      <div className="set-body">
+        <ReleaseCheck />
+      </div>
 
       {confirming && vault && (
-        <RemoveVaultDialog id={vault.id} name={vault.name}
+        <RemoveVaultDialog id={vault.id}
+          // The word to type comes from this device's record: the vault read answers a stand-in
+          // name for a vault with none, which the other screens never ask for (#1083).
+          name={localRec?.id === vault.id ? localRec.name : vault.name}
           remove={removeFromDevice}
           onExport={hasLocal ? () => { setConfirming(false); setXpErr(null); setXpOpen(true); document.getElementById('s-keys')?.scrollIntoView({ block: 'start' }) } : undefined}
           onClose={() => setConfirming(false)}

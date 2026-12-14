@@ -21,7 +21,7 @@ vi.mock('./vault-local', async (orig) => ({
   readLocal: async () => ({ s: 'absent' as const }),
   updateLocal: spies.update,
 }))
-vi.mock('./helper', async (orig) => ({ ...(await orig<typeof import('./helper')>()), voteProposal: spies.vote, renameMember: spies.rename }))
+vi.mock('./helper', async (orig) => ({ ...(await orig<typeof import('./helper')>()), voteProposal: spies.vote, renameMember: spies.rename, listMembers: async () => ['Ana', 'Bia'] }))
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
   health: async () => true,
@@ -49,13 +49,17 @@ const { default: People } = await import('./screens/People')
 const { default: Proposal } = await import('./screens/Proposal')
 const { default: Members } = await import('./screens/Members')
 const { default: NewPayment } = await import('./screens/NewPayment')
+const { setUnlockedShare, clearUnlockedShare } = await import('./session')
+// #660: a vote names the seat of the unlocked share, as a proposal does, so the vote tests hold one.
+const unlockSeat1 = (id: string) => setUnlockedShare(id, { groupKey: new Uint8Array(32), address: '', roster: [], createdAt: 0,
+  sealedShare: new TextEncoder().encode(JSON.stringify({ kp: 'AA==', pubkeys: 'AA==', seat: 1, n: 2, t: 2 })) } as never)
 
 const SEL = 'konclave.selectedVault'
 const wrap = (el: React.ReactNode, state?: unknown) => (
   <MemoryRouter initialEntries={[{ pathname: '/x', state }]}><I18nProvider><ToastProvider>{el}</ToastProvider></I18nProvider></MemoryRouter>
 )
 beforeEach(() => { localStorage.setItem(SEL, 'X'); Object.values(spies).forEach((s) => typeof s === 'function' && (s as ReturnType<typeof vi.fn>).mockClear()); spies.gate.wait = null })
-afterEach(() => cleanup())
+afterEach(() => { cleanup(); clearUnlockedShare('X'); clearUnlockedShare('Y') })
 
 describe('writes name the vault the screen shows', () => {
   it('a: adding a person after the selection moved writes nothing, and says why', async () => {
@@ -106,6 +110,7 @@ describe('writes name the vault the screen shows', () => {
   })
 
   it('b: a vote after the selection moved sends nothing', async () => {
+    unlockSeat1('X'); unlockSeat1('Y')
     render(wrap(<Proposal />, { id: 'p1' }))
     const btn = await screen.findByRole('button', { name: new RegExp(en('proposal.approve'), 'i') })
     localStorage.setItem(SEL, 'Y')
@@ -114,6 +119,7 @@ describe('writes name the vault the screen shows', () => {
   })
 
   it('b pair: with no switch the same click sends the vote', async () => {
+    unlockSeat1('X'); unlockSeat1('Y')
     render(wrap(<Proposal />, { id: 'p1' }))
     const btn = await screen.findByRole('button', { name: new RegExp(en('proposal.approve'), 'i') })
     await act(async () => { fireEvent.click(btn) })

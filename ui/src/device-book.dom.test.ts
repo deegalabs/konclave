@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The payee book of a PROTECTED vault is sealed on this device (S1 of the device-storage work). Every
 // envelope here is built and opened by hand with WebCrypto, never with the function under test.
@@ -13,6 +13,11 @@ import { REFUSE } from './vault-local'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
 import { setUnlockedShare, clearUnlockedShare } from './session'
+import { loadWasmForTest } from './test-wasm'
+
+// The export parse and the import ask the format registry, which lives in the WASM (#642).
+beforeAll(loadWasmForTest)
+
 
 // This suite is about what a protected vault keeps on the device, with a stand-in share. The share
 // check (#965) has its own real-wasm tests in share-import-check.test.ts, so here it is let through.
@@ -233,7 +238,8 @@ describe('a book that cannot be read is never taken for an empty one', () => {
     localStorage.setItem(bookKey(), v2)
     expect(await getBeneficiaries(getSelectedVault())).toBeNull()
     expect((await addBeneficiary(getSelectedVault(), 'Nuria', NU, '')).ok).toBe(false)
-    expect([localStorage.getItem(bookKey()), localStorage.getItem(`konclave.unreadable.benef.${GK}`)]).toContain(v2)
+    const kept = [localStorage.getItem(bookKey()), localStorage.getItem(`konclave.unreadable.benef.${GK}`)].filter((x): x is string => x !== null)
+    expect(await Promise.all(kept.map((x) => handOpen(S, GK, 'benef', x)))).toContain(v2) // opens back to the original
     expect(await getBeneficiaries(getSelectedVault())).toBeNull()
   })
 
@@ -385,6 +391,30 @@ describe('a book that is set aside does not block the backup of the seat', () =>
     expect(localStorage.getItem(bookKey())).toBeNull()
   })
 
+  it('(1) a set-aside copy that is a list in the clear is restored, and written sealed', async () => {
+    await protectedVault()
+    const bundle = await exportVault(GK, PASS)
+    const b2 = await rewriteBundle(bundle, (p) => { p.beneficiaries = []; p.peopleUnreadable = JSON.stringify(BOOK) })
+    await deleteVault(GK); localStorage.clear()
+    expect((await importVault(b2, PASS)).peopleSaved).not.toBe(false)
+    const here = localStorage.getItem(bookKey())!
+    expect(here).not.toContain(JSON.stringify(BOOK).slice(2, 12))
+    expect(JSON.parse(await handOpen(S, GK, 'benef', here))).toEqual(BOOK)
+    expect(localStorage.getItem(asideKey())).toBeNull()
+  })
+
+  it('(1) a set-aside copy in the clear that is not a list is kept aside sealed under the backup\'s S, never in the clear', async () => {
+    await protectedVault()
+    const bundle = await exportVault(GK, PASS)
+    const odd = JSON.stringify({ names: ['Ana Souza'] })
+    const b2 = await rewriteBundle(bundle, (p) => { p.beneficiaries = []; p.peopleUnreadable = odd })
+    await deleteVault(GK); localStorage.clear()
+    expect((await importVault(b2, PASS)).peopleSaved).toBe(false)
+    const aside = localStorage.getItem(asideKey())!
+    expect(aside).not.toContain('Ana Souza')
+    expect(await handOpen(S, GK, 'benef', aside)).toBe(odd)
+  })
+
   it('(1) the screens say the backup was made WITHOUT the people list, not "nothing was imported"', async () => {
     const { codeOf } = await import('./source-scan')
     for (const f of ['screens/Settings.tsx', 'screens/Vaults.tsx']) expect(codeOf(f), f).toMatch(/incompleteNotices\(/)
@@ -413,7 +443,7 @@ describe('a book that is set aside does not block the backup of the seat', () =>
     expect(localStorage.getItem(asideKey())).toBe(older)
     let payload: Record<string, unknown> = {}
     await rewriteBundle(await exportVault(GK, PASS), (p) => { payload = p })
-    expect(payload.peopleUnreadable).toBe(newer)
+    expect(await handOpen(S, GK, 'benef', payload.peopleUnreadable as string)).toBe(newer) // opens back to the newer one
   })
 
   it('(3) importing a copy that does not open never overwrites one already set aside on this device', async () => {
@@ -424,6 +454,34 @@ describe('a book that is set aside does not block the backup of the seat', () =>
     localStorage.setItem(asideKey(), 'older copy, kept')
     expect((await importVault(b2, PASS)).peopleSaved).toBe(false)
     expect(localStorage.getItem(asideKey())).toBe('older copy, kept')
+  })
+})
+describe('a backup carrying a copy set aside, imported and unlocked', () => {
+  const asideKey = () => `konclave.unreadable.benef.${GK}`
+  const round = async (aside: string, book: unknown[] = []) => {
+    await protectedVault()
+    const bundle = await exportVault(GK, PASS)
+    const b2 = await rewriteBundle(bundle, (p) => { p.beneficiaries = book; p.peopleUnreadable = aside })
+    await deleteVault(GK); localStorage.clear(); clearUnlockedShare(GK)
+    const { importAndUnlock } = await import('./unlock')
+    await importAndUnlock(b2, PASS)
+    const m = await import('./vault-local')
+    await m.stillInClear(GK) // waits for the unlock's own pass; starts none
+    return m
+  }
+  it('a copy a current backup carries opens after the import and the unlock', async () => {
+    const copy = await handSeal(S, GK, 'benef', JSON.stringify(BOOK))
+    const m = await round(copy)
+    expect(await m.stillInClear(GK)).toEqual([])
+    expect(await getBeneficiaries(GK)).toEqual(BOOK)
+    noClearText()
+  })
+  it('a copy a backup carries that is not a list stays aside after the unlock', async () => {
+    const m = await round('a copy that is not a list')
+    expect(await m.stillInClear(GK)).toEqual([])
+    expect(await handOpen(S, GK, 'benef', localStorage.getItem(asideKey())!)).toBe('a copy that is not a list')
+    expect(localStorage.getItem(bookKey())).toBeNull()
+    expect(await getBeneficiaries(GK)).toBeNull() // set aside, not an empty list
   })
 })
 function tamperSync() { return { v: 1, iv: btoa('x'.repeat(12)), ct: btoa('y'.repeat(40)) } }

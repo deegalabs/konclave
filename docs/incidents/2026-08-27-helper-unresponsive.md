@@ -65,6 +65,7 @@ The maintainer imported a vault on a **preview** deployment. Preview and product
    **Done by #384:** a pool of 16 to 64 workers, and every request that names a vault takes that vault's lock, held only for that request.
 3. **Stop holding a request open for five minutes.** The send blocks because it polls the relay inline; a queued job with a status endpoint removes the class. Bigger, and it changes the client contract.
    **Still open.** A send still holds its vault, and one worker, for as long as the quorum takes. The comment of 2026-08-28 on #375 describes how enough stuck sends could drain the pool; registration has no rate limit yet (#558).
+   **Updated 2026-12-09:** that rate-limit line was already out of date when it was written on 2026-10-02: #570 had been live since 2026-09-29, limiting how often one address may ask and how many new vaults it may create. Since 2026-11-14 (#953) the coordinator also accepts at most 60 new vaults an hour from every address together, and pauses new vaults while its volume has less than 5 GiB free; existing vaults are not affected by either. #558 stays open, retitled on 2026-10-12 to what is left: a ceiling on the coordinator's total disk use.
 4. **Staging (#370)**, so "try it" stops meaning "try it on the vaults holding real ZEC".
    **Built:** a staging relay and coordinator run in their own project (verified 2026-09-07); #370 stays open for the rest of its scope.
 

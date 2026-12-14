@@ -30,7 +30,11 @@ reddsa = { version = "0.5.2", optional = true }
 pasta_curves = { version = "0.5", default-features = false, optional = true }
 # Only for `share-sig`: what a usable write key is, and a certificate's one JSON form.
 ed25519-dalek = { version = "2", default-features = false, optional = true }
-serde = { version = "1", features = ["derive"], optional = true }
+# The SignRequest v2 wire (`sign_request`) is JSON with base64 fields, so serde, serde_json and base64
+# are not optional. All three are already in the workspace lock at these versions.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
 # Only for `zip2005`: the key derivation ZIP 2005 asks of a FROST account (use_qsk). PRF^expand is
 # BLAKE2b-512, H^qk is BLAKE3; the field types are the pasta release orchard 0.16 links, so the
 # derived bytes are read back by orchard itself. No product path calls it yet (#428).
@@ -40,7 +44,7 @@ pasta_curves_orchard = { package = "pasta_curves", version = "0.6.1", default-fe
 
 [features]
 pczt = ["dep:orchard", "dep:ff", "dep:pczt"]
-share-sig = ["dep:reddsa", "dep:pasta_curves", "dep:ed25519-dalek", "dep:serde"]
+share-sig = ["dep:reddsa", "dep:pasta_curves", "dep:ed25519-dalek"]
 receivers = ["dep:orchard", "dep:zcash_address", "dep:zcash_protocol"]
 zip2005 = ["dep:orchard", "dep:ff", "dep:blake2b_simd", "dep:blake3", "dep:pasta_curves_orchard"]
 

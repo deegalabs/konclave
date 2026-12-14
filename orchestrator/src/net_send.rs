@@ -59,12 +59,12 @@ pub struct SignResponse {
 }
 
 /// The `kind` tags, so both sides agree on the discriminators.
-pub const REQUEST_KIND: &str = "net-sign-request";
+pub use konclave_seal::formats::SIGN_REQUEST_V0 as REQUEST_KIND;
 pub const RESPONSE_KIND: &str = "net-sign-response";
 /// A SignRequest SEALED to the registered devices (#63): the plaintext request is ECIES-sealed to
 /// each device's comms pubkey, so the relay carries only ciphertext instead of the cleartext
 /// recipient + amount. A device finds the box addressed to its pubkey and opens it.
-pub const SEALED_REQUEST_KIND: &str = "net-sign-request-sealed";
+pub use konclave_seal::formats::SIGN_REQUEST_V1 as SEALED_REQUEST_KIND;
 
 /// The sealed wire message, HYBRID so its size is flat in the signer count (#63): `body` is the
 /// request encrypted ONCE under a random symmetric key (hex of `seal_body`), and each `boxes` entry
@@ -90,50 +90,187 @@ pub const RELAY_MAX_DATA: usize = konclave_http::RELAY_MAX_DATA;
 pub const PCZT_FIXED_BYTES: usize = 3_150;
 pub const PCZT_BYTES_PER_ACTION: usize = 4_506;
 
-/// The length of the signing request for a transaction of `actions` actions at the modelled size,
-/// sealed by the real sealing to `devices` devices (none: the plaintext request). Every action is
-/// taken to be a real spend with a large index, the largest a request of that many actions can be.
-fn sealed_len_at_model(actions: usize, devices: usize) -> usize {
-    let pczt = vec![0x5a; PCZT_FIXED_BYTES + PCZT_BYTES_PER_ACTION * actions];
-    let req = SignRequest {
-        kind: REQUEST_KIND.into(),
-        sighash: "cd".repeat(32),
-        spends: (0..actions)
-            .map(|i| SpendReq {
-                index: u32::MAX - i as u32,
-                alpha: "ab".repeat(32),
-            })
-            .collect(),
-        pczt_hex: hexenc(&pczt),
-    };
-    let pubs: Vec<String> = (0..devices)
-        .map(|_| hexenc(&konclave_seal::DeviceKey::generate().public_bytes()))
-        .collect();
-    // The sealing of a well-formed request to fresh keys does not fail; if it ever did, the length
-    // of nothing would answer "fits", so it answers "does not fit" instead.
-    seal_request_wire(&req, &pubs).map_or(usize::MAX, |w| w.len())
+/// Which encoding of the signing request a send publishes (#821). `V1` is the JSON request, sealed
+/// to the devices or, with none registered, in clear text. `V2` is `konclave_seal::sign_request`'s
+/// binary request, which drops the hex and the per-spend list and so carries a larger transaction;
+/// it is always sealed, so it needs at least one registered device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestVersion {
+    V1,
+    V2,
 }
 
-/// The most actions a transaction can carry and still have its signing request, sealed to `devices`
-/// devices, fit the relay at the modelled size (#821). Asked of the real sealing, not of a formula
-/// beside it, and remembered per device count up to [`crate::helper::MAX_SEATS`].
+/// The length of the signing request for a transaction of `actions` actions at the modelled size,
+/// sealed by the real sealing to `devices` devices (none: the plaintext request, for `V1`). For `V1`
+/// every action is taken to be a real spend with a large index; for `V2` the request carries a
+/// content hash. Each is the largest a request of that many actions can be in its version.
+fn sealed_len_at_model(actions: usize, devices: usize, version: RequestVersion) -> usize {
+    let pczt = vec![0x5a; PCZT_FIXED_BYTES + PCZT_BYTES_PER_ACTION * actions];
+    let keys: Vec<[u8; 32]> = (0..devices)
+        .map(|_| konclave_seal::DeviceKey::generate().public_bytes())
+        .collect();
+    // The sealing of a well-formed request to fresh keys does not fail; if it ever did, the length
+    // of nothing would answer "fits", so it answers "does not fit" instead. A PCZT over the seal's
+    // own ceiling is refused by `seal_v2`, which answers the same.
+    let wire = match version {
+        RequestVersion::V1 => {
+            let req = SignRequest {
+                kind: REQUEST_KIND.into(),
+                sighash: "cd".repeat(32),
+                spends: (0..actions)
+                    .map(|i| SpendReq {
+                        index: u32::MAX - i as u32,
+                        alpha: "ab".repeat(32),
+                    })
+                    .collect(),
+                pczt_hex: hexenc(&pczt),
+            };
+            let pubs: Vec<String> = keys.iter().map(|k| hexenc(k)).collect();
+            seal_request_wire_in(&req, &pubs, version)
+        }
+        RequestVersion::V2 => {
+            let req = konclave_seal::sign_request::SignRequestV2 {
+                sighash: [0xcd; 32],
+                content: Some([0xef; 32]),
+                pczt,
+            };
+            konclave_seal::sign_request::seal_v2(&req, &keys)
+        }
+    };
+    wire.map_or(usize::MAX, |w| w.len())
+}
+
+/// The most actions a transaction can carry and still have its signing request, in `version` and
+/// sealed to `devices` devices, fit the relay at the modelled size (#821). Asked of the real sealing,
+/// not of a formula beside it, and remembered per version and device count up to
+/// [`crate::helper::MAX_SEATS`]. The one cap: a proposal and its send both ask it.
 ///
 /// It depends on the vault: each device adds a box to the request, so a 2-of-3 can sign a larger
 /// transaction than a 32-seat vault. A count, so it can be asked of the UNPROVEN transaction at
 /// proposal time; the exact answer is the sealed request's own length, which the send checks before
-/// publishing. Pinned per device count by `the_largest_signable_transaction_per_vault_size`.
-pub fn max_signable_actions(devices: usize) -> usize {
+/// publishing. `V2` answers 0 with no device (it is never sent unsealed) and, through the seal's own
+/// refusal, above the most devices it seals to. Pinned per device count by
+/// `the_largest_signable_transaction_per_vault_size`.
+pub fn max_signable_actions_in(devices: usize, version: RequestVersion) -> usize {
     const SEATS: usize = crate::helper::MAX_SEATS as usize;
-    static KNOWN: [std::sync::OnceLock<usize>; SEATS + 1] =
-        [const { std::sync::OnceLock::new() }; SEATS + 1];
+    static KNOWN: [[std::sync::OnceLock<usize>; SEATS + 1]; 2] =
+        [const { [const { std::sync::OnceLock::new() }; SEATS + 1] }; 2];
+    if version == RequestVersion::V2 && devices == 0 {
+        return 0;
+    }
     let derive = || {
         (1..)
-            .find(|&n| sealed_len_at_model(n, devices) > RELAY_MAX_DATA)
+            .find(|&n| sealed_len_at_model(n, devices, version) > RELAY_MAX_DATA)
             .map_or(0, |over| over - 1)
     };
-    match KNOWN.get(devices) {
+    match KNOWN[version as usize].get(devices) {
         Some(cell) => *cell.get_or_init(derive),
         None => derive(),
+    }
+}
+
+/// The cap of the first request, which every device reads.
+pub fn max_signable_actions(devices: usize) -> usize {
+    max_signable_actions_in(devices, RequestVersion::V1)
+}
+
+/// What the devices a request is sealed to say they read, for choosing its version (#821): `V1`
+/// whenever it carries the payment and the payment is not content-bound; otherwise `V2`, if at least
+/// `threshold` of them declare it. Counted over the request's recipients, never over the registry: a
+/// record no request is sealed to reads nothing, and a request that goes out unsealed has none. The declarations are unauthenticated hints (see
+/// [`crate::helper::DeviceRecord::reads_sign_request`]): a false one can only keep a payment from
+/// being signed, never change what is signed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RequestReaders {
+    /// Per distinct recipient key: the newest request version it says it reads.
+    pub declared: Vec<Option<u16>>,
+    pub threshold: u16,
+}
+
+impl RequestReaders {
+    /// Of `recipients`, the keys a request is sealed to (none when it goes out unsealed). A key named
+    /// twice counts once, and a key on several records reads only what every one of them declares.
+    pub fn for_recipients(
+        records: &[crate::helper::DeviceRecord],
+        recipients: &[String],
+        threshold: u16,
+    ) -> RequestReaders {
+        let mut keys: Vec<&String> = Vec::new();
+        for key in recipients {
+            if !keys.iter().any(|k| crate::helper::same_key(k, key)) {
+                keys.push(key);
+            }
+        }
+        let declared = keys
+            .iter()
+            .map(|key| {
+                records
+                    .iter()
+                    .filter(|r| crate::helper::same_key(&r.comms, key))
+                    .map(|r| r.reads_sign_request)
+                    .reduce(|a, b| a.zip(b).map(|(a, b)| a.min(b)))
+                    .flatten()
+            })
+            .collect();
+        RequestReaders {
+            declared,
+            threshold,
+        }
+    }
+
+    fn reads_v2(v: &Option<u16>) -> bool {
+        v.is_some_and(|v| v >= 2)
+    }
+
+    fn a_quorum_reads_v2(&self) -> bool {
+        self.declared.iter().filter(|v| Self::reads_v2(v)).count() >= self.threshold.max(1) as usize
+    }
+
+    /// The most actions a send of this vault can carry, sealed to `devices` devices: the largest
+    /// count [`Self::version_for`] gives a version, so the two can never disagree.
+    pub fn cap(&self, devices: usize, content_bound: bool) -> usize {
+        let mut caps =
+            [RequestVersion::V1, RequestVersion::V2].map(|v| max_signable_actions_in(devices, v));
+        caps.sort_unstable_by(|a, b| b.cmp(a));
+        caps.into_iter()
+            .find(|&n| self.version_for(n, devices, content_bound).is_some())
+            .unwrap_or(0)
+    }
+
+    /// The version a transaction of `actions` actions goes out in, sealed to `devices` devices, or
+    /// `None` when neither version can carry it to enough devices. The first whenever it carries the
+    /// payment and the payment is not content-bound, even if every device says it reads the second:
+    /// that report is not authenticated, so a member could claim it for every seat and stall every
+    /// payment on a request no device reads.
+    pub fn version_for(
+        &self,
+        actions: usize,
+        devices: usize,
+        content_bound: bool,
+    ) -> Option<RequestVersion> {
+        self.choose(Some(actions), devices, content_bound)
+    }
+
+    /// The version for a transaction whose actions cannot be counted: the first, whose size check
+    /// then judges it, unless the payment is content-bound, which never goes out in the first.
+    pub fn version_for_uncounted(&self, content_bound: bool) -> Option<RequestVersion> {
+        self.choose(None, 0, content_bound)
+    }
+
+    /// The one rule behind both: `None` actions is a count that could not be made.
+    fn choose(
+        &self,
+        actions: Option<usize>,
+        devices: usize,
+        content_bound: bool,
+    ) -> Option<RequestVersion> {
+        let v1_carries =
+            actions.is_none_or(|a| a <= max_signable_actions_in(devices, RequestVersion::V1));
+        if !content_bound && v1_carries {
+            return Some(RequestVersion::V1);
+        }
+        let v2_fits = actions? <= max_signable_actions_in(devices, RequestVersion::V2);
+        (self.a_quorum_reads_v2() && v2_fits).then_some(RequestVersion::V2)
     }
 }
 
@@ -273,15 +410,38 @@ pub fn publish_request<T: Transport>(
 }
 
 /// Build the wire message for a signing request, SEALED to the registered devices (#63). With one or
-/// more `device_pubs`, the request JSON is ECIES-sealed to each device's comms pubkey, so the relay
-/// sees only ciphertext. With NONE registered, it falls back to the plaintext request - the compat
-/// path so a device on a build that predates registration still receives a request it understands.
-pub fn seal_request_wire(req: &SignRequest, device_pubs: &[String]) -> Result<String, String> {
+/// more `device_pubs`, the request is sealed to each device's comms pubkey, so the relay sees only
+/// ciphertext. With NONE registered, a `V1` request falls back to the plaintext request - the compat
+/// path so a device on a build that predates registration still receives a request it understands -
+/// and a `V2` request is refused: it is never sent unsealed. A `V2` request carries the same sighash
+/// and PCZT as `req`, and no content hash until a proposal is bound to one (#567).
+pub fn seal_request_wire_in(
+    req: &SignRequest,
+    device_pubs: &[String],
+    version: RequestVersion,
+) -> Result<String, String> {
+    if version == RequestVersion::V2 {
+        let fixed = |h: &str, what: &str| -> Result<[u8; 32], String> {
+            hexdec(h, what)?
+                .try_into()
+                .map_err(|_| format!("{what} is not 32 bytes"))
+        };
+        let keys = device_pubs
+            .iter()
+            .map(|p| fixed(p, "device pubkey"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let v2 = konclave_seal::sign_request::SignRequestV2 {
+            sighash: fixed(&req.sighash, "sighash")?,
+            content: None,
+            pczt: hexdec(&req.pczt_hex, "pczt")?,
+        };
+        return konclave_seal::sign_request::seal_v2(&v2, &keys);
+    }
     if device_pubs.is_empty() {
         return serde_json::to_string(req).map_err(|e| format!("encode request: {e}"));
     }
     let plaintext = serde_json::to_string(req).map_err(|e| format!("encode request: {e}"))?;
-    // The hybrid envelope now lives in `orchestrator::envelope`, because sealing the viewing key
+    // The hybrid envelope now lives in `konclave_seal::envelope` (re-exported as `crate::envelope`), because sealing the viewing key
     // (#481) needs the identical shape and two copies of a wire format is the worst kind to have:
     // both ends must agree byte for byte, and a drift surfaces as "wrong key or tampering" with no
     // way to tell which end is wrong.
@@ -289,6 +449,11 @@ pub fn seal_request_wire(req: &SignRequest, device_pubs: &[String]) -> Result<St
         crate::envelope::seal_to_devices(SEALED_REQUEST_KIND, plaintext.as_bytes(), device_pubs)?
             .ok_or_else(|| "no devices to seal to".to_string())?;
     serde_json::to_string(&env).map_err(|e| format!("encode sealed request: {e}"))
+}
+
+/// The first request, which every device reads.
+pub fn seal_request_wire(req: &SignRequest, device_pubs: &[String]) -> Result<String, String> {
+    seal_request_wire_in(req, device_pubs, RequestVersion::V1)
 }
 
 /// The most candidate answers one poll looks at. Each is verified by trial-injecting it, a
@@ -1079,11 +1244,263 @@ mod tests {
         // And each answer is the edge: it fits, one more does not.
         for devices in [0, 3, 32] {
             let max = max_signable_actions(devices);
-            assert!(sealed_len_at_model(max, devices) <= RELAY_MAX_DATA);
-            assert!(sealed_len_at_model(max + 1, devices) > RELAY_MAX_DATA);
+            assert!(sealed_len_at_model(max, devices, RequestVersion::V1) <= RELAY_MAX_DATA);
+            assert!(sealed_len_at_model(max + 1, devices, RequestVersion::V1) > RELAY_MAX_DATA);
         }
         // Past the seats the app offers it is still answered, never cached out of bounds.
         assert!(max_signable_actions(64) <= 5);
+    }
+
+    // #821. The second request carries more than the first for every vault size, and each answer is
+    // its edge. The numbers are asked of the function, never pinned: the design records 20 actions
+    // up to 30 devices and 19 at 31 and 32 for the model as it stands.
+    #[test]
+    fn the_second_request_carries_more_and_each_cap_is_its_edge() {
+        let seats = crate::helper::MAX_SEATS as usize;
+        assert_eq!(
+            max_signable_actions_in(0, RequestVersion::V2),
+            0,
+            "never unsealed"
+        );
+        let over = konclave_seal::sign_request::MAX_BOXES + 1;
+        assert_eq!(max_signable_actions_in(over, RequestVersion::V2), 0);
+        for devices in 1..=seats {
+            let max = max_signable_actions_in(devices, RequestVersion::V2);
+            assert!(
+                max > max_signable_actions_in(devices, RequestVersion::V1),
+                "{devices}"
+            );
+            assert!(sealed_len_at_model(max, devices, RequestVersion::V2) <= RELAY_MAX_DATA);
+            assert!(sealed_len_at_model(max + 1, devices, RequestVersion::V2) > RELAY_MAX_DATA);
+        }
+    }
+
+    // Through the path a send takes, not the model's arithmetic: a PCZT of the largest accepted size,
+    // sealed in the second version to 32 real device keys, fits the relay and every device opens the
+    // same request. The PCZT is random bytes, so nothing about its content helps it compress.
+    #[test]
+    fn the_largest_second_request_fits_the_relay_and_every_device_opens_it() {
+        for seats in [1, 2, crate::helper::MAX_SEATS as usize] {
+            the_largest_second_request_fits_for(seats);
+        }
+    }
+
+    fn the_largest_second_request_fits_for(seats: usize) {
+        let keys: Vec<konclave_seal::DeviceKey> = (0..seats)
+            .map(|_| konclave_seal::DeviceKey::generate())
+            .collect();
+        let pubs: Vec<String> = keys.iter().map(|k| hexenc(&k.public_bytes())).collect();
+        let max = max_signable_actions_in(seats, RequestVersion::V2);
+        let pczt: Vec<u8> = (0..PCZT_FIXED_BYTES + PCZT_BYTES_PER_ACTION * max)
+            .map(|_| rand::random::<u8>())
+            .collect();
+        let req = SignRequest::from_signing_input(&ironwood_input(), &pczt);
+        let wire = seal_request_wire_in(&req, &pubs, RequestVersion::V2).unwrap();
+        assert!(wire.len() <= RELAY_MAX_DATA, "{} bytes", wire.len());
+        assert!(!wire.contains(&req.pczt_hex) && !wire.contains(&req.sighash));
+        for key in [&keys[0], &keys[seats - 1]] {
+            let opened = konclave_seal::sign_request::read(key, &wire).unwrap();
+            assert!(opened.sealed, "the second request is always sealed");
+            assert_eq!(opened.pczt, pczt);
+            assert_eq!(hexenc(&opened.sighash), req.sighash);
+            assert_eq!(
+                opened.content, None,
+                "no content hash until it is bound (#567)"
+            );
+        }
+        // A device the request was not sealed to opens nothing.
+        let outsider = konclave_seal::DeviceKey::generate();
+        assert!(konclave_seal::sign_request::read(&outsider, &wire).is_err());
+    }
+
+    // Each way the coordinator writes a request emits a `kind` the registry reads as the version
+    // that way is meant to produce, taken from a wire the real writer made (#642).
+    #[test]
+    fn every_request_writer_emits_a_kind_the_registry_reads_as_its_version() {
+        use konclave_seal::formats::{parse_kind, spec, Family, Kind};
+        let pub1 = hexenc(&konclave_seal::DeviceKey::generate().public_bytes());
+        let req = SignRequest::from_signing_input(&ironwood_input(), &[1, 2, 3]);
+        let kind_of = |wire: String| {
+            let j: serde_json::Value = serde_json::from_str(&wire).unwrap();
+            parse_kind(j["kind"].as_str().unwrap())
+        };
+        let known = |version| Kind::Known {
+            family: Family::SignRequest,
+            version,
+        };
+        let plain = seal_request_wire_in(&req, &[], RequestVersion::V1).unwrap();
+        let v1 =
+            seal_request_wire_in(&req, std::slice::from_ref(&pub1), RequestVersion::V1).unwrap();
+        let v2 = seal_request_wire_in(&req, &[pub1], RequestVersion::V2).unwrap();
+        assert_eq!(kind_of(plain), known(0));
+        assert_eq!(kind_of(v1), known(1));
+        assert_eq!(kind_of(v2), known(2));
+        assert_eq!(spec(Family::SignRequest).produced, &[0, 1, 2]);
+    }
+
+    #[test]
+    fn a_second_request_never_goes_out_unsealed() {
+        let req = SignRequest::from_signing_input(&ironwood_input(), &[1, 2, 3]);
+        assert!(seal_request_wire_in(&req, &[], RequestVersion::V2).is_err());
+    }
+
+    fn readers(declared: &[Option<u16>], threshold: u16) -> RequestReaders {
+        RequestReaders {
+            declared: declared.to_vec(),
+            threshold,
+        }
+    }
+
+    // The second request only for a payment the first cannot carry, or a content-bound one, and only
+    // if a quorum's devices read it. Until the devices' reports are authenticated, "every device reads
+    // it" does not move a payment the first carries (design Q2', amended 2026-12-06).
+    #[test]
+    fn the_version_follows_what_the_devices_read() {
+        use RequestVersion::{V1, V2};
+        let d = 3;
+        let v1 = max_signable_actions_in(d, V1);
+        let v2 = max_signable_actions_in(d, V2);
+        let all = readers(&[Some(2), Some(2), Some(2)], 2);
+        let quorum = readers(&[Some(2), Some(3), None], 2);
+        let below = readers(&[Some(2), Some(1), None], 2);
+        let none = RequestReaders::default();
+
+        assert_eq!(all.version_for(1, d, false), Some(V1));
+        assert_eq!(all.version_for(v1, d, false), Some(V1));
+        assert_eq!(all.version_for(v1 + 1, d, false), Some(V2));
+        assert_eq!(all.version_for(v2, d, false), Some(V2));
+        assert_eq!(all.version_for(v2 + 1, d, false), None);
+        assert_eq!(all.cap(d, false), v2);
+
+        assert_eq!(
+            quorum.version_for(v1, d, false),
+            Some(V1),
+            "lagging device still reads it"
+        );
+        assert_eq!(quorum.version_for(v1 + 1, d, false), Some(V2));
+        assert_eq!(quorum.version_for(v1, d, true), Some(V2), "content-bound");
+        assert_eq!(quorum.cap(d, false), v2);
+        assert_eq!(quorum.cap(d, true), v2);
+
+        assert_eq!(below.version_for(v1, d, false), Some(V1));
+        assert_eq!(below.version_for(v1 + 1, d, false), None);
+        assert_eq!(
+            below.version_for(1, d, true),
+            None,
+            "content-bound needs the second"
+        );
+        assert_eq!(below.cap(d, false), v1);
+        assert_eq!(
+            below.cap(d, true),
+            0,
+            "content-bound and nothing to carry it"
+        );
+
+        assert_eq!(none.version_for(v1, d, false), Some(V1));
+        assert_eq!(none.version_for(1, d, true), None);
+        assert_eq!(none.cap(d, false), v1);
+
+        // No devices: the plaintext first request only, whatever the records say.
+        assert_eq!(all.version_for(1, 0, false), Some(V1));
+        assert_eq!(all.cap(0, false), max_signable_actions_in(0, V1));
+        // A threshold of 0 still needs one device to read it.
+        assert_eq!(readers(&[None], 0).version_for(v1 + 1, 1, false), None);
+    }
+
+    // A report is not authenticated: whoever can register for a seat can claim its device reads the
+    // second request. A member who claims it for every seat must not move a payment the first carries
+    // onto the second, which today's devices do not read: every payment would stall.
+    #[test]
+    fn a_forged_report_on_every_seat_leaves_a_first_sized_payment_on_the_first() {
+        use RequestVersion::V1;
+        let comms = ["aa", "bb", "cc"].map(String::from);
+        let records: Vec<_> = (0u16..3)
+            .map(|i| record(&comms[i as usize], i + 1, Some(2)))
+            .collect();
+        let forged = RequestReaders::for_recipients(&records, &comms, 2);
+        for d in [1, 3, crate::helper::MAX_SEATS as usize] {
+            for actions in [1, max_signable_actions_in(d, V1)] {
+                assert_eq!(
+                    forged.version_for(actions, d, false),
+                    Some(V1),
+                    "{d} devices"
+                );
+            }
+        }
+    }
+
+    // A transaction whose actions cannot be counted goes out in the first, which its size check then
+    // judges; a content-bound one never does, whatever the devices say they read.
+    #[test]
+    fn an_uncounted_transaction_goes_out_in_the_first_unless_it_is_content_bound() {
+        let all = RequestReaders {
+            declared: vec![Some(2); 3],
+            threshold: 2,
+        };
+        let none = RequestReaders {
+            declared: vec![None; 3],
+            threshold: 2,
+        };
+        for r in [&all, &none] {
+            assert_eq!(r.version_for_uncounted(false), Some(RequestVersion::V1));
+            assert_eq!(r.version_for_uncounted(true), None);
+        }
+    }
+
+    fn record(comms: &str, seat: u16, reads: Option<u16>) -> crate::helper::DeviceRecord {
+        crate::helper::DeviceRecord {
+            comms: comms.to_string(),
+            seat: Some(seat),
+            write: None,
+            fee_from: None,
+            reads_sign_request: reads,
+        }
+    }
+
+    // The readers are the request's recipients, not the registry. An older 2-of-3 vault with two seats
+    // registered goes out unsealed, so no device reads the second request whatever the two declare.
+    #[test]
+    fn only_the_devices_a_request_is_sealed_to_are_counted() {
+        use RequestVersion::{V1, V2};
+        let (a, b, c) = ("aa".repeat(32), "bb".repeat(32), "cc".repeat(32));
+        let records = [record(&a, 1, Some(2)), record(&b, 2, Some(2))];
+        let unsealed = RequestReaders::for_recipients(&records, &[], 2);
+        assert_eq!(unsealed.cap(3, false), max_signable_actions_in(3, V1));
+        assert_eq!(unsealed.version_for(1, 0, true), None);
+
+        // A key named twice is one device, not two toward the quorum.
+        let twice = RequestReaders::for_recipients(&records, &[a.clone(), a.to_uppercase()], 2);
+        assert_eq!(twice.declared, vec![Some(2)]);
+        let v1 = max_signable_actions_in(2, V1);
+        assert_eq!(
+            twice.version_for(v1 + 1, 2, false),
+            None,
+            "one device toward a quorum of two"
+        );
+        let quorum = RequestReaders::for_recipients(
+            &[record(&a, 1, Some(2)), record(&c, 3, None)],
+            &[a.clone(), a.clone(), c.clone()],
+            2,
+        );
+        assert_eq!(
+            quorum.version_for(v1 + 1, 2, false),
+            None,
+            "one reader is not two"
+        );
+        let two = RequestReaders::for_recipients(&records, &[a.clone(), b.clone()], 2);
+        assert_eq!(two.version_for(v1 + 1, 2, false), Some(V2));
+
+        // A key on two records reads only what both declare; a record nobody is sealed to is not read.
+        let shared = [
+            record(&a, 1, Some(2)),
+            record(&a, 2, Some(1)),
+            record(&b, 3, Some(2)),
+        ];
+        let r = RequestReaders::for_recipients(&shared, std::slice::from_ref(&a), 1);
+        assert_eq!(r.declared, vec![Some(1)]);
+        let r =
+            RequestReaders::for_recipients(&[record(&a, 1, Some(2)), record(&a, 2, None)], &[a], 1);
+        assert_eq!(r.declared, vec![None]);
     }
 
     #[test]

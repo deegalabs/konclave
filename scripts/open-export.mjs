@@ -77,6 +77,13 @@ export function envelopeOf(bundle) {
   if (bundle === null || typeof bundle !== 'object' || bundle.format !== 'konclave-vault-export') {
     throw new Refusal('This does not look like a Konclave vault export.\n\nAn export is a JSON object whose "format" is "konclave-vault-export".')
   }
+  // A newer version is said as that. This script cannot load the app's registry of formats (it must
+  // open a backup with nothing else), so the list below is its own, and ui/src/export-versions.test.ts
+  // holds it to the registry: the two must open the same versions.
+  // Above the registry's range (a u32) a version is unknown, not newer, as formatSupport says.
+  if (Number.isInteger(bundle.version) && bundle.version > 2 && bundle.version <= 0xffffffff) {
+    throw new Refusal(`This export was made by a newer Konclave (export version ${bundle.version}); this tool reads v1 and v2. Use a newer copy of this tool, or open the export with an up-to-date Konclave.`)
+  }
   const v1 = bundle.version === 1
   const env = v1 ? bundle.vault : bundle
   if (!env || typeof env !== 'object') {
@@ -274,6 +281,14 @@ export function examine(payload, v1 = false) {
 
 const yes = (v) => (v ? '  yes' : '  NO')
 
+/** The creation time beside the scan floor: the app bounds the floor by it, so a reader comparing the
+ *  two can see a floor that sits after the vault was made. */
+export function createdText(createdAt) {
+  return typeof createdAt === 'number' && Number.isFinite(createdAt) && createdAt > 0
+    ? `vault created ${new Date(createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+    : 'no creation time recorded'
+}
+
 /** The report, one string per block the program prints. */
 export function reportLines(bundle, env, v1, payload, showSecrets = false) {
   const { share, quorum, problems } = examine(payload, v1)
@@ -300,7 +315,7 @@ export function reportLines(bundle, env, v1, payload, showSecrets = false) {
     the vault's address         ${v1 ? '  from the coordinator on first use' : yes(payload.address)}
     the viewing key (#447)      ${yes(payload.ufvk)}
     the scan floor (#480)       ${yes(payload.birthday !== undefined)}${
-  payload.birthday !== undefined ? `   (block ${payload.birthday})` : ''
+  payload.birthday !== undefined ? `   (block ${payload.birthday}, ${createdText(payload.createdAt)})` : ''
 }
     the read secret (#388)      ${yes(payload.accessSecret)}
 `)
@@ -313,6 +328,12 @@ export function reportLines(bundle, env, v1, payload, showSecrets = false) {
     A restore from this file can SIGN but cannot READ: every private read on a protected
     vault answers 401, and the signing room cannot be derived. If the vault IS protected,
     this backup is not enough on its own.
+`)
+  }
+
+  if (payload.birthday !== undefined && createdText(payload.createdAt) === 'no creation time recorded') {
+    lines.push(`  The scan floor could not be checked against when the vault was made. A backup made
+    on a device that still holds the vault from before does not have this gap.
 `)
   }
 

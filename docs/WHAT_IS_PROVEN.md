@@ -24,7 +24,7 @@
   `frost-client`, `zcash-sign`) and the reference [`frost`](https://github.com/ZcashFoundation/frost)
   crate, and on [zcash-devtool](https://github.com/zcash/zcash-devtool) and
   [librustzcash](https://github.com/zcash/librustzcash)
-  ([README](../README.md#built-on-the-zcash-foundations-tools)).
+  ([README](../README.md#built-on-zcashs-open-source-tools)).
 - **What a member's device checks before it signs.** A device signs only the message it derives
   from its own copy of the transaction, in both signing rounds, so another member cannot swap the
   transaction under it. It reads the payment from the transaction, checks it against the approved

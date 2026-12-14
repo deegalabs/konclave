@@ -1115,11 +1115,15 @@ select{appearance:none; -webkit-appearance:none; background-image:url("data:imag
 .nav-more-prefs{display:flex; justify-content:space-between; align-items:center; gap:10px;
   padding:12px 14px; border-top:1px solid var(--line-2); margin-top:4px}
 .nav-more-prefs .rail-prefs{flex-wrap:nowrap}
+.nav-more-reveal{padding:12px 14px 0; border-top:1px solid var(--line-2); margin-top:4px}
+.nav-more-reveal + .nav-more-prefs{border-top:0; margin-top:0}
 @media(max-width:900px){
   /* Out of the top bar entirely. Two segmented controls there squeezed the wordmark to "K", and
      both are RARE actions - the bar's job is identity, current vault and liveness. They live in
      the "More" sheet on a phone instead. */
   .rail > .rail-prefs{display:none}
+  /* The Hide/Show too (#1048): the top bar has no room for it; the More sheet carries it. */
+  .rail-reveal{display:none}
   /* The letterhead (docs, intro) has no "More" sheet to hide in, so the language control stays -
      and sheds its CODE instead. It is wider than the pill it replaced, and at 320px that width was
      the difference between fitting and scrolling the page sideways. Each button carries its own
@@ -1130,6 +1134,7 @@ select{appearance:none; -webkit-appearance:none; background-image:url("data:imag
 @media(min-width:901px){
   /* ...and the sheet's copy does not exist on a desktop, where the rail holds the real one. */
   .nav-more-prefs{display:none}
+  .nav-more-reveal{display:none}
 }
 
 /* The copy control (#474). Icon-only: the value beside it is the point, and a button spelling out
@@ -1181,7 +1186,7 @@ select{appearance:none; -webkit-appearance:none; background-image:url("data:imag
   background:var(--surface-1); border:1px solid var(--line); box-shadow:var(--shadow-sm);
   font-family:var(--font-sans); font-size:12.5px; line-height:1.55; color:var(--silver);
   text-align:left; font-weight:400; white-space:normal}
-@media(max-width:560px){ .hintbox-body{max-width:min(300px, 84vw)} }
+@media(max-width:560px){ .hintbox-body{max-width:min(300px, calc(100vw - 16px))} }
 
 .dlg-link{margin:0 0 14px; font-size:11.5px; line-height:1.4}
 .dlg-link a{color:var(--text-muted); text-decoration:underline; text-underline-offset:3px;
@@ -1682,6 +1687,7 @@ body:has(.pwa-update) .page{padding-bottom:140px}
 .trust-details > summary{cursor:pointer; padding:10px 0; font-size:13px; font-weight:600; color:var(--text)}
 .trust-details > summary:focus-visible{outline:2px solid var(--accent); outline-offset:2px; border-radius:4px}
 .trust-details[open]{padding-bottom:12px}
+.seat-record .seat-key{word-break:break-all; min-width:0}
 .trust-limits{margin:6px 0 0; padding-left:18px; font-size:12.5px; line-height:1.55; color:var(--text-muted); display:grid; gap:6px; max-width:62ch}
 /* A button that reads as a link, for an action inside a sentence. */
 .link-btn{appearance:none; border:0; background:transparent; padding:0; font:inherit; color:var(--accent-ink); text-decoration:underline; text-underline-offset:2px; cursor:pointer}

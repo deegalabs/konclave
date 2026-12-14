@@ -242,9 +242,19 @@ export function VaultSignerProvider({ children, unlockNonce = 0, vaultId = null 
     },
     [],
   )
-  // Before this device's share leaves: written down, or no share.
+  // Before this device's share leaves: written down, or no share. A failure that spent the click
+  // (owner-signing.ts) ends the arming too, as a refused claim does: the screen stops reading as
+  // signed, and this device stops counting itself for a send it would not sign (the room still
+  // counts it until its window ends). The refusal asks for a reload; the owner signs again after it.
   const record = useMemo(
-    () => (sighashHex: string, expiry: number, branch: number) => owner.current.record(sighashHex, expiry, branch),
+    () => async (sighashHex: string, expiry: number, branch: number) => {
+      try {
+        await owner.current.record(sighashHex, expiry, branch)
+      } catch (e) {
+        if (!owner.current.allows(activeIdRef.current)) { setArmedProposal(null); setArmedAt(null) }
+        throw e
+      }
+    },
     [],
   )
   // Another device's live withdrawal says the send went nowhere: this device's click ends with it,

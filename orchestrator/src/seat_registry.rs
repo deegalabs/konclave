@@ -4,10 +4,10 @@
 
 use crate::helper::{
     holds_pinned_forms, is_lower_hex_32, load_device_records, pin_path, read_authorized,
-    read_key_state, record_fee_report, record_pinned_seats, register_device, register_proven_seat,
+    read_key_state, record_pinned_seats, record_seat_report, register_device, register_proven_seat,
     register_vault, replace_file, same_key, state_with_protocol, stored_registration,
     write_read_key, write_synced, DeviceError, HelperConfig, ReadKey, ReadKeyForm, RegisterError,
-    StoredRegistration, VaultRegistration,
+    SeatReport, StoredRegistration, VaultRegistration,
 };
 use crate::tools::ToolError;
 use konclave_seal::share_sig::{
@@ -310,8 +310,22 @@ pub struct DeviceClaim<'a> {
     pub write_pub: Option<&'a str>,
     pub proof: Option<&'a SeatProof>,
     /// The height from which the device's build accepts the lower network fee (ZIP 2009). Absent
-    /// clears the seat's report; see [`crate::helper::record_fee_report`].
+    /// clears the seat's report; see [`crate::helper::record_seat_report`].
     pub fee_from: Option<u32>,
+    /// The newest signing request version the device's build reads (#821). NOT authenticated: on
+    /// any vault, whoever can register for the seat can set or clear it, so it is a hint and never
+    /// a guarantee. Absent clears the seat's report, as `fee_from` does; nothing reads it yet.
+    pub reads_sign_request: Option<u16>,
+}
+
+impl DeviceClaim<'_> {
+    /// What this claim reports about the device's build, for [`record_seat_report`].
+    fn report(&self) -> SeatReport {
+        SeatReport {
+            fee_from: self.fee_from,
+            reads_sign_request: self.reads_sign_request,
+        }
+    }
 }
 
 /// What a device's claim came to. The route maps this and decides nothing.
@@ -351,7 +365,7 @@ pub fn offer_device(
                 claim.seat,
                 claim.write_pub,
             )?;
-            record_fee_report(vaults_dir, &reg.vault_id, claim.seat, claim.fee_from)?;
+            record_seat_report(vaults_dir, &reg.vault_id, claim.seat, claim.report())?;
             return Ok(DeviceOutcome::Recorded { added });
         }
         ReadKey::Pinned(hash) => hash,
@@ -383,7 +397,7 @@ pub fn offer_device(
         {
             // Still answered by reading as to WHO holds the seat; only the report is written, under
             // the same lock, and only when it changed. `added` keeps meaning "a new record".
-            record_fee_report(vaults_dir, &reg.vault_id, Some(seat), claim.fee_from)?;
+            record_seat_report(vaults_dir, &reg.vault_id, Some(seat), claim.report())?;
             Ok(DeviceOutcome::Recorded { added: false })
         }
         Some(_) => Ok(DeviceOutcome::SeatBound),
@@ -391,7 +405,7 @@ pub fn offer_device(
         None => {
             let added =
                 register_proven_seat(vaults_dir, &reg.vault_id, reg.total, comms, seat, write_pub)?;
-            record_fee_report(vaults_dir, &reg.vault_id, Some(seat), claim.fee_from)?;
+            record_seat_report(vaults_dir, &reg.vault_id, Some(seat), claim.report())?;
             Ok(DeviceOutcome::Recorded { added })
         }
     }
@@ -1426,6 +1440,7 @@ mod tests {
                     write_pub: Some(w),
                     proof: p,
                     fee_from: None,
+                    reads_sign_request: None,
                 }
             }
             fn token() -> String {
@@ -1456,6 +1471,7 @@ mod tests {
                 let (c, w) = (hex(&p.comms_pub), hex(&p.write_pub));
                 let with = |h: Option<u32>| DeviceClaim {
                     fee_from: h,
+                    reads_sign_request: None,
                     ..claim_of(&c, &w, 1, None)
                 };
                 let tok = token();
@@ -1503,6 +1519,7 @@ mod tests {
                 let (c7, w7) = (hex(&comms(7)), hex(&write(7)));
                 let other = DeviceClaim {
                     fee_from: Some(1),
+                    reads_sign_request: None,
                     ..claim_of(&c7, &w7, 1, None)
                 };
                 assert_eq!(
@@ -1510,6 +1527,53 @@ mod tests {
                     DeviceOutcome::SeatBound
                 );
                 assert_eq!(seat_fee_reports(&cfg.vaults_dir, &id, 3).unwrap()[0], None);
+            }
+
+            /// #821: on a pinned vault both doors, a recorded seat answered by reading and a
+            /// new seat entering with its own proof, store what the seat says it reads, and a
+            /// registration without it clears it. It binds nothing: the keys are what they were.
+            #[test]
+            fn a_pinned_seat_reports_what_it_reads_through_either_door() {
+                let (cfg, v, id, reg) = pinned("offer-reads");
+                let reads = |seat: u16| {
+                    load_device_records(&cfg.vaults_dir, &id)
+                        .unwrap()
+                        .into_iter()
+                        .find(|r| r.seat == Some(seat))
+                        .and_then(|r| r.reads_sign_request)
+                };
+                let p1 = proof(&v, 1, hash());
+                let (c1, w1) = (hex(&p1.comms_pub), hex(&p1.write_pub));
+                let recorded = |r: Option<u16>| DeviceClaim {
+                    reads_sign_request: r,
+                    ..claim_of(&c1, &w1, 1, None)
+                };
+                assert_eq!(
+                    offer_device(&cfg.vaults_dir, &reg, Some(&token()), &recorded(Some(2)))
+                        .unwrap(),
+                    DeviceOutcome::Recorded { added: false }
+                );
+                assert_eq!(reads(1), Some(2));
+                offer_device(&cfg.vaults_dir, &reg, Some(&token()), &recorded(None)).unwrap();
+                assert_eq!(reads(1), None);
+
+                let p3 = proof(&v, 3, hash());
+                let (c3, w3) = (hex(&p3.comms_pub), hex(&p3.write_pub));
+                let entering = DeviceClaim {
+                    reads_sign_request: Some(2),
+                    ..claim_of(&c3, &w3, 3, Some(&p3))
+                };
+                assert_eq!(
+                    offer_device(&cfg.vaults_dir, &reg, None, &entering).unwrap(),
+                    DeviceOutcome::Recorded { added: true }
+                );
+                assert_eq!(reads(3), Some(2));
+                let rec = load_device_records(&cfg.vaults_dir, &id).unwrap();
+                let one = rec.iter().find(|r| r.seat == Some(1)).unwrap();
+                assert_eq!(
+                    (one.comms.as_str(), one.write.as_deref()),
+                    (c1.as_str(), Some(w1.as_str()))
+                );
             }
 
             /// #847: a seat entering a pinned vault with its own proof is recorded WITH its report.
@@ -1521,6 +1585,7 @@ mod tests {
                 let (c, w) = (hex(&p.comms_pub), hex(&p.write_pub));
                 let claim = DeviceClaim {
                     fee_from: Some(3_590_000),
+                    reads_sign_request: None,
                     ..claim_of(&c, &w, 3, Some(&p))
                 };
                 assert_eq!(
@@ -1691,6 +1756,7 @@ mod tests {
                     write_pub: None,
                     proof: None,
                     fee_from: None,
+                    reads_sign_request: None,
                 };
                 assert_eq!(
                     offer_device(&cfg.vaults_dir, &reg, Some(&token()), &only).unwrap(),
@@ -1753,6 +1819,66 @@ mod tests {
                 );
             }
 
+            /// #577 case E: an older vault whose every seat already has a record. No new seat binding
+            /// can be added through the door, with or without the read key: a seat held by one device
+            /// is refused to another, and a bound device can move neither its seat nor its key. The
+            /// registry is left byte for byte as it was; the exact registered triple still answers, and
+            /// adds nothing.
+            #[test]
+            fn a_complete_legacy_registry_refuses_every_new_binding() {
+                let (cfg, dir) = coordinator("offer-legacy-complete", false);
+                let v = vault(2, 3);
+                answer_for(&dir, &v);
+                let id = hex(&v.id);
+                let reg = crate::helper::register_vault(&cfg, &id, "v", 2, 3, Some(2)).unwrap();
+                let tok = token();
+                for seat in 1..=3 {
+                    let (c, w) = (hex(&comms(seat)), hex(&write(seat)));
+                    assert_eq!(
+                        offer_device(&cfg.vaults_dir, &reg, None, &claim_of(&c, &w, seat, None))
+                            .unwrap(),
+                        DeviceOutcome::Recorded { added: true }
+                    );
+                }
+                crate::helper::set_read_key(&cfg.vaults_dir, &id, &tok).unwrap();
+                let file = cfg.vaults_dir.join(&id).join("device-keys.json");
+                let before = std::fs::read(&file).unwrap();
+                let conflict = |c: &str, w: &str, seat: u16| {
+                    for t in [None, Some(tok.as_str())] {
+                        let r = offer_device(&cfg.vaults_dir, &reg, t, &claim_of(c, w, seat, None));
+                        match (t, r) {
+                            (None, Ok(DeviceOutcome::NeedsReadKey)) => {}
+                            (Some(_), Err(DeviceError::Conflict(_))) => {}
+                            (t, other) => panic!("seat {seat}, token {}: {other:?}", t.is_some()),
+                        }
+                    }
+                };
+                for seat in 1..=3 {
+                    // a new device on a held seat
+                    conflict(&hex(&comms(10 + seat)), &hex(&write(10 + seat)), seat);
+                    // a new device naming the holder's write key
+                    conflict(&hex(&comms(10 + seat)), &hex(&write(seat)), seat);
+                    // the holder with another write key
+                    conflict(&hex(&comms(seat)), &hex(&write(10 + seat)), seat);
+                    // the holder moving to another seat
+                    let other = seat % 3 + 1;
+                    conflict(&hex(&comms(seat)), &hex(&write(seat)), other);
+                }
+                assert_eq!(std::fs::read(&file).unwrap(), before, "nothing was written");
+                let (c, w) = (hex(&comms(2)), hex(&write(2)));
+                assert_eq!(
+                    offer_device(
+                        &cfg.vaults_dir,
+                        &reg,
+                        Some(&tok),
+                        &claim_of(&c, &w, 2, None)
+                    )
+                    .unwrap(),
+                    DeviceOutcome::Recorded { added: false }
+                );
+                assert_eq!(std::fs::read(&file).unwrap(), before);
+            }
+
             #[test]
             fn a_lost_key_file_beside_a_pin_is_unreadable_and_cannot_be_pinned_again() {
                 let (cfg, v, id, reg) = pinned("offer-lost");
@@ -1777,6 +1903,7 @@ mod tests {
                     seat,
                     write: seat.map(|_| "w".to_string()),
                     fee_from: None,
+                    reads_sign_request: None,
                 };
                 let two_of_three = [rec("aa", Some(1)), rec("bb", Some(2))];
                 for signed in [true, false] {
@@ -1801,6 +1928,7 @@ mod tests {
                     seat: Some(2),
                     write: None,
                     fee_from: None,
+                    reads_sign_request: None,
                 };
                 assert!(recipients_for(&reg, &[rec("aa", Some(1)), no_write], true).is_err());
                 let outside = [rec("aa", Some(1)), rec("bb", Some(99))];
@@ -1838,6 +1966,7 @@ mod tests {
                     seat: None,
                     write: None,
                     fee_from: None,
+                    reads_sign_request: None,
                 };
                 assert_eq!(
                     recipients_for(&reg, &[rec("aa"), rec("bb")], false).unwrap(),

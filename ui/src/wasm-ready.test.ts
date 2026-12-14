@@ -23,12 +23,16 @@ function sources(dir: string, out: string[] = []): string[] {
   return out
 }
 
+// An import of the test helper, with or without the `.ts` the tsconfig allows (allowImportingTsExtensions).
+const TEST_WASM_IMPORT = /from\s+['"][^'"]*\/test-wasm(\.ts)?['"]|import\(\s*['"][^'"]*\/test-wasm(\.ts)?['"]/
+
 describe('the WASM is initialised in one place', () => {
   it('only wasm-ready.ts calls init', () => {
     // A second `init(...)` is a second load and a second answer to "is it ready yet". The point of
     // `ensureWasm` is that the question has one answer for the whole app.
     const offenders = sources(SRC)
-      .filter((p) => !p.endsWith('wasm-ready.ts'))
+      // test-wasm.ts is a test helper: nothing in the app imports it, and tests load the module from disk.
+      .filter((p) => !p.endsWith('wasm-ready.ts') && !p.endsWith('test-wasm.ts'))
       .filter((p) => {
         const src = codeAt(p)
         // A default import of the wasm module IS the initialiser; named imports are the functions.
@@ -40,6 +44,24 @@ describe('the WASM is initialised in one place', () => {
       offenders,
       `these load the WASM themselves instead of awaiting ensureWasm(): ${offenders.join(', ')}`,
     ).toEqual([])
+  })
+
+  it('no app file imports the test helper that loads the module from disk', () => {
+    // test-wasm.ts reads the .wasm with node:fs. It is exempt from the scan above only because it is a
+    // test helper, so the exemption holds only while nothing but tests import it.
+    const offenders = sources(SRC)
+      .filter((p) => !p.endsWith('test-wasm.ts'))
+      .filter((p) => TEST_WASM_IMPORT.test(codeAt(p)))
+      .map((p) => relative(SRC, p))
+    expect(offenders, `app code imports test-wasm: ${offenders.join(', ')}`).toEqual([])
+  })
+
+  it('the scan for the test helper catches every spelling of the import', () => {
+    for (const code of [
+      `import { loadWasmForTest } from './test-wasm'`, `import { loadWasmForTest } from './test-wasm.ts'`,
+      `const m = await import('../test-wasm')`, `const m = await import("./test-wasm.ts")`,
+    ]) expect(TEST_WASM_IMPORT.test(code), code).toBe(true)
+    expect(TEST_WASM_IMPORT.test(`import x from './test-wasm-other'`)).toBe(false)
   })
 
   it('and the one call that exists uses the supported signature', () => {

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from 'r
 import { refKey, refUrl, type Ref } from './roadmap'
 import { REF_INFO } from './roadmap-refs'
 import { wordFor, type RefStateWords } from './ref-state'
+import { edgeShift } from '../edge-shift'
 
 /** `asOf` opens the card's state line: "On GitHub on 15 November 2026". */
 export type IssueRefLabels = { issue: string; pull: string; newTab: string; hint: string; states: RefStateWords; asOf: string }
@@ -61,9 +62,7 @@ export default function IssueRef({ r, labels, showState = false }: { r: Ref; lab
     }
     const rect = cardRef.current?.getBoundingClientRect()
     if (!rect) return
-    const gutter = 12
-    if (rect.right > window.innerWidth - gutter) setDx(window.innerWidth - gutter - rect.right)
-    else if (rect.left < gutter) setDx(gutter - rect.left)
+    setDx(edgeShift(rect.left, rect.right, document.documentElement.clientWidth, 12))
   }, [open])
 
   // Open on keyboard focus only. Coming back from the GitHub tab returns focus to the link, and a

@@ -50,16 +50,22 @@ describe('the update banner names the version that is arriving', () => {
   })
 })
 
-describe('the version is in the app frame, once', () => {
+describe('the version is in the app frame, and Settings shows it once beside its check', () => {
   it('the frame carries it (the rail on a desktop, the More sheet on a phone), not each page end', () => {
     const layout = codeOf('./Layout.tsx')
     expect(layout).toMatch(/<div className="rail-ver"><VersionBadge \/><\/div>/)
     expect(layout).toMatch(/<div className="more-ver"><VersionBadge \/><\/div>/)
     expect(layout).not.toContain('shell-ver')
-    expect(codeOf('./screens/Settings.tsx')).not.toContain('<VersionBadge')
+  })
+  it('Settings shows it only inside the release check, once (#605: the version sits next to how to check it)', () => {
+    const settings = codeOf('./screens/Settings.tsx')
+    expect(settings).not.toContain('<VersionBadge')
+    expect(settings.match(/<ReleaseCheck \/>/g)).toHaveLength(1)
+    expect(codeOf('./release-check.tsx').match(/<VersionBadge \/>/g)).toHaveLength(2)
   })
   it('its commit link says it opens a new tab', () => {
-    expect(codeOf('./UpdatePrompt.tsx')).toMatch(/aria-label=\{t\('version\.commitLink', \{ sha: __COMMIT_SHA__ \}\)\}/)
+    // The badge moved next to the release link (#605); the frame still imports it through UpdatePrompt.
+    expect(codeOf('./release-check.tsx')).toMatch(/aria-label=\{t\('version\.commitLink', \{ sha: __COMMIT_SHA__ \}\)\}/)
   })
   it('the landing page shows it too', () => {
     expect(codeOf('./screens/Intro.tsx')).toContain('<VersionBadge />')

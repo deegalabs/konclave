@@ -47,7 +47,7 @@ vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
   return new Response('{}', { status: 404 })
 })
 
-const { actingAs, createProposal, createPayroll, humanError, ACTING_KEYS, IS_NET } = await import('./api')
+const { actingAs, createProposal, createPayroll, voteProposal, humanError, ACTING_KEYS, IS_NET } = await import('./api')
 const { en } = await import('./i18n/en')
 const { setUnlockedShare, clearUnlockedShare } = await import('./session')
 
@@ -153,6 +153,34 @@ describe('acting as the seat this device holds (#591)', () => {
       expect(res).toMatchObject({ ok: false, error: 'proposer unresolved' })
       expect(posts).toHaveLength(0)
     }
+  })
+})
+
+// #660: the vote is a write that carries a name too, and it read the device's stored `myName`. After a
+// rename on another device that is the old name, and the coordinator refused the vote as not this
+// seat's. It now goes through the same reader as a proposal.
+describe('a vote goes out under the seat\'s served name (#660)', () => {
+  beforeEach(() => { signed.length = 0; posts.length = 0; served = ['Ana', 'Bia']; onMembersRead = null; clearUnlockedShare(VAULT) })
+
+  it('renamed on another device: the stored old name is not sent, the served one is, and the proof is this seat\'s', async () => {
+    unlockSeat(2, 'Bia')
+    served = ['Ana', 'Beatriz']
+    for (const approve of [true, false]) {
+      expect((await voteProposal(VAULT, 'p1', approve)).ok).toBe(true)
+      expect(posts.at(-1)!.body.member).toBe('Beatriz')
+      expect(signed.at(-1)).toEqual({ action: approve ? 'approve' : 'refuse', target: 'p1', seat: 2 })
+    }
+  })
+
+  it('locked, list unread, unnamed seat, or a seat that changed: no vote is sent, and the reason is named', async () => {
+    expect(await voteProposal(VAULT, 'p1', true)).toMatchObject({ ok: false, error: 'proposer unresolved', detail: 'locked' })
+    unlockSeat(2); served = null
+    expect(await voteProposal(VAULT, 'p1', true)).toMatchObject({ ok: false, detail: 'list-unread' })
+    served = ['Ana', '']
+    expect(await voteProposal(VAULT, 'p1', true)).toMatchObject({ ok: false, detail: 'no-seat-name' })
+    served = ['Ana', 'Bia']; onMembersRead = () => unlockSeat(1)
+    expect(await voteProposal(VAULT, 'p1', true)).toMatchObject({ ok: false, error: 'proposer unresolved' })
+    expect(posts).toHaveLength(0)
   })
 })
 

@@ -12,11 +12,13 @@
 import { clearPayrollDraft } from './payroll-draft'
 import { bytesToHex as hex, hexToBytes as unhex } from './bytes'
 import { newPassphraseProblem } from './passphrase'
-import { readSealed, writeSealed, openEnvelopeGiven, heldAside, keepAside } from './vault-local'
+import { readSealed, writeSealed, openEnvelopeGiven, heldAside, keepAside, asideBookGiven } from './vault-local'
 import { storageError } from './storage-errors'
 import { addressText } from './approved-payment'
 import { CREATION_PROTOCOL } from './creation-protocol'
 import { assertShareIsThisSeats } from './share-check'
+import { ensureWasm } from './wasm-ready'
+import { floorCeiling, formatSupport } from './wasm-pkg/konclave_wasm.js'
 
 const DB_NAME = 'konclave'
 const STORE = 'vaults'
@@ -789,7 +791,7 @@ export async function exportVault(
   passphrase: string,
   ufvk?: string,
   birthday?: number,
-  opts: { storedKey?: boolean; report?: { peopleLeftOut?: boolean } } = {},
+  opts: { storedKey?: boolean; report?: { peopleLeftOut?: boolean; floorUnchecked?: boolean } } = {},
 ): Promise<VaultExportV2> {
   if (!storageAvailable()) throw storageError('no-storage', 'This browser cannot read the vault (no IndexedDB/WebCrypto)')
   if (!passphrase) throw storageError('passphrase-required', 'A passphrase is required to export the vault')
@@ -797,6 +799,9 @@ export async function exportVault(
   // loadVault decrypts the share + S with the passphrase (and throws on a wrong one), so the export
   // is guaranteed usable and we never touch ciphertext we could not open.
   const loaded = await loadVault(id, passphrase)
+  await ensureWasm() // the scan floor's ceiling is read from the one rule, in the wasm
+  const { floor, unchecked } = boundedFloor(id, birthday ?? loaded.birthday, loaded.createdAt)
+  if (unchecked && opts.report) opts.report.floorUnchecked = true
 
   const payload: V2Payload = {
     id,
@@ -815,9 +820,8 @@ export async function exportVault(
     ...(ufvk ?? (opts.storedKey === false ? undefined : loaded.ufvk) ? { ufvk: ufvk ?? (opts.storedKey === false ? undefined : loaded.ufvk) } : {}),
     // The scan floor travels with the viewing key, for the same reason it is served with it:
     // neither rebuilds a vault alone (#480).
-    ...((birthday ?? loaded.birthday) !== undefined
-      ? { birthday: birthday ?? loaded.birthday }
-      : {}),
+    // Never above what the vault's own creation time allows, whoever supplied it (#1224).
+    ...(floor !== undefined ? { birthday: floor } : {}),
     ...(loaded.changeReceiver ? { changeReceiver: loaded.changeReceiver } : {}),
     ...(loaded.pending ? { pending: true } : {}),
     ...(loaded.abandoned ? { abandoned: loaded.abandoned } : {}),
@@ -844,6 +848,19 @@ export async function exportVault(
   }
 }
 
+/** The one place the versions an export opens are decided: the registry (konclave-seal), asked through
+ *  the WASM, which must be loaded. The binding answers "unknown" for anything that is not a version, so
+ *  nothing here re-checks the number. A version the registry opens but has no decoder below is refused
+ *  too: it never falls into another version's decoder. */
+function assertExportOpens(version: unknown): void {
+  const support = formatSupport('vault-export', version)
+  if (support === 'open') return
+  // Only a version the registry knows is newer than this build is "update Konclave". Anything it cannot
+  // read as a version at all (0, "2", null, missing, a fraction) is not a backup this build can name.
+  if (support === 'newer') throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
+  throw storageError('not-an-export', 'This is not a Konclave vault export')
+}
+
 /** Parse + validate an export bundle (from a file or pasted text). Throws a clear error otherwise. */
 export function parseVaultExport(raw: string): VaultExport {
   let obj: unknown
@@ -861,6 +878,7 @@ export function parseVaultExport(raw: string): VaultExport {
     vault?: VaultExportV1['vault']
   }
   if (!b || b.format !== 'konclave-vault-export') throw storageError('not-an-export', 'This is not a Konclave vault export')
+  assertExportOpens(b.version)
   if (b.version === 2) {
     if (!b.salt || !b.iv || !b.cipher) throw storageError('corrupt', 'The export is incomplete or corrupt')
     return b as unknown as VaultExportV2
@@ -978,7 +996,7 @@ async function decodeV2(b: VaultExportV2, passphrase: string): Promise<DecodedIm
   }
   return {
     id, name: p.name, governance: p.governance, myName: p.myName, creatorName: p.creatorName,
-    groupKey: unhex(p.groupKey), address: addressText(p.address), roster: p.roster, createdAt: p.createdAt || Date.now(),
+    groupKey: unhex(p.groupKey), address: addressText(p.address), roster: p.roster, createdAt: importedCreatedAt(p.createdAt),
     share, accessSecret: p.accessSecret ? unhex(p.accessSecret) : undefined,
     peopleUnreadable: typeof p.peopleUnreadable === 'string' ? p.peopleUnreadable : undefined,
     beneficiaries: p.beneficiaries ?? undefined, // a list, or what an older tab exported (writeBeneficiaries reads it)
@@ -1053,7 +1071,11 @@ async function decodeV1(b: VaultExportV1, passphrase: string): Promise<DecodedIm
     // edit the file can change it, and the record's address is the one the screens show for deposits
     // over the coordinator's (A9). An empty one is filled by the coordinator's first answer, the same
     // first-answer trust as a record made before the address was kept (#501).
-    groupKey: unhex(groupKeyText), address: '', roster: v.roster, createdAt: v.createdAt || Date.now(),
+    groupKey: unhex(groupKeyText), address: '', roster: v.roster,
+    // Nor its creation time, cleartext beside the address: an edited one would decide how high a
+    // scan floor a later backup made from this record may carry (`boundedFloor`). 0 bounds nothing, and every later backup
+    // says so.
+    createdAt: 0,
     share: new Uint8Array(shareBuf), accessSecret,
     // Not the payee book either: in v1 it is cleartext, so an edited file could put an address of
     // its own under a payee's name. A member who restores an old backup adds payees again.
@@ -1146,10 +1168,16 @@ export async function importVault(
 ): Promise<VaultPublic> {
   if (!storageAvailable()) throw storageError('no-storage', 'This browser cannot store the vault (no IndexedDB/WebCrypto)')
   if (!passphrase) throw storageError('passphrase-required', 'A passphrase is required to import the vault')
+  // The one load of the WASM an import needs: the registry decides which export versions open, and
+  // nothing is decoded, derived or written from a version it does not.
+  await ensureWasm()
+  assertExportOpens(bundle?.version)
 
-  const d = bundle?.version === 2
-    ? await decodeV2(bundle, passphrase)
-    : await decodeV1(bundle as VaultExportV1, passphrase)
+  // The decoder follows the registry's version; an open version with no decoder here is refused.
+  let d: DecodedImport
+  if (bundle.version === 2) d = await decodeV2(bundle, passphrase)
+  else if (bundle.version === 1) d = await decodeV1(bundle as VaultExportV1, passphrase)
+  else throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
 
   // Never silently clobber a different vault already on this device.
   const existing = (await listVaults()).find((s) => s.id === d.id)
@@ -1174,6 +1202,9 @@ export async function importVault(
     // Whatever viewing key the export carried comes across with it, sealed (#599): an import that
     // decoded it and dropped it would restore the seat and quietly lose the vault (#214). The scan
     // floor is the same bargain (#480): decoding it and dropping it restores a wallet that starts at now.
+    // The floor is kept as the backup gives it, not bounded here: a backup this app makes is bounded
+    // when it is made (`exportVault`), and the next backup made from this record is bounded again. A
+    // backup made before that check is the known limit the release notes name (make a new backup).
     ...(d.ufvk ? await sealUfvk(key, d.ufvk) : {}),
     ...(d.birthday !== undefined ? { birthday: d.birthday } : {}),
     ...(d.changeReceiver ? { changeReceiver: d.changeReceiver } : {}),
@@ -1196,10 +1227,9 @@ export async function importVault(
   if (d.peopleUnreadable && !(Array.isArray(d.beneficiaries) && d.beneficiaries.length > 0)) {
     // The exporting device could not open its book: try it here, under the backup's own S; failing that
     // keep it aside on this device, so the copy is not lost with the file.
-    let env: unknown
-    try { env = JSON.parse(d.peopleUnreadable) } catch { env = undefined }
-    const opened = await writeBeneficiaries(d.id, env, d.accessSecret)
-    if (!opened) { keepAside(d.id, 'benef', d.peopleUnreadable); peopleSaved = false }
+    const book = await asideBookGiven(d.accessSecret, d.id, 'benef', d.peopleUnreadable)
+    const opened = book !== null && await writeBeneficiaries(d.id, book, d.accessSecret)
+    if (!opened) { await keepAside(d.accessSecret, d.id, 'benef', d.peopleUnreadable); peopleSaved = false }
   }
   // Same as `saveVault`: ask on the strongest gesture and let the Dashboard surface the answer
   // (#307). An import is exactly when someone is recovering from a lost device, so a browser that
@@ -1291,6 +1321,34 @@ export async function recordChangeReceiver(id: string, receiver: unknown): Promi
   }
 }
 
+// A backup's creation time bounds the scan floor a later backup of the restored record may carry (`boundedFloor`), so it is read
+// as a time: a missing, non-numeric or future one (more than a day past this device's clock) becomes 0,
+// which bounds nothing and says so, instead of "now", which would pass as a real creation time. How
+// early is too early is decided once, in the module (`floorCeiling` answers -1 before Orchard).
+function importedCreatedAt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= Date.now() + 86_400_000
+    ? value
+    : 0
+}
+
+/**
+ * The scan floor a vault may carry: never above the height of its own creation, as the one rule
+ * (`floorCeiling`, in the wasm) reads it from the record's `createdAt`. A floor above it would make a
+ * restored wallet start scanning after the vault's notes and show none of them; one below only costs
+ * scan time. A record with no usable creation time has no ceiling: the floor passes, with a warning,
+ * and `unchecked` says so, so a backup carrying it is not called complete. The wasm must be ready
+ * (`ensureWasm`).
+ */
+function boundedFloor(id: string, birthday: number | undefined, createdAt: number): { floor?: number; unchecked?: true } {
+  if (birthday === undefined) return {}
+  const ceiling = floorCeiling(createdAt)
+  if (ceiling < 0) {
+    console.warn(`vault ${id.slice(0, 8)}: no usable creation time, its scan floor is not bounded`)
+    return { floor: birthday, unchecked: true }
+  }
+  return { floor: Math.min(birthday, ceiling) }
+}
+
 /** The receivers of a protocol-3 vault, from `adoptVaultReceivers` alone. */
 export async function recordVerifiedReceivers(
   id: string,
@@ -1301,11 +1359,14 @@ export async function recordVerifiedReceivers(
   birthday?: number,
 ): Promise<boolean> {
   if (!storageAvailable()) return false
+  if (birthday !== undefined) await ensureWasm()
   return updateRecord(id, (rec) => {
     // A repair that landed since this was read wins: nothing here was checked against it.
     if (readAs && ((rec.address ?? '') !== readAs.address || (rec.changeReceiver ?? '') !== readAs.change)) return undefined
     // The scan floor is kept from the first answer: a later, higher one would bury the vault's notes.
-    const floor = rec.birthday === undefined && birthday !== undefined ? { birthday } : {}
+    // It is bounded by the stored record's creation time, read here: a caller's copy may carry none.
+    const bounded = rec.birthday === undefined ? boundedFloor(id, birthday, rec.createdAt).floor : undefined
+    const floor = bounded !== undefined ? { birthday: bounded } : {}
     return { ...rec, ...floor, address, changeReceiver, viewingFingerprint, receiversState: 'verified' as const }
   })
 }

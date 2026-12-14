@@ -168,7 +168,7 @@ Facts (verified 2026-06-30):
     decisions by vote."* Note also an earlier round in **February 2026** whose results circulate
     confused with August's. `draft-arya-deploy-nu7` (branch id `0x77190AD8`, heights TBD) became
     **[ZIP 259](https://zips.z.cash/zip-0259)** (*Deployment of the NU7 Network Upgrade*, status
-    **Proposed**, Consensus / Network): branch id **`0x77190AD9`**, activation **Mainnet 3,543,405**,
+    **Final**, Consensus / Network; this line said Proposed until it was re-checked on 2026-12-06): branch id **`0x77190AD9`**, activation **Mainnet 3,543,405**,
     Testnet 4,465,026. NU7 deploys ZIPs **207** (Revision 2), **214** (Revision 3), **218**, **235**,
     **237**, **2003** and **2008**, and says it does **not** deploy 233 or 234; 231 and 2002 are not
     on its list either - **ZIP 312 is not on it**, and does not need to be (Category: Wallet). The
@@ -178,7 +178,7 @@ Facts (verified 2026-06-30):
     a **readiness deadline of 30 September**. ZIP 259 is what came of it (its Rationale cites both
     polls): of the two candidates below, one landed and one did not.
   - Two NU7 candidates would touch this product if it lands: **ZIP 218** (its actual title is
-    *"25-second Block Target Spacing"*, **Proposed**, deployed by NU7) carries an anti-DoS limit of
+    *"25-second Block Target Spacing"*, **Final**, deployed by NU7; this line said Proposed until it was re-checked on 2026-12-06) carries an anti-DoS limit of
     *"The total number of Orchard actions across all transactions in the **block** MUST NOT exceed"*
     330, and since 2026-09-15 the same per-block limit for **Ironwood** actions, with Orchard and
     Ironwood actions sharing one global budget of 330 per block. Note **per
@@ -688,7 +688,7 @@ out **sealed** to the vault's devices, with the plaintext path closing per vault
   the relay's 128 KiB cap - fixed by hybrid sealing). The **ORIGIN-AUTHENTICATION** follow-on has since
   landed: **#392 is closed** (#401 authenticated signing-room seating and #425 the arming tally, so an outsider can no
   longer hijack a seat or forge the tally); the residual ceremony-DoS vectors - an unproven rejoin
-  grabbing an empty seat, or flooding the room - are tracked as **#399/#400**.
+  grabbing an empty seat, or flooding the room - are tracked as **#399/#400** (#399 closed on 2026-09-15 by #515; #400 is still open).
   **That sentence was true of one driver only, and is true of both since 2026-09-05.** #401 authenticated
   the background signer and nothing else: `/net`, a second ceremony driver that was still registered and
   still signed real proposals (until v0.21.0), deleted whatever tag held an announced seat unconditionally and sent its

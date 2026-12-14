@@ -3,8 +3,6 @@ import { useRegisterSW } from 'virtual:pwa-register/react'
 import { useT } from './i18n'
 import { parseVersionFile, updateLine, type AppVersion } from './app-version'
 
-const REPO = 'https://github.com/deegalabs/konclave'
-
 /**
  * Registers the PWA service worker and shows a "new version available" banner when a new build is
  * waiting (registerType: 'prompt'). The user taps to apply — a member mid-ceremony is never yanked
@@ -82,15 +80,5 @@ export function UpdatePrompt() {
   )
 }
 
-/** Small "v0.0.0 · abc1234" line, in the app frame (rail foot, the More sheet on a phone) and on the landing. Links the commit to GitHub. */
-export function VersionBadge({ className = '' }: { className?: string }) {
-  const t = useT()
-  return (
-    <span className={'version-badge mono ' + className}>
-      v{__APP_VERSION__}{' · '}
-      {__COMMIT_SHA__ === 'dev'
-        ? __COMMIT_SHA__
-        : <a href={`${REPO}/commit/${__COMMIT_SHA__}`} target="_blank" rel="noreferrer" aria-label={t('version.commitLink', { sha: __COMMIT_SHA__ })}>{__COMMIT_SHA__}</a>}
-    </span>
-  )
-}
+// The badge lives with the release link, so the version and the commit are drawn in one place.
+export { VersionBadge } from './release-check'

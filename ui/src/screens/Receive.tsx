@@ -4,9 +4,9 @@ import { storageErrorKey } from '../storage-errors'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useToast } from '../toast'
 import { SkeletonDetail, SkeletonQr, SkeletonRows } from '../skeleton'
-import { startVisiblePoll } from '../usePoll'
+import { useVaultHistory } from '../useVaultHistory'
 import encodeQR from '@paulmillr/qr'
-import { getVault, readTransactions, getLedger, shortAddr, IS_NET, type Vault, type WalletTx } from '../api'
+import { getVault, getLedger, shortAddr, IS_NET, type Vault } from '../api'
 import { useI18n, useT, useTr } from '../i18n'
 import { PageHeader } from '../page'
 import { BannerWarn } from '../components'
@@ -14,7 +14,7 @@ import ReadState from '../ReadState'
 import { getSelectedVault } from '../api'
 import { lastReadFailure } from '../read-failure'
 import '../receive.css'
-import { historyReadKind, historyReader, isHistoryAnswer } from '../useVaultBalance'
+import { historyReadKind, isHistoryAnswer } from '../useVaultBalance'
 import { useVaultReadable } from '../vault-readable'
 import { amountAmbiguous, fmtZecExact, typedAmountZat } from '../format'
 import { copyText } from '../clipboard'
@@ -95,7 +95,6 @@ export default function Receive() {
   const [copyErr, setCopyErr] = useState(false)
   // The vault's full on-chain record since creation (browser-native path). Loaded once; the txids
   // link to a block explorer where the amounts are visible (per-tx amount/direction is a follow-up).
-  const [txs, setTxs] = useState<WalletTx[] | null>(null)
   const [txLoaded, setTxLoaded] = useState(false)
   // A history read in flight (the first one and every refresh), and the time the last one answered.
   const [checking, setChecking] = useState(false)
@@ -124,38 +123,29 @@ export default function Receive() {
   // not an empty history. So it waits until `useVaultReadable` says the vault is unlocked, and reads
   // again the moment it is (#439, #467). The reader keeps one read at a time and retries a
   // failure on a short schedule that stops; the 15 s poll does the rest (#123), paused when hidden.
-  useEffect(() => {
-    if (!readable) return
-    let on = true
-    const reader = historyReader<WalletTx>({
-      read: () => readTransactions(),
-      onStart: () => {
-        // "Checking" is exactly the /api/vault/transactions request in flight (Daniel, 16/10). The
-        // ledger (which txids this vault sent) is read beside it and does not hold the spinner.
-        setChecking(true)
-        void getLedger().then((ledger) => {
-          if (on && ledger) setSentIds(new Set(ledger.map((p) => p.txid).filter((x): x is string => !!x)))
-        })
-      },
-      onResult: (r) => {
-        setChecking(false)
-        // Only an answer fills the list and counts as a check; busy and failed keep what is shown.
-        if (isHistoryAnswer(r)) {
-          setTxs(r)
-          setTxLoaded(true)
-          setCheckedAt(Date.now())
-        }
-        setFailed(historyReadKind(r) === 'failed')
-      },
-    })
-    reader.tick()
-    const stop = startVisiblePoll(reader.tick, 15_000)
-    return () => {
-      on = false
-      reader.stop()
-      stop()
-    }
-  }, [readable])
+  const live = useRef(true)
+  useEffect(() => () => { live.current = false }, [])
+  const txs = useVaultHistory({
+    enabled: () => readable,
+    intervalMs: 15_000,
+    onStart: () => {
+      // "Checking" is exactly the /api/vault/transactions request in flight (Daniel, 16/10). The
+      // ledger (which txids this vault sent) is read beside it and does not hold the spinner.
+      setChecking(true)
+      void getLedger().then((ledger) => {
+        if (live.current && ledger) setSentIds(new Set(ledger.map((p) => p.txid).filter((x): x is string => !!x)))
+      })
+    },
+    onResult: (r) => {
+      setChecking(false)
+      // Only an answer fills the list (the hook) and counts as a check; busy and failed keep what is shown.
+      if (isHistoryAnswer(r)) {
+        setTxLoaded(true)
+        setCheckedAt(Date.now())
+      }
+      setFailed(historyReadKind(r) === 'failed')
+    },
+  })
 
   const address = vault?.orchard_address ?? ''
   // Each control that hands the address on carries the warning, so a screen reader that missed the

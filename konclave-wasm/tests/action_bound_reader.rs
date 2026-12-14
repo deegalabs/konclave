@@ -10,7 +10,7 @@ use konclave_wasm::pczt_bridge::{read_payment_under, read_payment_with, MAINNET}
 use orchard::keys::FullViewingKey;
 use support::*;
 
-const CLOCK: i64 = TABLE.anchor.unix + 30 * 86_400;
+const CLOCK: i64 = TABLE.anchor.unix + 86_400;
 
 /// The vault in these tests is `Key::new(1)`: the device holds its viewing key.
 fn vault_fvk() -> FullViewingKey {
@@ -293,7 +293,7 @@ fn without_the_vaults_key_a_valued_spend_is_refused_as_a_key_matter_not_a_fee() 
 
 // --- The marginal fee the bound reads: the one the transaction pays, from the rates the clock accepts.
 
-const OLD_ERA: i64 = TABLE.anchor.unix + 30 * 86_400;
+const OLD_ERA: i64 = TABLE.anchor.unix + 86_400;
 /// A clock past the switch to the lower rate: both 5,000 and 1,000 are accepted.
 const BOTH_ERAS: i64 = TABLE.anchor.unix + 400 * 86_400;
 

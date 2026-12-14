@@ -120,6 +120,12 @@ export function vaultStatus(vault: string): VaultStatus | null {
   }
 }
 
+/** Whether the card shows a free amount: the one rule for it, read by the badge and by the list's
+ *  Reveal/Hide, which appears only where there is an amount to hide (#1048). */
+export function hasFree(st: VaultStatus | null): st is VaultStatus & { freeZat: number; freeAt: number } {
+  return !!st && st.freeZat !== null && st.freeAt !== null
+}
+
 /** The one time the card carries: the amount's when the amount is shown (the older of its two reads),
  *  the proposals read otherwise. The read line, the grey and every badge follow it, so a card with no
  *  amount on it (a private vault not unlocked here) ages by the read it does show. */

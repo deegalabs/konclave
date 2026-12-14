@@ -169,7 +169,7 @@ device created by DKG: `NetVault.tsx`, or `Vaults.tsx` finishing that same regis
   vault to a different coordinator (see [`RECOVERY.md`](RECOVERY.md), #214).
 - **There is no quorum-by-value.** The quorum is the `t` fixed at creation; no rule changes it with
   the amount. Balance reservation and proposal expiry (72 hours) are the product locks that exist.
-- **ZIP 2005.** Vaults created with the current derivation are not recoverable under ZIP 2005 (quantum recoverability); whether and how to move to a recoverable derivation is open (#428).
+- **ZIP 2005.** Vaults created with the current derivation are not recoverable under ZIP 2005 (quantum recoverability). New vaults will use the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, once hybrid post-quantum sealing is in (#643) and the spend authorization for these keys is settled upstream. The derivation is decided, and no vault uses it yet. With it every member holds `qsk`, and ZIP 2005 notes that a quantum adversary may be able to steal the funds with only `qsk`; whether spends from these keys keep the threshold is not settled. Making an existing vault's funds recoverable will mean moving them to a vault created with that derivation; there is no automatic migration (#737).
 - **The coordinator is not blind.** It never receives a share and cannot move funds on its own, but it holds each
   vault's viewing key and receives the proposals, so it reads balances, payments, amounts, memos
   (payslips included) and member names. What is blind to the payment, once every seat has

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { en as dict } from './i18n/en'
+import { mockFeeEstimate } from './fee-estimate-mock'
 const en = (k: string): string => dict[k] ?? k
 
 // B: open proposals not read yet counted as nothing reserved (`reservedZatOf(null)` was 0), so the
@@ -11,7 +12,7 @@ localStorage.setItem('konclave.locale', 'en')
 vi.mock('./fee-estimate', async (orig) => ({
   ...(await orig<typeof import('./fee-estimate')>()),
   // The real estimate needs the wasm, which jsdom does not load; this is the rule's figure (fee-estimate.test.ts).
-  useFeeEstimate: () => ({ state: 'ready', estimate: (d: number) => 5000 * Math.max(3, Math.max(1, d) + 1) }),
+  useFeeEstimate: () => ({ state: 'ready', estimate: (d: number) => mockFeeEstimate(d) }),
 }))
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),

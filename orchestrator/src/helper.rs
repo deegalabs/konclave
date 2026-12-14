@@ -1106,6 +1106,22 @@ pub struct DeviceRecord {
     /// vault with none) can set or clear it. It is a hint about availability, never a guarantee.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee_from: Option<u32>,
+    /// The newest signing request version the build this seat last registered from says it reads
+    /// (#821). `None` = it said nothing, which reads as the oldest version. Like `fee_from`: never part
+    /// of the device's identity, NOT authenticated (a hint about what the seat can open, never a
+    /// guarantee), and written only through [`record_seat_report`]. Nothing reads it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads_sign_request: Option<u16>,
+}
+
+/// What a registering seat reports about its build, beside its keys: what it can read, not who it is.
+/// Written together on the seat's record by [`record_seat_report`], the one writer of both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SeatReport {
+    /// See [`DeviceRecord::fee_from`].
+    pub fee_from: Option<u32>,
+    /// See [`DeviceRecord::reads_sign_request`].
+    pub reads_sign_request: Option<u16>,
 }
 
 /// The device registry exists but cannot be read: not "no devices", which would leave the vault open
@@ -1152,6 +1168,7 @@ pub fn load_device_records(
                     seat: None,
                     write: None,
                     fee_from: None,
+                    reads_sign_request: None,
                 })
                 .collect()
         })
@@ -2066,6 +2083,7 @@ fn apply_device_claim(
                 seat: write.map(|(s, _)| s),
                 write: write.map(|(_, w)| w.trim().to_string()),
                 fee_from: None,
+                reads_sign_request: None,
             });
             changed = true;
         }
@@ -2074,30 +2092,31 @@ fn apply_device_claim(
 }
 
 /// The record that speaks for `seat`: the first one naming it. ONE selector, used by the writer
-/// ([`record_fee_report`]) and the reader ([`seat_fee_reports`]), so a registry that names a seat
+/// ([`record_seat_report`]) and the reader ([`seat_fee_reports`]), so a registry that names a seat
 /// twice (one written before the seat was bound once) cannot send the report to one record and read
 /// it from the other.
 pub(crate) fn seat_record(recs: &[DeviceRecord], seat: u16) -> Option<usize> {
     recs.iter().position(|r| r.seat == Some(seat))
 }
 
-/// Record what the registering seat reports about the fees its build accepts (`fee_from`), on the
-/// record of THAT seat (#847). Only a request that names its seat writes: a registration without one
+/// Record what the registering seat reports about its build (`fee_from`, #847; `reads_sign_request`,
+/// #821), on the record of THAT seat. Only a request that names its seat writes: a registration without one
 /// (comms key only) writes and clears nothing, because it cannot say which seat it speaks for and a
 /// comms key is public among the members. A registration WITHOUT the field clears the report: the
 /// last device that registered speaks for the seat, and an older build that never reports must not
 /// leave a newer device's answer standing (two devices of one seat share one record, so there is no
-/// other way to tell them apart). Returns whether the record changed.
+/// other way to tell them apart). The same holds for each field of the report on its own: a field the
+/// request leaves out is cleared. Returns whether the record changed.
 ///
 /// Called by [`crate::seat_registry::offer_device`] AFTER the claim passed that door's seat checks,
 /// under the vault's write lock (`POST /api/vault/devicekey` is `LockClass::Write`). It touches
-/// nothing but `fee_from`, so it cannot move a seat or a key, and it is a second write only when the
-/// report actually changed.
-pub(crate) fn record_fee_report(
+/// nothing but the report's fields, so it cannot move a seat or a key, and it is a second write only
+/// when the report actually changed.
+pub(crate) fn record_seat_report(
     vaults_dir: &Path,
     vault: &str,
     seat: Option<u16>,
-    fee_from: Option<u32>,
+    report: SeatReport,
 ) -> Result<bool, DeviceError> {
     let Some(seat) = seat else {
         return Ok(false);
@@ -2106,10 +2125,12 @@ pub(crate) fn record_fee_report(
     let Some(at) = seat_record(&recs, seat) else {
         return Ok(false);
     };
-    if recs[at].fee_from == fee_from {
+    let rec = &mut recs[at];
+    if rec.fee_from == report.fee_from && rec.reads_sign_request == report.reads_sign_request {
         return Ok(false);
     }
-    recs[at].fee_from = fee_from;
+    rec.fee_from = report.fee_from;
+    rec.reads_sign_request = report.reads_sign_request;
     let dir = vaults_dir.join(vault);
     let json = serde_json::to_string(&recs)
         .map_err(|e| DeviceError::Io(ToolError::parse("device-keys", e.to_string())))?;
@@ -3004,6 +3025,16 @@ pub fn is_valid_group_key(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// True for a key a NEW vault may register under: the shape above, and a key a vault can have
+/// (`share_sig::group_key_is_point`: a canonical Pallas point, not the identity, with an even y). The
+/// shape alone stays the test for a folder name, so a vault already on the volume is still found;
+/// this one is asked only where a registration starts (#590).
+pub fn is_registrable_group_key(s: &str) -> bool {
+    is_valid_group_key(s)
+        && konclave_seal::hex::decode_exact::<32>(s)
+            .is_some_and(|b| konclave_seal::share_sig::group_key_is_point(&b))
+}
+
 /// The view-only wallet directory a helper uses for a given vault.
 pub fn wallet_dir_for(vaults_dir: &Path, group_key: &str) -> String {
     format!("{}/{}/wallet", vaults_dir.display(), group_key)
@@ -3067,6 +3098,9 @@ fn register_vault_with(
             ),
         )
         .into());
+    }
+    if !is_registrable_group_key(group_key) {
+        return Err(ToolError::parse("helper", "group key is not a valid vault key").into());
     }
     // Persisted-registration shortcut: if this vault was registered before (surviving a restart),
     // return the STORED registration - no re-derivation, so the address stays stable and the
@@ -3708,6 +3742,19 @@ fn extract_quoted(out: &str, after: &str) -> Result<String, ToolError> {
     ))
 }
 
+/// A key a vault can have, from `n`: the point `n·G`, or its negation when that one has the even
+/// y (the two never meet for the small `n` the tests use), so distinct `n` give distinct keys.
+#[cfg(test)]
+fn point_key(n: u64) -> String {
+    use pasta_curves::group::{Group, GroupEncoding};
+    let p = pasta_curves::pallas::Point::generator() * pasta_curves::pallas::Scalar::from(n);
+    let mut b = p.to_bytes();
+    if b[31] & 0x80 != 0 {
+        b = (-p).to_bytes();
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
 #[cfg(test)]
 mod tests {
     /// A fixed instant for the sync-window tests: they must not depend on the machine's wall clock
@@ -4088,6 +4135,13 @@ mod tests {
             .collect()
     }
 
+    fn fee(fee_from: Option<u32>) -> SeatReport {
+        SeatReport {
+            fee_from,
+            reads_sign_request: None,
+        }
+    }
+
     fn report_dir(tag: &str) -> (PathBuf, String) {
         let dir =
             std::env::temp_dir().join(format!("konclave-feerep-{}-{tag}", std::process::id()));
@@ -4112,16 +4166,76 @@ mod tests {
             )
             .unwrap();
         }
-        assert!(record_fee_report(&dir, &v, Some(3), Some(3_590_000)).unwrap());
+        assert!(record_seat_report(&dir, &v, Some(3), fee(Some(3_590_000))).unwrap());
         assert_eq!(
             seat_fee_reports(&dir, &v, 3),
             Some(vec![None, None, Some(3_590_000)])
         );
-        assert!(record_fee_report(&dir, &v, Some(1), Some(7)).unwrap());
+        assert!(record_seat_report(&dir, &v, Some(1), fee(Some(7))).unwrap());
         assert_eq!(
             seat_fee_reports(&dir, &v, 3),
             Some(vec![Some(7), None, Some(3_590_000)])
         );
+    }
+
+    /// #821: what a seat reads is written beside its fee report by the one writer, each field
+    /// cleared on its own, and a report never moves a seat or turns a bound one into a conflict.
+    #[test]
+    fn a_seat_report_carries_what_it_reads_and_never_binds_anything() {
+        let (dir, v) = report_dir("reads");
+        register_device(&dir, &v, 3, &comms_key(1), Some(1), Some(&write_key(1))).unwrap();
+        let rec = || load_device_records(&dir, &v).unwrap().remove(0);
+        let both = SeatReport {
+            fee_from: Some(5),
+            reads_sign_request: Some(2),
+        };
+        assert!(record_seat_report(&dir, &v, Some(1), both).unwrap());
+        assert_eq!(
+            (rec().fee_from, rec().reads_sign_request),
+            (Some(5), Some(2))
+        );
+        assert!(
+            !record_seat_report(&dir, &v, Some(1), both).unwrap(),
+            "unchanged"
+        );
+        assert!(record_seat_report(&dir, &v, Some(1), fee(Some(5))).unwrap());
+        assert_eq!((rec().fee_from, rec().reads_sign_request), (Some(5), None));
+        assert!(
+            !record_seat_report(&dir, &v, Some(2), both).unwrap(),
+            "no record"
+        );
+        assert_eq!((rec().seat, rec().write), (Some(1), Some(write_key(1))));
+        assert!(
+            !register_device(&dir, &v, 3, &comms_key(1), Some(1), Some(&write_key(1))).unwrap(),
+            "the same registration is still the same"
+        );
+    }
+
+    /// #821: a registry written by a coordinator without the field (staging f7cc7a43 wrote it
+    /// compact, with `fee_from` and nothing after it) reads back with no version reported, and a
+    /// report then adds the field without touching anything else on the record.
+    #[test]
+    fn a_registry_from_before_the_field_reads_as_reporting_no_version() {
+        let (dir, v) = report_dir("older");
+        let (c, w) = (comms_key(1), write_key(1));
+        let older = format!(r#"[{{"comms":"{c}","seat":1,"write":"{w}","fee_from":7}}]"#);
+        std::fs::write(device_keys_path(&dir, &v), &older).unwrap();
+        let rec = load_device_records(&dir, &v).unwrap().remove(0);
+        assert_eq!((rec.fee_from, rec.reads_sign_request), (Some(7), None));
+        assert!(!record_seat_report(&dir, &v, Some(1), fee(Some(7))).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(device_keys_path(&dir, &v)).unwrap(),
+            older,
+            "nothing to write"
+        );
+        let report = SeatReport {
+            fee_from: Some(7),
+            reads_sign_request: Some(2),
+        };
+        assert!(record_seat_report(&dir, &v, Some(1), report).unwrap());
+        let rec = load_device_records(&dir, &v).unwrap().remove(0);
+        assert_eq!((rec.comms, rec.seat, rec.write), (c, Some(1), Some(w)));
+        assert_eq!(rec.reads_sign_request, Some(2));
     }
 
     /// A request that names no seat writes and clears nothing.
@@ -4129,10 +4243,10 @@ mod tests {
     fn a_report_with_no_seat_changes_nothing() {
         let (dir, v) = report_dir("noseat");
         register_device(&dir, &v, 3, &comms_key(1), Some(1), Some(&write_key(1))).unwrap();
-        record_fee_report(&dir, &v, Some(1), Some(5)).unwrap();
+        record_seat_report(&dir, &v, Some(1), fee(Some(5))).unwrap();
         let before = std::fs::read(device_keys_path(&dir, &v)).unwrap();
-        assert!(!record_fee_report(&dir, &v, None, Some(9)).unwrap());
-        assert!(!record_fee_report(&dir, &v, None, None).unwrap());
+        assert!(!record_seat_report(&dir, &v, None, fee(Some(9))).unwrap());
+        assert!(!record_seat_report(&dir, &v, None, fee(None)).unwrap());
         assert_eq!(std::fs::read(device_keys_path(&dir, &v)).unwrap(), before);
     }
 
@@ -4146,6 +4260,7 @@ mod tests {
             seat: Some(1),
             write: Some(write_key(1)),
             fee_from: None,
+            reads_sign_request: None,
         };
         let both = [rec(&comms_key(1)), rec(&comms_key(1))];
         std::fs::write(
@@ -4153,12 +4268,12 @@ mod tests {
             serde_json::to_string(&both).unwrap(),
         )
         .unwrap();
-        assert!(record_fee_report(&dir, &v, Some(1), Some(3_590_000)).unwrap());
+        assert!(record_seat_report(&dir, &v, Some(1), fee(Some(3_590_000))).unwrap());
         assert_eq!(
             seat_fee_reports(&dir, &v, 3),
             Some(vec![Some(3_590_000), None, None])
         );
-        assert!(record_fee_report(&dir, &v, Some(1), None).unwrap());
+        assert!(record_seat_report(&dir, &v, Some(1), fee(None)).unwrap());
         assert_eq!(seat_fee_reports(&dir, &v, 3), Some(vec![None, None, None]));
     }
 
@@ -4168,7 +4283,7 @@ mod tests {
     fn a_vault_with_no_seat_count_has_no_reports_to_read() {
         let (dir, v) = report_dir("total0");
         register_device(&dir, &v, 0, &comms_key(1), Some(1), Some(&write_key(1))).unwrap();
-        record_fee_report(&dir, &v, Some(1), Some(5)).unwrap();
+        record_seat_report(&dir, &v, Some(1), fee(Some(5))).unwrap();
         assert_eq!(seat_fee_reports(&dir, &v, 0), None);
     }
 
@@ -4186,6 +4301,7 @@ mod tests {
                 seat: Some(seat),
                 write: Some(write_key(seat)),
                 fee_from: None,
+                reads_sign_request: None,
             })
             .collect();
         std::fs::write(
@@ -5660,6 +5776,47 @@ mod tests {
         assert!(register_vault(&cfg, "not-a-valid-key", "demo", 2, 3, None).is_err());
     }
 
+    /// #590. A key of the right shape that no vault can have (the identity, a point with an odd y, a
+    /// non-canonical encoding) is refused before any binary runs and leaves nothing on the volume.
+    #[test]
+    fn register_vault_refuses_a_key_no_vault_can_have_before_exec() {
+        let dir = std::env::temp_dir().join(format!("kc-590-{}", std::process::id()));
+        let cfg = HelperConfig {
+            zcash_sign: PathBuf::from("/nonexistent/zcash-sign"),
+            devtool: PathBuf::from("/nonexistent/zcash-devtool"),
+            servers: crate::lightclient::Servers::parse("testnet.zec.rocks:443", "test"),
+            network: "test".into(),
+            konclave_signer: PathBuf::from("/nonexistent/konclave-signer"),
+            vaults_dir: dir.clone(),
+            relays: Vec::new(),
+            send_max_polls: DEFAULT_SEND_MAX_POLLS,
+            fee_switch: Default::default(),
+            clock: now_secs,
+        };
+        let even = point_key(7);
+        let mut odd = konclave_seal::hex::decode_exact::<32>(&even).unwrap();
+        odd[31] |= 0x80;
+        let odd: String = odd.iter().map(|x| format!("{x:02x}")).collect();
+        for key in [
+            "00".repeat(32),
+            odd,
+            "ff".repeat(32),
+            // The field modulus, which a lenient decoder would reduce to 0.
+            "01000000ed302d991bf94c09fc98462200000000000000000000000000000040".to_string(),
+        ] {
+            assert!(is_valid_group_key(&key), "the shape passes: {key}");
+            assert!(!is_registrable_group_key(&key), "{key}");
+            let err = register_vault(&cfg, &key, "demo", 2, 3, None).expect_err(&key);
+            assert!(err.to_string().contains("not a valid vault key"), "{err}");
+            assert!(!dir.join(&key).exists(), "nothing written for {key}");
+        }
+        assert!(is_registrable_group_key(&even));
+        assert!(is_registrable_group_key(
+            &super::change_receiver_tests::vector_group_key()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn send_cfg(network: &str) -> HelperConfig {
         HelperConfig {
             zcash_sign: PathBuf::from("/bin/zcash-sign"),
@@ -6900,7 +7057,7 @@ mod change_receiver_tests {
     const EXTERNAL: &str = "u1cl9hwu3v580lgfuz9z9u8wp9scpy4c2yzcre7kvghtfuyyvsan33g0fgmkyx246mtq6s5x2qzraetalqfhkmul2agejjxynqxvz5e3el";
 
     /// The group key of the vector, read out of the key itself.
-    fn vector_group_key() -> String {
+    pub(super) fn vector_group_key() -> String {
         use zcash_address::unified::{Container, Encoding, Fvk, Ufvk, Uitem};
         let (_, _, parsed) = Ufvk::decode(UFVK).unwrap();
         let [Uitem::Data(Fvk::Orchard(bytes))] = parsed.items_as_parsed() else {
@@ -7048,7 +7205,7 @@ mod change_receiver_tests {
             fee_switch: Default::default(),
             clock: now_secs,
         };
-        let key = format!("{:064x}", 0xabc);
+        let key = point_key(0xabc);
         let before = now_secs();
         let first = register_vault(&cfg, &key, "v", 2, 3, Some(2)).expect("registers");
         assert_eq!(first.cp, Some(2));
@@ -7068,7 +7225,7 @@ mod change_receiver_tests {
             Some(2)
         );
         // A key registered with no cp records none, and still records when.
-        let key2 = format!("{:064x}", 0xdef);
+        let key2 = point_key(0xdef);
         let bare = register_vault(&cfg, &key2, "v", 2, 3, None).expect("registers");
         assert_eq!(bare.cp, None);
         assert!(bare.created_at_unix.is_some());
@@ -7187,7 +7344,7 @@ mod change_receiver_tests {
     #[test]
     fn a_protocol_3_registration_the_key_does_not_derive_leaves_nothing_behind() {
         let (cfg, _dir) = n1_fixture("cp3-mismatch");
-        let key = format!("{:064x}", 0x3333);
+        let key = point_key(0x3333);
         let err = register_vault(&cfg, &key, "v", 2, 3, Some(3)).expect_err("must not be Ok");
         assert!(matches!(err, RegisterError::AddressMismatch(_)), "{err:?}");
         assert!(load_registration(&cfg.vaults_dir, &key).is_none());
@@ -7196,7 +7353,7 @@ mod change_receiver_tests {
             .unwrap_or_default();
         assert!(left.is_empty(), "{left:?}");
 
-        let other = format!("{:064x}", 0x4444);
+        let other = point_key(0x4444);
         assert!(register_vault(&cfg, &other, "v", 2, 3, Some(2)).is_ok());
     }
 
@@ -7209,7 +7366,7 @@ mod change_receiver_tests {
     #[test]
     fn a_registration_that_cannot_be_written_is_not_a_registration() {
         let (cfg, dir) = n1_fixture("unwritable");
-        let key = format!("{:064x}", 0x1111);
+        let key = point_key(0x1111);
         std::fs::write(dir.join("block-registration"), "").unwrap();
 
         let err = register_vault(&cfg, &key, "v", 2, 3, Some(2)).expect_err("must not be Ok");
@@ -7229,7 +7386,7 @@ mod change_receiver_tests {
     #[test]
     fn after_a_failed_write_the_same_vault_can_register_again_with_a_new_identity() {
         let (cfg, dir) = n1_fixture("retry");
-        let key = format!("{:064x}", 0x2222);
+        let key = point_key(0x2222);
         let blocker = cfg.vaults_dir.join(&key).join("registration.json");
         std::fs::write(dir.join("block-registration"), "").unwrap();
         assert!(register_vault(&cfg, &key, "v", 2, 3, None).is_err());
@@ -7260,7 +7417,7 @@ mod change_receiver_tests {
     #[test]
     fn a_failed_write_sets_the_wallet_aside_and_says_so_when_it_cannot() {
         let (cfg, dir) = n1_fixture("seam");
-        let key = format!("{:064x}", 0x3333);
+        let key = point_key(0x3333);
         let wallet = cfg.vaults_dir.join(&key).join("wallet");
         std::fs::create_dir_all(&wallet).unwrap();
         let reg = n1_registration(&key, &wallet);
@@ -7338,7 +7495,7 @@ mod change_receiver_tests {
     #[test]
     fn leftovers_are_bounded_and_the_fourth_attempt_creates_nothing() {
         let (cfg, dir) = n1_fixture("bounded");
-        let key = format!("{:064x}", 0x4444);
+        let key = point_key(0x4444);
         let vault = cfg.vaults_dir.join(&key);
         for n in 1..=3 {
             std::fs::create_dir_all(vault.join(format!("wallet.unpersisted-{n}"))).unwrap();
@@ -7358,7 +7515,7 @@ mod change_receiver_tests {
     #[test]
     fn an_engine_failure_after_the_wallet_was_started_does_not_lock_the_vault_out() {
         let (cfg, dir) = n1_fixture("engine-partial");
-        let key = format!("{:064x}", 0x7777);
+        let key = point_key(0x7777);
         std::fs::write(dir.join("init-fails"), "").unwrap();
         let err = register_vault(&cfg, &key, "v", 2, 3, None).expect_err("the engine failed");
         assert!(matches!(err, RegisterError::Engine(_)), "{err:?}");
@@ -7378,7 +7535,7 @@ mod change_receiver_tests {
     #[test]
     fn a_wallet_directory_with_no_registration_is_refused_and_left_alone() {
         let (cfg, dir) = n1_fixture("orphan");
-        let key = format!("{:064x}", 0x8888);
+        let key = point_key(0x8888);
         let wallet = cfg.vaults_dir.join(&key).join("wallet");
         std::fs::create_dir_all(&wallet).unwrap();
         std::fs::write(wallet.join("data.sqlite"), "THE ONLY COPY").unwrap();
@@ -7406,7 +7563,7 @@ mod change_receiver_tests {
     #[test]
     fn a_birthday_that_cannot_be_recorded_does_not_fail_a_stored_vault() {
         let (cfg, dir) = n1_fixture("birthday");
-        let key = format!("{:064x}", 0x5555);
+        let key = point_key(0x5555);
         let wallet = cfg.vaults_dir.join(&key).join("wallet");
         std::fs::create_dir_all(&wallet).unwrap();
         std::fs::write(
@@ -7468,7 +7625,7 @@ mod change_receiver_tests {
     #[test]
     fn a_dangling_symlink_at_wallet_is_refused_before_the_engine() {
         let (cfg, dir) = n1_fixture("symlink");
-        let key = format!("{:064x}", 0xa301);
+        let key = point_key(0xa301);
         let vault = cfg.vaults_dir.join(&key);
         std::fs::create_dir_all(&vault).unwrap();
         std::os::unix::fs::symlink("/nonexistent-konclave-target", vault.join("wallet")).unwrap();
@@ -7488,10 +7645,10 @@ mod change_receiver_tests {
     #[test]
     fn a_vault_directory_without_a_wallet_directory_is_not_listed_as_an_orphan() {
         let (cfg, dir) = n1_fixture("nowallet");
-        let key = format!("{:0<64}", "dddddddd");
+        let key = point_key(0xdddddddd);
         std::fs::create_dir_all(cfg.vaults_dir.join(&key).join("proposals")).unwrap();
         std::fs::write(cfg.vaults_dir.join(&key).join("members.json"), "{}").unwrap();
-        let key2 = format!("{:0<64}", "eeeeeeee");
+        let key2 = point_key(0xeeeeeeee);
         std::fs::create_dir_all(cfg.vaults_dir.join(&key2)).unwrap();
         std::fs::write(cfg.vaults_dir.join(&key2).join("wallet"), "x").unwrap();
         let (orphans, unreadable) = registrations_needing_attention(&cfg.vaults_dir);
@@ -7505,7 +7662,7 @@ mod change_receiver_tests {
     #[test]
     fn a_set_aside_wallet_keeps_its_contents() {
         let (cfg, dir) = n1_fixture("keeps");
-        let key = format!("{:064x}", 0xc601);
+        let key = point_key(0xc601);
         let wallet = cfg.vaults_dir.join(&key).join("wallet");
         std::fs::create_dir_all(&wallet).unwrap();
         std::fs::write(wallet.join("data.sqlite"), "VIEWING DATA").unwrap();
@@ -7532,7 +7689,7 @@ mod change_receiver_tests {
     #[test]
     fn two_leftovers_do_not_block_a_healthy_registration() {
         let (cfg, dir) = n1_fixture("two");
-        let key = format!("{:064x}", 0xb201);
+        let key = point_key(0xb201);
         for n in 1..=2 {
             std::fs::create_dir_all(
                 cfg.vaults_dir
@@ -7552,7 +7709,7 @@ mod change_receiver_tests {
     #[test]
     fn a_second_failure_in_the_same_second_is_set_aside_too() {
         let (cfg, dir) = n1_fixture("samesec");
-        let key = format!("{:064x}", 0xc901);
+        let key = point_key(0xc901);
         let full = |_: &Path, _: &[u8]| -> std::io::Result<()> {
             Err(std::io::Error::new(std::io::ErrorKind::StorageFull, "full"))
         };
@@ -7581,7 +7738,7 @@ mod change_receiver_tests {
     #[test]
     fn a_stored_vault_gets_its_birthday_recorded_on_a_healthy_volume() {
         let (cfg, dir) = n1_fixture("birthday-ok");
-        let key = format!("{:064x}", 0x5a55);
+        let key = point_key(0x5a55);
         let wallet = cfg.vaults_dir.join(&key).join("wallet");
         std::fs::create_dir_all(&wallet).unwrap();
         std::fs::write(
@@ -7657,12 +7814,12 @@ mod change_receiver_tests {
             ))
         };
         LOG_SINK.with(|s| *s.borrow_mut() = Some(Vec::new()));
-        let k1 = format!("{:064x}", 0xfeed_0001u64);
-        let k2 = format!("{:064x}", 0xfeed_0002u64);
-        let k3 = format!("{:064x}", 0xfeed_0003u64);
-        let k4 = format!("{:064x}", 0xfeed_0004u64);
-        let k5 = format!("{:064x}", 0xfeed_0005u64);
-        let k6 = format!("{:064x}", 0xfeed_0006u64);
+        let k1 = point_key(0xfeed_0001u64);
+        let k2 = point_key(0xfeed_0002u64);
+        let k3 = point_key(0xfeed_0003u64);
+        let k4 = point_key(0xfeed_0004u64);
+        let k5 = point_key(0xfeed_0005u64);
+        let k6 = point_key(0xfeed_0006u64);
         // The write fails, then the set-aside works / fails.
         let _ = register_vault_with(&cfg, &k1, "v", 2, 3, None, full, |a, b| {
             std::fs::rename(a, b)
@@ -7764,7 +7921,7 @@ mod change_receiver_tests {
             (0x9992, true, false),
             (0x9993, false, true),
         ] {
-            let key = format!("{:064x}", n);
+            let key = point_key(n);
             let vault = cfg.vaults_dir.join(&key);
             std::fs::create_dir_all(&vault).unwrap();
             let broken =
@@ -7800,7 +7957,7 @@ mod change_receiver_tests {
     #[test]
     fn an_engine_failure_that_cannot_be_cleaned_up_asks_for_the_operator() {
         let (cfg, dir) = n1_fixture("engine-stuck");
-        let key = format!("{:064x}", 0x7778);
+        let key = point_key(0x7778);
         std::fs::write(dir.join("init-fails"), "").unwrap();
         let err = register_vault_with(&cfg, &key, "v", 2, 3, None, write_synced, |_, _| {
             Err(std::io::Error::new(

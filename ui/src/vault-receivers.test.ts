@@ -25,7 +25,7 @@ vi.mock('./helper', async (orig) => ({ ...(await orig<typeof import('./helper')>
 vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 vi.mock('./signing', async (orig) => ({ ...(await orig<typeof import('./signing')>()), decodeBundle: (...a: unknown[]) => h.decode(...a), deviceGroupKey: () => h.groupKey() }))
 vi.mock('./device-key', async (orig) => ({ ...(await orig<typeof import('./device-key')>()), deviceCommsKey: () => ({}), devicePubHex: () => 'aa' }))
-vi.mock('./wasm-pkg/konclave_wasm.js', async (orig) => ({ ...(await orig<object>()), vaultReceivers: h.derive, uaIsExactly: h.exact, checkViewingKey: h.check, uaReceiver: (ua: string) => `raw-${ua}` }))
+vi.mock('./wasm-pkg/konclave_wasm.js', async (orig) => ({ ...(await orig<object>()), vaultReceivers: h.derive, uaIsExactly: h.exact, checkViewingKey: h.check, uaReceiver: (ua: string) => { if (ua === 'garbled') throw new Error('bad ua'); return `raw-${ua}` } }))
 vi.mock('./storage', async (orig) => ({
   ...(await orig<typeof import('./storage')>()),
   listVaults: async () => [h.rec],
@@ -107,6 +107,11 @@ describe('repairing a device that pinned a key the vault does not answer with', 
     expect(await repair(await agreedCode())).toEqual({ state: 'wrongSeat' })
     expect(h.swap).not.toHaveBeenCalled()
   })
+  it('a damaged record is not called a wrong passphrase either (#1084)', async () => {
+    h.load.mockRejectedValueOnce(storageError('corrupt', 'kdf'))
+    expect(await repair(await agreedCode())).toEqual({ state: 'damaged' })
+    expect(h.swap).not.toHaveBeenCalled()
+  })
   it('only the key whose code the member typed is taken, whatever the coordinator answers at that click', async () => {
     h.derive.mockReturnValue(JSON.stringify({ external: 'e2', internal: 'd2', externalUa: 'ua-e2', internalUa: 'ua-d2' }))
     expect(await repair(await agreedCode())).toEqual({ state: 'notConfirmed' })
@@ -155,13 +160,83 @@ describe('repairing a device that pinned a key the vault does not answer with', 
 })
 
 describe('the viewing key a backup carries', () => {
-  it('is carried only when it derives what the record holds', async () => {
-    h.rec = { id: V, cp: 3, address: 'ua-of-ee', changeReceiver: 'ua-of-dd' }
+  // One rule with the payment (#1225): the reading's own check, given this device's group key and
+  // the receivers the record holds. `h.check` stands in for it: it throws for a key it refuses.
+  const refuse = (...bad: string[]) => h.check.mockImplementation((k: string) => { if (bad.includes(k)) throw new Error('[viewingkeywrong]') })
+  beforeEach(() => { h.check.mockReset() })
+
+  it('is carried only when the reading accepts it for the receivers the record holds', async () => {
+    h.rec = { id: V, cp: 3, address: 'ua-of-ee', changeReceiver: 'ua-of-dd', receiversState: 'verified' }
     expect(await checkedViewingKey(V, share)).toEqual({ ufvk: 'uview' })
-    h.rec = { id: V, cp: 3, address: 'foreign', changeReceiver: 'ua-of-dd' }
+    expect(h.check).toHaveBeenCalledWith('uview', expect.any(Uint8Array), ['raw-ua-of-ee', 'raw-ua-of-dd'])
+    refuse('uview')
     expect(await checkedViewingKey(V, share)).toBe(null)
-    h.rec = { id: V, cp: 2, address: 'foreign' }
-    expect(await checkedViewingKey(V, share)).toEqual({ ufvk: 'uview' })
+  })
+  it('an older vault is held to the same rule: a served key of another vault is not carried', async () => {
+    h.rec = { id: V, cp: 2, address: 'ua-of-ee', changeReceiver: 'ua-of-dd' }
+    h.ufvk = { ufvk: 'foreign', birthday: 1 }
+    refuse('foreign')
+    expect(await checkedViewingKey(V, share)).toBe(null)
+    // The key this device sealed, when it fits, is what goes, with its own scan floor.
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toEqual({ ufvk: 'stored', birthday: 7 })
+  })
+  it('an older vault whose record holds no receivers carries no key: neither a served one nor the one this device sealed', async () => {
+    // With no receiver recorded, a key of this vault's `ak` with another `nk` cannot be told from its
+    // own, so nothing goes, even a sealed key that derives this vault's `ak`.
+    h.rec = { id: V, cp: 2 }
+    h.ufvk = { ufvk: 'foreign', birthday: 1 }
+    expect(await checkedViewingKey(V, share)).toBe(null)
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toBe(null)
+    expect(h.check).not.toHaveBeenCalled()
+    // With one receiver recorded, the sealed key goes when it derives it, checked against this package.
+    h.rec = { id: V, cp: 2, address: 'ua-of-ee' }
+    h.derive.mockReturnValue(JSON.stringify({ external: 'raw-ua-of-ee', internal: 'raw-ua-of-dd', externalUa: 'ua-of-ee', internalUa: 'ua-of-dd' }))
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toEqual({ ufvk: 'stored', birthday: 7 })
+    expect(h.derive).toHaveBeenLastCalledWith('stored', DECODED.pubkeys)
+    // ...and only when that key is this vault's: another vault's sealed key stays out.
+    h.derive.mockImplementationOnce(() => { throw new Error('NotThisVault') })
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'other', birthday: 7 } as never)).toBe(null)
+  })
+  it('an older vault whose record’s group key is not the package’s carries no key, whichever receiver it records', async () => {
+    // The derived receivers equal the recorded ones (the mock decodes 'ua-of-ee' to 'raw-ua-of-ee'), so
+    // only the group key decides each case.
+    h.derive.mockReturnValue(JSON.stringify({ external: 'raw-ua-of-ee', internal: 'raw-ua-of-dd', externalUa: 'ua-of-ee', internalUa: 'ua-of-dd' }))
+    const records = [{ id: V, cp: 2, address: 'ua-of-ee' }, { id: V, cp: 2, changeReceiver: 'ua-of-dd' }]
+    const stored = { ...(share as object), ufvk: 'stored', birthday: 7 } as never
+    for (const r of records) { h.rec = r; expect(await checkedViewingKey(V, stored)).toEqual({ ufvk: 'stored', birthday: 7 }) }
+    h.groupKey.mockImplementation(() => { throw new Error('[vaultkey] not the package key') })
+    try {
+      for (const r of records) { h.rec = r; expect(await checkedViewingKey(V, stored)).toBe(null) }
+    } finally {
+      h.groupKey.mockImplementation(() => new Uint8Array(32))
+    }
+  })
+  it('a recorded address that does not decode makes a backup without a key, never a throw', async () => {
+    h.rec = { id: V, cp: 2, address: 'garbled', changeReceiver: 'ua-of-dd' }
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toBe(null)
+  })
+  it('a protocol-3 vault with no receivers on record carries no key, not even a sealed one', async () => {
+    h.rec = { id: V, cp: 3 }
+    refuse() // the check is not what refuses here: there is nothing to check against
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toBe(null)
+  })
+  it('the sealed key wins over a served one, and the scan floor is the lower of the two that fit', async () => {
+    h.rec = { id: V, cp: 2, address: 'ua-of-ee', changeReceiver: 'ua-of-dd' }
+    h.ufvk = { ufvk: 'served', birthday: 3 }
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toEqual({ ufvk: 'stored', birthday: 3 })
+    refuse('served')
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toEqual({ ufvk: 'stored', birthday: 7 })
+  })
+  it('a sealed key the reading refuses is not carried either: the served one goes if it fits, else none', async () => {
+    h.rec = { id: V, cp: 2, address: 'ua-of-ee', changeReceiver: 'ua-of-dd' }
+    refuse('stored')
+    h.ufvk = null
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toBe(null)
+    h.ufvk = { ufvk: 'served', birthday: 9 }
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toEqual({ ufvk: 'served', birthday: 7 })
+    // A served floor below the held one is the floor that goes.
+    h.ufvk = { ufvk: 'served', birthday: 3 }
+    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toEqual({ ufvk: 'served', birthday: 3 })
   })
 })
 
@@ -184,20 +259,36 @@ describe('what adoption records', () => {
 })
 
 describe('the backup key, further', () => {
-  it('a change receiver that differs keeps the key out', async () => {
-    h.rec = { id: V, cp: 3, address: 'ua-of-ee', changeReceiver: 'foreign' }
+  beforeEach(() => { h.check.mockReset() })
+  it('a key the reading refuses for this record stays out', async () => {
+    h.rec = { id: V, cp: 3, address: 'ua-of-ee', changeReceiver: 'foreign', receiversState: 'verified' }
+    h.check.mockImplementation(() => { throw new Error('[viewingkeywrong]') })
     expect(await checkedViewingKey(V, share)).toBe(null)
   })
-  it('falls back to the sealed key only if it derives the record, and a served scan floor cannot rise', async () => {
-    h.rec = { id: V, cp: 3, address: 'ua-of-ee', changeReceiver: 'ua-of-dd' }
-    h.ufvk = null
-    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toEqual({ ufvk: 'stored', birthday: 7 })
-    h.derive.mockImplementationOnce(() => { throw new Error('NotThisVault') })
-    expect(await checkedViewingKey(V, { ...(share as object), ufvk: 'stored', birthday: 7 } as never)).toBe(null)
+  it('falls back to the served key only if it fits, and a served scan floor cannot rise', async () => {
+    h.rec = { id: V, cp: 3, address: 'ua-of-ee', changeReceiver: 'ua-of-dd', receiversState: 'verified' }
     h.ufvk = { ufvk: 'uview', birthday: 900 }
     expect(await checkedViewingKey(V, { ...(share as object), birthday: 7 } as never)).toEqual({ ufvk: 'uview', birthday: 7 })
     h.ufvk = { ufvk: 'uview' }
     expect(await checkedViewingKey(V, { ...(share as object), birthday: 7 } as never)).toEqual({ ufvk: 'uview', birthday: 7 })
+    h.ufvk = null
+    expect(await checkedViewingKey(V, { ...(share as object), birthday: 7 } as never)).toBe(null)
+  })
+  it('has no copy of the fit rule: it asks the reading\u2019s own check, for every protocol', () => {
+    const mine = codeAt(srcPath('vault-receivers.ts')).split('export async function checkedViewingKey')[1]?.split('export async function')[0] ?? ''
+    // The pair is compared by the reading's check alone, inside keyFits; an older vault's partial
+    // record is compared inside olderKeyFits, never here.
+    expect(mine).not.toMatch(/uaIsExactly\(/)
+    expect(mine.match(/vaultReceivers\(/g) ?? []).toHaveLength(1)
+    expect(mine).not.toMatch(/return keys\b/)
+  })
+  it('the payment cannot reach the older vaults’ partial rule', () => {
+    const all = codeAt(srcPath('vault-receivers.ts'))
+    const payment = all.split('export async function vaultViewingKey')[1] ?? ''
+    expect(payment).toMatch(/\bkeyFits\(/)
+    expect(payment).not.toMatch(/\bolderKeyFits\b/)
+    expect(all.match(/\bolderKeyFits\b/g) ?? []).toHaveLength(2) // its definition and the backup's one call, no alias
+    expect(all).not.toMatch(/export\s+function\s+olderKeyFits/)
   })
   it('an unreadable part on an older vault gives no key, not a throw', async () => {
     h.rec = { id: V, cp: 2 }
@@ -286,8 +377,12 @@ describe('the viewing key a device signs a payment with', () => {
     expect(codeAt(srcPath('vault-receivers.ts')).match(/vaultViewingKey[\s\S]*$/)?.[0] ?? '').not.toMatch(/console\.|onLog|log\(/)
   })
   it('has no copy of the fit rule: it asks the reading\u2019s own check', () => {
-    const mine = codeAt(srcPath('vault-receivers.ts')).split('export async function vaultViewingKey')[1] ?? ''
-    expect(mine).toMatch(/checkViewingKey\(/)
+    const code = codeAt(srcPath('vault-receivers.ts'))
+    const mine = code.split('export async function vaultViewingKey')[1] ?? ''
+    expect(mine).toMatch(/keyFits\(/)
     expect(mine).not.toMatch(/vaultReceivers\(/)
+    // ...and the one fit rule is that check, asked in one place.
+    expect(code.match(/function keyFits[\s\S]*?\n}/)?.[0] ?? '').toMatch(/checkViewingKey\(/)
+    expect(code.match(/checkViewingKey\(/g)).toHaveLength(1)
   })
 })

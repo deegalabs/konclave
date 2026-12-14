@@ -592,6 +592,40 @@ export class DeviceKey {
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;
     }
+    /**
+     * Read a signing request addressed to this device: the ONE reader of every wire it comes
+     * on (v2, v1 sealed, v1 plaintext), in `konclave_seal::sign_request::read`. Errors on
+     * another device's request, any tampering, another kind, and anything the strict decode
+     * refuses; the message is then passed over. The thrown message starts with `[category] `
+     * (`not-a-request`, `no-box`, `tampered`, `malformed`, `update`), decided in Rust, for the log. What it returns is unauthenticated: anyone who
+     * can write to the room can post a v1, and anyone who can read the wire can seal a v2 to
+     * this device. The signer recomputes the sighash from the PCZT, checks the PCZT against
+     * its own armed proposal, and decides from that proposal, never from this request,
+     * whether a content hash is required.
+     * @param {string} wire
+     * @returns {SignRequestRead}
+     */
+    readSignRequest(wire) {
+        const ptr0 = passStringToWasm0(wire, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.devicekey_readSignRequest(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return SignRequestRead.__wrap(ret[0]);
+    }
+    /**
+     * Read the viewing-key answer, opening it with this device if it is sealed: the one reader,
+     * `konclave_seal::ufvk::read_answer`.
+     * @param {string} wire
+     * @returns {UfvkAnswerRead}
+     */
+    readUfvkAnswer(wire) {
+        const ptr0 = passStringToWasm0(wire, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.devicekey_readUfvkAnswer(this.__wbg_ptr, ptr0, len0);
+        return UfvkAnswerRead.__wrap(ret);
+    }
 }
 if (Symbol.dispose) DeviceKey.prototype[Symbol.dispose] = DeviceKey.prototype.free;
 
@@ -935,6 +969,67 @@ export class Round1 {
 if (Symbol.dispose) Round1.prototype[Symbol.dispose] = Round1.prototype.free;
 
 /**
+ * A signing request as this device read it: the sighash, the content hash (a v2 only), the
+ * PCZT, and whether it came sealed.
+ */
+export class SignRequestRead {
+    static __wrap(ptr) {
+        const obj = Object.create(SignRequestRead.prototype);
+        obj.__wbg_ptr = ptr;
+        SignRequestReadFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        SignRequestReadFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_signrequestread_free(ptr, 0);
+    }
+    /**
+     * @returns {Uint8Array | undefined}
+     */
+    get content() {
+        const ret = wasm.signrequestread_content(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
+    }
+    /**
+     * @returns {Uint8Array}
+     */
+    get pczt() {
+        const ret = wasm.signrequestread_pczt(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * @returns {boolean}
+     */
+    get sealed() {
+        const ret = wasm.signrequestread_sealed(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
+     * @returns {Uint8Array}
+     */
+    get sighash() {
+        const ret = wasm.signrequestread_sighash(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+}
+if (Symbol.dispose) SignRequestRead.prototype[Symbol.dispose] = SignRequestRead.prototype.free;
+
+/**
  * Test-only trusted-dealer 2-of-3, so JS can drive a ceremony end-to-end. The product
  * uses DKG; the key packages here stand in for the unlocked device shares.
  */
@@ -998,6 +1093,78 @@ export class TestVault {
     }
 }
 if (Symbol.dispose) TestVault.prototype[Symbol.dispose] = TestVault.prototype.free;
+
+/**
+ * The viewing-key answer as this build read it, decided in `konclave_seal::ufvk::read_answer`:
+ * `kind` is "plain", "sealed", "update" or "refused"; `ufvk` and `birthday` are set for the
+ * first two, and `code` for a refusal ("no-device", "no-box", "tampered", "malformed").
+ */
+export class UfvkAnswerRead {
+    static __wrap(ptr) {
+        const obj = Object.create(UfvkAnswerRead.prototype);
+        obj.__wbg_ptr = ptr;
+        UfvkAnswerReadFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        UfvkAnswerReadFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_ufvkanswerread_free(ptr, 0);
+    }
+    /**
+     * A block height, which Rust has already checked is one (at most 2^53 - 1).
+     * @returns {number | undefined}
+     */
+    get birthday() {
+        const ret = wasm.ufvkanswerread_birthday(this.__wbg_ptr);
+        return ret[0] === 0 ? undefined : ret[1];
+    }
+    /**
+     * @returns {string | undefined}
+     */
+    get code() {
+        const ret = wasm.ufvkanswerread_code(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
+    }
+    /**
+     * @returns {string}
+     */
+    get kind() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.ufvkanswerread_kind(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * @returns {string | undefined}
+     */
+    get ufvk() {
+        const ret = wasm.ufvkanswerread_ufvk(this.__wbg_ptr);
+        let v1;
+        if (ret[0] !== 0) {
+            v1 = getStringFromWasm0(ret[0], ret[1]);
+            wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        }
+        return v1;
+    }
+}
+if (Symbol.dispose) UfvkAnswerRead.prototype[Symbol.dispose] = UfvkAnswerRead.prototype.free;
 
 /**
  * What a new transaction is for an approval this device already signed (`approval_decision`),
@@ -1177,6 +1344,57 @@ export function feeFrom() {
 }
 
 /**
+ * The highest scan floor a vault first recorded at `created_ms` (the record's `createdAt`, in
+ * milliseconds) may carry, from the one rule (`konclave_seal::epochs::Table::floor_ceiling`).
+ * `-1` for a time before Orchard (a record stamped 0 or damaged): no ceiling to give.
+ * @param {number} created_ms
+ * @returns {number}
+ */
+export function floorCeiling(created_ms) {
+    const ret = wasm.floorCeiling(created_ms);
+    return ret;
+}
+
+/**
+ * The versions a writer of a family emits today, from the same registry (empty for a family this
+ * build does not have).
+ * @param {string} family
+ * @returns {Uint32Array}
+ */
+export function formatProduces(family) {
+    const ptr0 = passStringToWasm0(family, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.formatProduces(ptr0, len0);
+    var v2 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v2;
+}
+
+/**
+ * Whether this build opens a version of a sealed or stored format: "open", "newer" (made by a
+ * later Konclave) or "unknown". `family` is one of "sign-request", "ufvk-answer", "vault-export",
+ * "vault-record", "local-store", "prf-wrap"; the list itself is `konclave_seal::formats`. The
+ * version is taken as given: anything that is not a whole number in 0..=u32::MAX answers unknown.
+ * @param {string} family
+ * @param {any} version
+ * @returns {string}
+ */
+export function formatSupport(family, version) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(family, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.formatSupport(ptr0, len0, version);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * The 32-byte group verifying key of a saved `PublicKeyPackage` (the key the device signs
  * under), for confirming the key on record before it is used to read a transaction.
  * @param {Uint8Array} pubkeys
@@ -1242,27 +1460,6 @@ export function injectSigs(pczt, sighash, sigs) {
 export function maxSeats() {
     const ret = wasm.maxSeats();
     return ret;
-}
-
-/**
- * Decrypt the shared body of a sealed request, with the 32-byte key this device recovered from
- * its own box (`DeviceKey.open`). A wrong key or any tampering is an error.
- * @param {Uint8Array} key
- * @param {Uint8Array} sealed
- * @returns {Uint8Array}
- */
-export function openBody(key, sealed) {
-    const ptr0 = passArray8ToWasm0(key, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passArray8ToWasm0(sealed, wasm.__wbindgen_malloc);
-    const len1 = WASM_VECTOR_LEN;
-    const ret = wasm.openBody(ptr0, len0, ptr1, len1);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v3 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v3;
 }
 
 /**
@@ -1472,6 +1669,19 @@ export function readPayment(pczt) {
     } finally {
         wasm.__wbindgen_free(deferred3_0, deferred3_1, 1);
     }
+}
+
+/**
+ * Read the viewing-key answer with no device key: the plaintext of an unmigrated vault reads, a
+ * sealed answer is refused ("no-device") and a newer one is "update".
+ * @param {string} wire
+ * @returns {UfvkAnswerRead}
+ */
+export function readUfvkAnswerNoDevice(wire) {
+    const ptr0 = passStringToWasm0(wire, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.readUfvkAnswerNoDevice(ptr0, len0);
+    return UfvkAnswerRead.__wrap(ret);
 }
 
 /**
@@ -1820,6 +2030,12 @@ function __wbg_get_imports() {
             const ret = arg0 === undefined;
             return ret;
         },
+        __wbg___wbindgen_number_get_136b9679cab35cfb: function(arg0, arg1) {
+            const obj = arg1;
+            const ret = typeof(obj) === 'number' ? obj : undefined;
+            getDataViewMemory0().setFloat64(arg0 + 8 * 1, isLikeNone(ret) ? 0 : ret, true);
+            getDataViewMemory0().setInt32(arg0 + 4 * 0, !isLikeNone(ret), true);
+        },
         __wbg___wbindgen_string_get_d154f1e671052120: function(arg0, arg1) {
             const obj = arg1;
             const ret = typeof(obj) === 'string' ? obj : undefined;
@@ -1959,9 +2175,15 @@ const RecoveryHelperFinalization = (typeof FinalizationRegistry === 'undefined')
 const Round1Finalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_round1_free(ptr, 1));
+const SignRequestReadFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_signrequestread_free(ptr, 1));
 const TestVaultFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_testvault_free(ptr, 1));
+const UfvkAnswerReadFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_ufvkanswerread_free(ptr, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();
@@ -1973,6 +2195,11 @@ function _assertClass(instance, klass) {
     if (!(instance instanceof klass)) {
         throw new Error(`expected instance of ${klass.name}`);
     }
+}
+
+function getArrayU32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
 }
 
 function getArrayU8FromWasm0(ptr, len) {
@@ -1990,6 +2217,14 @@ function getDataViewMemory0() {
 
 function getStringFromWasm0(ptr, len) {
     return decodeText(ptr >>> 0, len);
+}
+
+let cachedUint32ArrayMemory0 = null;
+function getUint32ArrayMemory0() {
+    if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
+        cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
+    }
+    return cachedUint32ArrayMemory0;
 }
 
 let cachedUint8ArrayMemory0 = null;
@@ -2108,6 +2343,7 @@ function __wbg_finalize_init(instance, module) {
     wasm = instance.exports;
     wasmModule = module;
     cachedDataViewMemory0 = null;
+    cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

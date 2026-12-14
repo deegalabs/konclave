@@ -14,7 +14,7 @@ import { validBranch } from './signed-record'
 import { Coordinator, identifierBytes, participantRound1, type Round1, participantRound2WithRandomizer, readForSigning, pcztSighash } from './wasm-pkg/konclave_wasm.js'
 import type { GateDecision, PcztOutput, PcztPayment } from './approved-payment'
 import { b64, unb64, bytesEqual } from './net'
-import { parseSignRequest, buildSignResponse, hexToBytes as hexBytes, bytesToHex, type SignRequest } from './net-sign'
+import { buildSignResponse, hexToBytes as hexBytes, bytesToHex, type SignRequest } from './net-sign'
 import { deviceGroupKey, parseAlphas } from './signing'
 import { OpenVaultError } from './signing-refusal'
 
@@ -330,8 +330,9 @@ export class SigningMachine {
     return this.coordinator ?? (this.started ? null : this.d.coordinatorTag())
   }
 
-  /** Free the round-1 handle (drops the nonces, which frost-core zeroizes on drop). Safe to call
-   *  twice and with nothing held. */
+  /** Free the round-1 handle. Its nonces, if no share used them, are wiped by the module as it
+   *  drops them, as a best effort (`NonceSlot` in konclave-wasm). Safe to call twice and with
+   *  nothing held. */
   dropRound1(): void {
     this.round1?.free()
     this.round1 = null
@@ -460,11 +461,11 @@ export class SigningMachine {
     return v.stage === 'ok' && v.spends.length > 0 && bytesEqual(v.sighash, hexBytes(req.sighash))
   }
 
-  /** Architecture B: detect a helper's raw sign-request BEFORE the typed dispatch. Returns true if
-   *  the message was a sign-request (handled); false if it is not one (caller keeps dispatching). */
-  async tryHelperRequest(rawData: string): Promise<boolean> {
-    const helperReq = parseSignRequest(rawData)
-    if (!helperReq) return false
+  /** Architecture B: take up a helper's sign-request, which the caller has already read (the device's
+   *  one reader, `requestReader`, is the caller's, as `decideApproval` is: nothing here parses a
+   *  wire). Returns true if the request was handled; false if it is not taken up now (a ceremony is
+   *  under way, the machine moved on, or nobody is named yet) and the caller keeps it pending. */
+  async tryHelperRequest(helperReq: SignRequest): Promise<boolean> {
     // A request that arrives while a ceremony is under way is not taken up, and not kept: the next
     // ceremony reads the room afresh (`rearm`).
     if (this.started) return false

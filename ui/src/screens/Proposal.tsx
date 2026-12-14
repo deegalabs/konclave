@@ -3,8 +3,9 @@ import { SkeletonDetail } from '../skeleton'
 import ReadState from '../ReadState'
 import type { ReadFailureInfo } from '../read-failure'
 import { usePoll } from '../usePoll'
+import { useVaultBalance } from '../useVaultBalance'
 import { Link, useLocation } from 'react-router-dom'
-import { Secret, Dialog } from '../components'
+import { Secret, SentenceWithSecret, SECRET_MARK, Dialog } from '../components'
 import { PageHeader } from '../page'
 import { Identicon, seedForName } from '../avatar'
 import { fmtZecExact, fmtDateTime, expiryLabel } from '../format'
@@ -16,15 +17,15 @@ import { useT, useTr, useI18n } from '../i18n'
 import { useToast } from '../toast'
 import {
   getProposalDetail, proposalReadFailure, getProposals, getVault, voteProposal, sendProposal, shortAddr, humanError, getBalance, vaultRefusalText,
-  readTransactions, IS_NET, mySeat, type Proposal, type PayrollLine, type WalletTx, type Book,
+  readTransactions, IS_NET, mySeat, ACTING_KEYS, type Proposal, type PayrollLine, type WalletTx, type Book,
 } from '../api'
 import { getSelectedVault, pinnedAnswer } from '../shown-vault'
 import { useVaultReadable } from '../vault-readable'
 import { readPlan } from '../approved-payment'
 import { proposalName } from '../proposal-name'
-import { listVaults } from '../storage'
 import { approvalsShown, hasVoted, myUncounted, people, stancesKnown } from '../stance'
 import { useVaultSigner } from '../VaultSigner'
+import { useProposer } from '../use-proposer'
 import { UnusualNote } from '../UnusualNote'
 import { useUnusual } from '../useUnusual'
 
@@ -34,7 +35,6 @@ export default function Proposal() {
   // What the vault actually holds, so the cost of this proposal can be stated against it. Approval
   // is consent, not spending, so a short balance never blocks the vote - but it must be visible:
   // the fee on a small payroll was five times the payment and appeared nowhere on this screen.
-  const [spendableZat, setSpendableZat] = useState<number | null>(null)
   // The chain tip and the vault's transactions, so a sent payment can say how many blocks sit on
   // top of it. Confirmation is a fact about the chain, derived in settlement.ts, never read from
   // the proposal's state.
@@ -54,9 +54,6 @@ export default function Proposal() {
   const [members, setMembers] = useState<string[]>([])
   // The vault's id and member list, for each person's face (#315).
   const [who, setWho] = useState<{ vaultId: string; list: { name: string }[] } | null>(null)
-  // The member name THIS device holds (the seat it can sign/vote for). Loaded from the on-device
-  // vault record. A device may only ever cast its OWN vote (never another member's).
-  const [me, setMe] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   // Why the proposal could not be read, or null: a read that failed is not a proposal that is not there.
   const [unread, setUnread] = useState<ReadFailureInfo | null>(null)
@@ -67,6 +64,10 @@ export default function Proposal() {
   // The vault a vote is for: the pinned one, or (no selection: the local bridge) the one it answered for.
   // A vote waits for it, so it is never cast for a vault that is not yet known.
   const voteVault = pinned ?? who?.vaultId ?? null
+  // The name THIS device votes under: the seat's served name, from the one reader a proposal uses
+  // (#591), never the stored `myName`, which keeps the old name after a rename on another device
+  // (#660). A device may only ever cast its OWN vote (never another member's).
+  const { acting, name: me } = useProposer(voteVault ? { id: voteVault } : null, 'vote')
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState<null | 'dry' | 'real'>(null)
   const [dryOk, setDryOk] = useState<string | null>(null)
@@ -89,11 +90,6 @@ export default function Proposal() {
         setMembers(v.member_list.map((m) => m.name))
         setWho({ vaultId: v.id, list: v.members_read === false ? [] : v.member_list })
         setRosterDiffers(!!v.roster_differs)
-        try {
-          const saved = await listVaults()
-          const rec = saved.find((s) => s.id === v.id)
-          if (on) setMe(rec?.myName ?? null)
-        } catch { /* local-bridge mode: no on-device record - stays null (read-only vote) */ }
       }
       let id = loc.state?.id
       if (!id) {
@@ -138,14 +134,12 @@ export default function Proposal() {
     })()
   }, 8000, !!pid && !terminal)
 
-  useEffect(() => {
-    if (!readable) return
-    let on = true
-    void getBalance().then((b) => {
-      if (on && b?.configured) { setSpendableZat(b.spendable_zat ?? b.total_zat ?? null); setTip(b.chain_tip_height) }
-    })
-    return () => { on = false }
-  }, [readable])
+  // The spendable figure the shortfall is measured against, refreshed on the shared cadence while the
+  // proposal is open: it was read once, so funds that arrived later still showed as missing (and a
+  // failed first read showed no shortfall until a reload).
+  const { bal } = useVaultBalance({ vaultId: pinned ?? undefined, enabled: readable && !terminal })
+  const spendableZat = bal ? bal.spendable_zat ?? bal.total_zat ?? null : null
+  useEffect(() => { if (typeof bal?.chain_tip_height === 'number') setTip(bal.chain_tip_height) }, [bal])
 
   // Only a sent payment has a block to count. The count is the tip minus that block, so the list
   // and the tip are read TOGETHER: once per sent proposal, then once a minute while the screen is
@@ -176,9 +170,9 @@ export default function Proposal() {
     // Whether it still may is the coordinator's counted stance (#575), not a name in a list.
     if (!stancesKnown(p)) return
     const who = me && members.includes(me) && !hasVoted(p, { seat: mySeat(voteVault ?? undefined), name: me }) ? me : ''
-    if (!who) { setError(t('proposal.errNoVoter')); return }
+    if (!who) { setError(acting && !acting.ok ? t(ACTING_KEYS[acting.why]) : t('proposal.errNoVoter')); return }
     setError(null); setBusy(true)
-    const res = await voteProposal(voteVault, p.id, who, approve)
+    const res = await voteProposal(voteVault, p.id, approve)
     setBusy(false)
     if (res.ok) {
       setP(res.proposal)
@@ -325,15 +319,18 @@ export default function Proposal() {
           <div className={'p-cost' + (cost.short > 0 ? ' short' : '')}>
             <span className="p-cost-line">
               <span className="p-cost-k">{t('proposal.costFee')}</span>
-              <span className="p-cost-v num">+ {fmtZecExact(cost.feeZat / 1e8)} ZEC</span>
+              <span className="p-cost-v num">+ <Secret sm label={t('proposal.costFee')}>{fmtZecExact(cost.feeZat / 1e8)}</Secret> ZEC</span>
             </span>
             <span className="p-cost-line">
               <span className="p-cost-k">{t('proposal.costTotal')}</span>
-              <span className="p-cost-v num"><b>{fmtZecExact(cost.totalZat / 1e8)} ZEC</b></span>
+              <span className="p-cost-v num"><b><Secret sm label={t('proposal.costTotal')}>{fmtZecExact(cost.totalZat / 1e8)}</Secret> ZEC</b></span>
             </span>
             {cost.short > 0 && (
-              <div className="hint warn mt-sm" role="status">
-                {tr('proposal.costShort', { short: fmtZecExact(cost.short / 1e8) })}
+              <div className="hint warn mt-sm" role="status" aria-atomic="false">
+                {/* aria-atomic false: the veil sits inside this live region, and revealing must
+                    announce the figure that changed, not re-read the whole warning (#1079). */}
+                {/* The total less the shortfall is the vault's balance: veiled like the figures above (#1079). */}
+                <SentenceWithSecret sentence={t('proposal.costShort', { short: SECRET_MARK })} sm label={t('proposal.costShortLabel')}>{fmtZecExact(cost.short / 1e8)}</SentenceWithSecret>
               </div>
             )}
           </div>
@@ -437,7 +434,7 @@ export default function Proposal() {
             ) : !known ? (
               <div className="hint warn mt">{t('proposal.voteUnknown')}</div>
             ) : (
-              <div className="hint mt">{iAlreadyVoted ? t('proposal.alreadyVoted') : t('proposal.waitingMembers')}</div>
+              <div className="hint mt">{iAlreadyVoted ? t('proposal.alreadyVoted') : acting && !acting.ok ? t(ACTING_KEYS[acting.why]) : t('proposal.waitingMembers')}</div>
             )}
           </>
           )

@@ -14,8 +14,8 @@ import { signingRoom, signingRoomFromSecret, acquireSignerAcrossTabs, type Gover
 import type { FailureCode } from './background-session'
 import type { GateDecision, PcztOutput } from './approved-payment'
 import type { SignPreview } from './signing-machine'
-import { deviceCommsKey, devicePubHex } from './device-key'
-import { unsealSignRequest } from './net-sign'
+import { deviceCommsKey } from './device-key'
+import { requestReader } from './net-sign'
 import { vaultViewingKey } from './vault-receivers'
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
@@ -170,7 +170,9 @@ export function useBackgroundSigner(
         // fortnight. It now rides on unlock, in `device-registration.ts`, which is the moment the
         // claim it makes - this device holds its share - is actually true.
         const deviceKey = deviceCommsKey(b.keyPackage)
-        const myPub = devicePubHex(b.keyPackage)
+        // The one reader of a signing request, built once for this key. It says why a sealed request
+        // did not open as a category, never the error: that can carry material from the wire.
+        const readRequest = requestReader(deviceKey, (why) => console.warn('signer: a signing request was refused by the reader:', why))
         // The cleanup may have run while the WASM loaded: then nothing is taken, so nothing leaks.
         if (stopped) return
         lock = acquireSignerAcrossTabs(id, b.seat, { onBusy: () => { if (!stopped) setElsewhere(true) } })
@@ -198,6 +200,7 @@ export function useBackgroundSigner(
           decideApproval,
           claim,
           record,
+          readRequest,
           ourReceivers: () => receiversRef.current(),
           // The one place a device gets the vault's key: its own sealed copy, else what the vault serves,
           // checked against this device's package. Held in memory with the session, never persisted here.
@@ -229,10 +232,9 @@ export function useBackgroundSigner(
         session.setProposal(proposalRef.current)
         // History is read back (the arming tally is rebuilt from it), and each message says whether
         // it is history or live. The session decides per type: arming yes, ceremony no (#354, #356).
-        // Open a sealed request (#63) before the session sees it; a plaintext request passes through.
-        const relay = new RelaySession(r, myTag, (m, hist) =>
-          void session.onMessage(m.from, unsealSignRequest(m.data, deviceKey, myPub), hist),
-        )
+        // The room's messages go to the session as they came: a signing request is read by the signer,
+        // with the reader above, so there is one place that opens a sealed one.
+        const relay = new RelaySession(r, myTag, (m, hist) => void session.onMessage(m.from, m.data, hist))
         relayRef.current = relay
         relay.start()
         await session.start() // announce this device's seat

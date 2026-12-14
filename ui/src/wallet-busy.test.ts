@@ -72,7 +72,7 @@ describe('one balance read at a time', () => {
     let release: (v: null) => void = () => {}
     let reads = 0
     const applied: unknown[] = []
-    const tick = balanceReader(() => { reads++; return new Promise((r) => { release = r }) }, (r) => applied.push(r))
+    const { tick } = balanceReader(() => { reads++; return new Promise((r) => { release = r }) }, (r) => applied.push(r))
     tick(); tick(); tick()
     expect(reads).toBe(1)
     release(null)
@@ -81,10 +81,30 @@ describe('one balance read at a time', () => {
     tick()
     expect(reads).toBe(2)
   })
+  it('a late answer after stop applies nothing, and stop ends the reading (the rule historyReader keeps)', async () => {
+    // The balance reader had no stop, so an answer that arrived after the
+    // screen was gone still reached the screen's state.
+    let release: (v: null) => void = () => {}
+    let reads = 0
+    const applied: unknown[] = []
+    const reader = balanceReader(() => { reads++; return new Promise((r) => { release = r }) }, (r) => applied.push(r))
+    reader.tick()
+    reader.stop()
+    release(null)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(applied).toEqual([])
+    reader.tick()
+    expect(reads).toBe(1)
+  })
   it('the hook reads on mount and on the poll, through that one reader', () => {
     const hook = codeOf('./useVaultBalance.ts')
-    expect(hook).toMatch(/useEffect\(\(\) => \{ tick\(\) \}, \[tick\]\)/)
-    expect(hook).toMatch(/usePoll\(tick, 12_000\)/)
+    expect(hook).toMatch(/if \(!enabled\) return\s*const reader = balanceReader\(/)
+    expect(hook).toMatch(/\)\s*reader\.tick\(\)\s*const stopPoll = /)
+    expect(hook).toMatch(/const stopPoll = startVisiblePoll\(reader\.tick, 12_000\)/)
+  })
+  it('leaving the screen or the vault stops that reader (the history hook does the same)', () => {
+    const hook = codeOf('./useVaultBalance.ts')
+    expect(hook).toMatch(/return \(\) => \{ reader\.stop\(\); stopPoll\(\) \}\s*\}, \[vaultId, enabled\]\)/)
   })
 })
 
@@ -115,13 +135,14 @@ describe('the screens keep what they had while the wallet is busy', () => {
     expect(src).toMatch(/setView\(\(v\) => nextBalanceView\(v, b\)\)/)
   })
   it('the dashboard and the receive screen keep their transactions while busy', () => {
-    const rcv = codeOf('./screens/Receive.tsx')
-    expect(rcv).toContain('readTransactions(')
-    // Receive sets its list only from an answer (`historyReadKind`), so busy and failed both keep it.
-    expect(rcv).toMatch(/if \(isHistoryAnswer\(r\)\) \{\s*setTxs\(r\)/)
-    expect(rcv).not.toMatch(/setTxs\(\(prev\)/)
-    // The dashboard too: only an answer replaces its list.
-    expect(codeOf('./screens/Dashboard.tsx')).toMatch(/if \(!isHistoryAnswer\(list\)\) return\s*setTxs\(list\)/)
+    // Both read the history through ONE hook, and neither keeps a reader of its own.
+    for (const f of ['./screens/Receive.tsx', './screens/Dashboard.tsx']) {
+      expect(codeOf(f)).toContain('useVaultHistory({')
+      expect(codeOf(f)).not.toContain('readTransactions(')
+      expect(codeOf(f)).not.toMatch(/setTxs\(/)
+    }
+    // The hook sets its list only from an answer, so busy and failed both keep it.
+    expect(codeOf('./useVaultHistory.ts')).toMatch(/if \(isHistoryAnswer\(r\)\) setTxs\(r\)/)
     // /net keeps its balance through a busy read too.
     expect(codeOf('./screens/NetVault.tsx')).toMatch(/setBalance\(\(prev\) => \(b === WALLET_BUSY \? prev :/)
     expect(codeOf('./api.ts')).not.toContain('export async function getTransactions')
@@ -141,18 +162,18 @@ describe('the screens keep what they had while the wallet is busy', () => {
       expect(src, f).toMatch(/if \(walletBusy && block === 'balance-unknown'\) return null/)
     }
     const hook = codeOf('./useVaultBalance.ts')
-    expect(hook).toMatch(/usePoll\(tick, 12_000\)/)
+    expect(hook).toMatch(/startVisiblePoll\(reader\.tick, 12_000\)/)
   })
 })
 
 describe('what the delta audit on 6445e5c asked to be pinned', () => {
   it('the hook ticks through the one-at-a-time reader, not a plain callback', () => {
-    expect(codeOf('./useVaultBalance.ts')).toMatch(/const tick = useMemo\(\(\) => balanceReader\(/)
+    expect(codeOf('./useVaultBalance.ts')).toMatch(/const reader = balanceReader\(/)
   })
   it('a busy read is not a load: no "not connected", no empty history', () => {
     expect(codeOf('./screens/Dashboard.tsx')).toMatch(/if \(b !== WALLET_BUSY\) setBalLoaded\(true\)/)
     // Receive tells busy, failed and answered apart in `historyReadKind` (receive-address.test.tsx).
-    expect(codeOf('./screens/Receive.tsx')).toMatch(/if \(isHistoryAnswer\(r\)\) \{\s*setTxs\(r\)\s*setTxLoaded\(true\)/)
+    expect(codeOf('./screens/Receive.tsx')).toMatch(/if \(isHistoryAnswer\(r\)\) \{\s*setTxLoaded\(true\)/)
   })
   it('the free-funds row says it does not know while no balance has been read, busy or syncing', () => {
     const src = codeOf('./ready-card.tsx')

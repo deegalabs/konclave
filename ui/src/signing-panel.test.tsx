@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import type { SignPreview } from './signing-machine'
+import { mockFeeEstimate } from './fee-estimate-mock'
 
 const PAY_UA = 'u1wzd0dt6javuc5cm874tu8p9udwfhz9a6kxfhm25lwypzkx0mt34s4e58a7vepe2m2yhm7ve7z3mqhpmuv4d92hrwrmzp5pjpygh7jnl7'
 const CHG_RCV = '8dfd0a5e'
@@ -37,8 +38,8 @@ vi.mock('./VaultSigner', () => ({
 vi.mock('./fee-estimate', async (orig) => ({
   ...(await orig<typeof import('./fee-estimate')>()),
   // The real estimate needs the wasm and an effect; a static render runs neither. The rule's figure
-  // (fee-estimate.test.ts): three actions at 5,000 for one payee.
-  useFeeEstimate: () => (state.feeReady ? { state: 'ready', estimate: (d: number) => 5000 * Math.max(3, Math.max(1, d) + 1) } : { state: 'unavailable' }),
+  // (fee-estimate.test.ts): two actions at 5,000 for one payee.
+  useFeeEstimate: () => (state.feeReady ? { state: 'ready', estimate: (d: number) => mockFeeEstimate(d) } : { state: 'unavailable' }),
 }))
 vi.mock('./session', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./session')>()),
@@ -445,9 +446,9 @@ describe('what the panel shows before signing', () => {
     const html = render({})
     expect(html).toContain(PAY_UA)
     expect(html).toContain('Network fee')
-    expect(html).toContain('0.00015 ZEC')
+    expect(html).toContain('0.0001 ZEC')
     expect(html).toContain('Leaves the vault')
-    expect(html).toContain('1.00015 ZEC')
+    expect(html).toContain('1.0001 ZEC')
   })
   it('shows no fee and no total while the estimate is unavailable, and still lets the member sign', () => {
     state.armed = false

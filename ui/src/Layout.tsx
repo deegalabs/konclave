@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Link, Outlet, useNavigate, useLocation } from 'react-router-dom'
-import { Mark } from './components'
+import { Mark, RevealButton } from './components'
 import { Identicon, memberSeed } from './avatar'
 import { useT } from './i18n'
 import { useSeatRefusalCode } from './seat-registration'
-import { coordinatorCode, refusalKey } from './conclude-registration'
+import { seatCodeKey } from './conclude-registration'
 import { isSelectionKey } from './shown-vault'
 import { getSelectedVault, getVault, health, isVaultUnlocked, setSelectedVault, type Vault } from './api'
 import { localLockNow, lockedNow } from './vault-readable'
@@ -44,7 +44,6 @@ export default function Layout() {
   // The refused seat of the selected vault, read live: a registration that runs after an unlock and
   // is refused shows here at once. A code this app does not know still says the seat was refused.
   const refusedCode = useSeatRefusalCode(getSelectedVault())
-  const knownCode = coordinatorCode(refusedCode)
   const nav = useNavigate()
   const loc = useLocation()
   const [vault, setVault] = useState<Vault | null>(null)
@@ -307,6 +306,9 @@ export default function Layout() {
                   two segmented controls squeezed the wordmark down to "K". Both are RARE actions -
                   the bar's job is identity, current vault and liveness - so they live in the
                   overflow the app already has. On desktop they stay in the rail, under the brand. */}
+              {/* The one Hide/Show for every screen, on a phone (#1048): a revealed amount's bar leaves the
+                  keyboard and the tree, so without it a screen with no control of its own could not hide again. */}
+              <div className="nav-more-reveal"><RevealButton amounts /></div>
               <div className="nav-more-prefs"><AppPrefs /></div>
               <div className="more-ver"><VersionBadge /></div>
             </div>
@@ -367,6 +369,10 @@ export default function Layout() {
             {seeds.map((s, i) => <Identicon key={i} seed={s} size={24} />)}
           </div>
           <div className="rail-bottom">
+            {/* The one Hide/Show for every screen in the shell (#1048). Once revealed, an amount's bar
+                leaves the Tab order and the accessibility tree (#904), so a screen with no control of
+                its own would leave no way to hide the amounts again. The More sheet carries it on a phone. */}
+            <span className="rail-reveal"><RevealButton amounts /></span>
             {/* Two distinct states, one persistent live region (the pill carries no role of its own,
                 or a reader announces it twice, #320):
                 • live  → green pill, bridge/helper answered
@@ -391,7 +397,7 @@ export default function Layout() {
             401 - and `unlockNonce` so they refetch the moment it opens. Outlet context rather than
             a new provider: this is one value going one level down. */}
         {refusedCode && (
-          <p className="unlock-err" role="alert">{t(knownCode ? refusalKey({ refused: 'coded', code: knownCode }) : 'registration.seatRefused')}</p>
+          <p className="unlock-err" role="alert" tabIndex={-1} data-seat-reason="">{t(seatCodeKey(refusedCode))}</p>
         )}
         {!decided && !locked && <p className="hint" role="status">{t('common.loading')}</p>}
         {decided && !locked && <Outlet context={{ locked: false, unlockNonce, live } satisfies VaultLockContext} />}

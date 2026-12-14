@@ -55,7 +55,47 @@ impl std::fmt::Display for SecretError {
 impl std::error::Error for SecretError {}
 
 fn random(buf: &mut [u8]) -> Result<(), SecretError> {
+    #[cfg(test)]
+    if RNG_FAILS.with(|f| f.get()) {
+        return Err(SecretError::Rng);
+    }
     getrandom::getrandom(buf).map_err(|_| SecretError::Rng)
+}
+
+#[cfg(test)]
+thread_local! {
+    static RNG_FAILS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with this thread's OS RNG failing, so a test can show what a caller does then (#1044).
+#[cfg(test)]
+pub(crate) fn with_failing_rng<T>(f: impl FnOnce() -> T) -> T {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            RNG_FAILS.with(|x| x.set(false));
+        }
+    }
+    RNG_FAILS.with(|x| x.set(true));
+    let _reset = Reset;
+    f()
+}
+
+/// `len` random bytes from the OS RNG, as lowercase hex. The one place the crate mints a random
+/// id or token: it fails when the RNG fails, so a caller never gets an all-zero value it would
+/// take for a fresh one (#1044).
+pub fn random_hex(len: usize) -> Result<String, SecretError> {
+    random_hex_with(len, random)
+}
+
+/// [`random_hex`] over a given fill function, so a test can make the RNG fail.
+fn random_hex_with(
+    len: usize,
+    fill: impl FnOnce(&mut [u8]) -> Result<(), SecretError>,
+) -> Result<String, SecretError> {
+    let mut b = vec![0u8; len];
+    fill(&mut b)?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
 /// Seal `plaintext` under `key`, returning `nonce || ciphertext+tag`.
@@ -345,6 +385,12 @@ fn private_dir() -> PathBuf {
     }
 }
 
+/// A fresh name in `dir`: `prefix`, 64 random bits in hex, `ext`. Fails when the OS RNG fails. Every
+/// short-lived private file and directory is named here, so none is guessable or shared.
+fn fresh_path(dir: &Path, prefix: &str, ext: &str) -> Result<PathBuf, SecretError> {
+    Ok(dir.join(format!("{prefix}{}{ext}", random_hex(8)?)))
+}
+
 impl EphemeralFile {
     fn create(contents: &[u8]) -> Result<EphemeralFile, SecretError> {
         Self::create_in(&private_dir(), EPHEMERAL_PREFIX, contents)
@@ -353,19 +399,56 @@ impl EphemeralFile {
     /// Create a fresh file in `dir` (0600, `create_new`: a path that already exists is refused, never
     /// reused). The guard exists only once the file is OURS, so a refusal removes nothing.
     fn create_in(dir: &Path, prefix: &str, contents: &[u8]) -> Result<EphemeralFile, SecretError> {
-        let mut suffix = [0u8; 8];
-        random(&mut suffix)?;
-        let name = format!(
-            "{prefix}{}{EPHEMERAL_SUFFIX}",
-            suffix
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-        );
-        let path = dir.join(name);
+        let path = fresh_path(dir, prefix, EPHEMERAL_SUFFIX)?;
         write_private(&path, contents).map_err(|e| SecretError::Io(e.to_string()))?;
         Ok(EphemeralFile { path })
     }
+}
+
+/// A short-lived private directory (0700) in the private directory, removed with everything in it
+/// when this guard drops, even on panic, for a key ceremony's cleartext configs. Named and created
+/// like [`EphemeralFile`]: a fresh 64-bit name, and a path already there is refused, never reused.
+pub struct PrivateDir {
+    path: PathBuf,
+}
+
+impl PrivateDir {
+    pub fn create(prefix: &str) -> Result<PrivateDir, SecretError> {
+        Self::create_in(&private_dir(), prefix)
+    }
+
+    fn create_in(dir: &Path, prefix: &str) -> Result<PrivateDir, SecretError> {
+        let path = fresh_path(dir, prefix, "")?;
+        create_private_dir(&path, false).map_err(|e| SecretError::Io(e.to_string()))?;
+        // Ours from here: only now does the guard exist, so a refusal removes nothing.
+        Ok(PrivateDir { path })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for PrivateDir {
+    fn drop(&mut self) {
+        // `remove_dir_all` does not follow links inside the directory (Rust >= 1.58.1).
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Create `path` as a directory only this user can open (0700 from the start, so there is no moment
+/// it is open to others). Not `recursive`: an existing entry under that name, a link included, is an
+/// error, and the parent must exist. `recursive`: missing parents are made 0700 too, and a directory
+/// already there is accepted as it is.
+pub fn create_private_dir(path: &Path, recursive: bool) -> std::io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(recursive);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        b.mode(0o700);
+    }
+    b.create(path)
 }
 
 /// Remove what an earlier process of ours left in the private directory (an orphaned tool's output, a
@@ -406,15 +489,19 @@ impl Drop for EphemeralFile {
     }
 }
 
-#[cfg(unix)]
-fn write_private(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+/// Write a NEW file only this user can read. `create_new` everywhere: a path that already exists is
+/// refused, never overwritten. On unix the file is 0600; on Windows it takes the ACL of the directory
+/// it is made in, and ACL hardening is applied at the Tauri layer.
+pub fn write_private(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(path)?;
+    let mut o = std::fs::OpenOptions::new();
+    o.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut f = o.open(path)?;
     // The file is ours (`create_new`): if the write fails part-way (a full tmpfs), what was written
     // goes now, since no guard exists yet to remove it.
     if let Err(e) = f.write_all(contents) {
@@ -423,13 +510,6 @@ fn write_private(path: &Path, contents: &[u8]) -> std::io::Result<()> {
         return Err(e);
     }
     Ok(())
-}
-
-#[cfg(not(unix))]
-fn write_private(path: &Path, contents: &[u8]) -> std::io::Result<()> {
-    // On Windows the file lands in the user profile temp dir (per-user ACL) and is
-    // removed immediately after use. ACL hardening is applied at the Tauri layer.
-    std::fs::write(path, contents)
 }
 
 /// Unseal `sealed` under `key` into a short-lived 0600 file, run `op` with its path,
@@ -513,6 +593,77 @@ pub fn unseal_to_file(sealed: &[u8], key: &[u8; 32]) -> Result<UnsealedFile, Sec
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn random_hex_fails_when_the_rng_fails() {
+        // The fill writes nothing and reports a failure: no id may come out of it (#1044).
+        assert!(matches!(
+            random_hex_with(8, |_| Err(SecretError::Rng)),
+            Err(SecretError::Rng)
+        ));
+        let id = random_hex_with(4, |b| {
+            b.copy_from_slice(&[0xde, 0xad, 0x00, 0x01]);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(id, "dead0001");
+        assert_eq!(random_hex(24).unwrap().len(), 48);
+    }
+
+    /// No module but this one calls `getrandom` directly, so the RNG has one caller and its error
+    /// one handling. A source scan, because the defect was a hand-rolled copy of the same three
+    /// lines (#1044). What a caller does with `random_hex`'s error is checked by the tests of each
+    /// caller (the bridge's creates, `serve`, the DKG suffix), not here.
+    #[test]
+    fn no_other_module_calls_the_rng_directly() {
+        // Production code only: every line but those of a `#[cfg(test)] mod ...` block, wherever
+        // in the file it sits (the same cut as `lightclient.rs`).
+        fn production(src: &str) -> String {
+            let mut code = Vec::new();
+            let mut lines = src.lines().peekable();
+            while let Some(line) = lines.next() {
+                if line.trim_end() == "#[cfg(test)]"
+                    && lines
+                        .peek()
+                        .is_some_and(|n| n.starts_with("mod ") && n.trim_end().ends_with('{'))
+                {
+                    for skipped in lines.by_ref() {
+                        if skipped.trim_end() == "}" {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                code.push(line);
+            }
+            code.join("\n")
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders = Vec::new();
+        let mut stack = vec![dir];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if path.extension().and_then(|x| x.to_str()) != Some("rs")
+                    || path.ends_with("secrets.rs")
+                {
+                    continue;
+                }
+                let src = std::fs::read_to_string(&path).unwrap();
+                if production(&src).contains("getrandom") {
+                    offenders.push(path.display().to_string());
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "call secrets::random_hex instead: {offenders:?}"
+        );
+    }
     use std::collections::HashMap;
 
     /// In-memory KeyStore for tests (the real one is OS-keychain-backed).
@@ -696,6 +847,67 @@ mod tests {
         );
         drop(out);
         assert!(!p.exists());
+    }
+
+    fn scratch(tag: &str) -> PrivateDir {
+        PrivateDir::create_in(&std::env::temp_dir(), &format!("konclave-test-{tag}-")).unwrap()
+    }
+
+    #[test]
+    fn a_private_dir_refuses_an_existing_directory_and_leaves_it() {
+        let s = scratch("pd-exists");
+        let theirs = s.path().join("konclave-dkg-x");
+        std::fs::create_dir(&theirs).unwrap();
+        std::fs::write(theirs.join("m0.toml"), b"theirs").unwrap();
+        assert!(create_private_dir(&theirs, false).is_err());
+        assert_eq!(std::fs::read(theirs.join("m0.toml")).unwrap(), b"theirs");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_dir_refuses_a_link_in_its_place() {
+        let s = scratch("pd-link");
+        let target = s.path().join("elsewhere");
+        std::fs::create_dir(&target).unwrap();
+        let link = s.path().join("konclave-dkg-x");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(create_private_dir(&link, false).is_err());
+        assert!(link.symlink_metadata().unwrap().is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_dir_is_0700_and_gone_after_its_guard() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = scratch("pd-mode");
+        let path = {
+            let d = PrivateDir::create_in(s.path(), "konclave-dkg-").unwrap();
+            let mode = std::fs::metadata(d.path()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+            let name = d.path().file_name().unwrap().to_str().unwrap().to_string();
+            let hex = name.strip_prefix("konclave-dkg-").unwrap();
+            assert_eq!(hex.len(), 16, "a 64-bit name");
+            std::fs::write(d.path().join("m0.toml"), b"x").unwrap();
+            d.path().to_path_buf()
+        };
+        assert!(!path.exists());
+        // No name without randomness.
+        assert!(with_failing_rng(|| PrivateDir::create_in(s.path(), "konclave-dkg-")).is_err());
+    }
+
+    #[test]
+    fn a_new_private_file_is_never_written_over() {
+        let s = scratch("pd-file");
+        let f = s.path().join("m0.toml.sealed");
+        write_private(&f, b"ours").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&f).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert!(write_private(&f, b"again").is_err());
+        assert_eq!(std::fs::read(&f).unwrap(), b"ours");
     }
 
     #[cfg(unix)]

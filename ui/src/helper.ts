@@ -1,11 +1,7 @@
-import { asEnvelope, openEnvelope, type Opener } from './envelope'
 import { recordRead, classifyRead, type ReadFailure } from './read-failure'
 import { ensureWasm } from './wasm-ready'
 import { forgetRefusedServiceUrl, readServiceUrl, storeServiceUrl, type ServiceUrlRefusal } from './service-url'
 
-/** The `kind` the helper stamps on a sealed viewing-key response (#481), matching
- *  `SEALED_UFVK_KIND` in `helper-server`. */
-const SEALED_UFVK_KIND = 'konclave-ufvk-sealed'
 // Client for the hosted BLIND helper (orchestrator/src/helper.rs + helper-server, ADR-0006
 // Rung A). The helper turns a browser-DKG group key into an operable vault: it derives the
 // vault's Orchard address + UFVK (public material only), keeps a view-only wallet per vault,
@@ -18,6 +14,7 @@ const SEALED_UFVK_KIND = 'konclave-ufvk-sealed'
 // ceremony with no hosted vault - the local-first path is unchanged.
 
 import { readSecretFor } from './session'
+import { readUfvkAnswerNoDevice, type DeviceKey } from './wasm-pkg/konclave_wasm.js'
 import { isDesktop } from './platform'
 import { deriveReadKey } from './vault-secret'
 import { bytesToHex } from './bytes'
@@ -191,11 +188,15 @@ type ReadResult<T> = { ok: T } | { failure: ReadFailure | null; saturated?: bool
 // Every read asks the browser not to store the answer (`cache: 'no-store'`), as the coordinator
 // also says: a private read lives under a URL with the vault id, and a stored copy would outlive
 // the session, the lock and a removal of the vault from the device.
-async function readJsonResult<T>(path: string): Promise<ReadResult<T>> {
+async function readJsonResult<T>(path: string, timeoutMs?: number): Promise<ReadResult<T>> {
   const base = helperBase()
   if (!base) return { failure: null }
+  // A deadline, for the reads a screen waits on before it can act (#1234). It covers the body too:
+  // aborting the signal ends a `res.json()` still reading. An abort reads as `timeout` (classifyRead).
+  const ctrl = timeoutMs === undefined ? null : new AbortController()
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : undefined
   try {
-    const res = await fetch(`${base}${path}`, { headers: await readAuthHeaders(path), cache: 'no-store' })
+    const res = await fetch(`${base}${path}`, { headers: await readAuthHeaders(path), cache: 'no-store', signal: ctrl?.signal })
     if (res.status === 503) {
       // A saturated coordinator is read like a busy wallet: the screen keeps what it shows.
       const kind = busyOf(res.status, await res.json().catch(() => null))
@@ -211,17 +212,19 @@ async function readJsonResult<T>(path: string): Promise<ReadResult<T>> {
     const failure = classifyRead({ error })
     recordRead(path, failure, 'coordinator')
     return { failure }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
-async function getJsonOrBusy<T>(path: string): Promise<T | null | WalletBusy> {
-  const r = await readJsonResult<T>(path)
+async function getJsonOrBusy<T>(path: string, timeoutMs?: number): Promise<T | null | WalletBusy> {
+  const r = await readJsonResult<T>(path, timeoutMs)
   if ('ok' in r) return r.ok
   return r.saturated ? WALLET_BUSY : null
 }
 
-async function getJson<T>(path: string): Promise<T | null> {
-  const r = await getJsonOrBusy<T>(path)
+async function getJson<T>(path: string, timeoutMs?: number): Promise<T | null> {
+  const r = await getJsonOrBusy<T>(path, timeoutMs)
   return r === WALLET_BUSY ? null : r
 }
 
@@ -498,8 +501,15 @@ export async function registerReadKeyResult(groupKeyHex: string, readKeyHex: str
   return 'ok' in r ? { ok: r.ok?.ok ?? false } : r
 }
 
+/** How long the members read may take before it counts as failed (#1234). A device reads the list
+ *  before it can vote or propose (`actingAs`), and `useProposer` starts no new ask while one is out, so
+ *  an answer held open would hold those screens with it. The coordinator serves this list from a small
+ *  file, with no wallet behind it: 8 s is twice the 4 s the health probe allows for no work at all, and
+ *  shorter than two of `useProposer`'s 5 s polls, so a stall costs at most one missed ask. */
+export const MEMBERS_READ_TIMEOUT_MS = 8_000
+
 export async function listMembers(groupKeyHex: string): Promise<string[] | null> {
-  return (await getJson<{ members: string[] }>(`/api/vault/members?vault=${q(groupKeyHex)}`))?.members ?? null
+  return (await getJson<{ members: string[] }>(`/api/vault/members?vault=${q(groupKeyHex)}`, MEMBERS_READ_TIMEOUT_MS))?.members ?? null
 }
 
 /** One on-chain transaction the vault's wallet recorded (mined_height null while unconfirmed). */
@@ -623,10 +633,13 @@ export async function voteProposal(
  *  It is a viewing key: it reads the vault's whole history, memos included, and cannot move a coin.
  *  The helper serves it ONLY on an authenticated read, and refuses outright for a vault with no
  *  readKey - so an unprotected vault cannot hand out its viewing key by id alone. `null` covers
- *  every one of those cases, and the caller exports without it rather than failing. */
+ *  every one of those cases, and the caller exports without it rather than failing.
+ *
+ *  An answer from a NEWER Konclave is also `null` for the caller, but it is logged first: it is an
+ *  answer this build cannot read, which is not the same as one that is absent. */
 export async function getUfvk(
   groupKeyHex: string,
-  device?: { key: Opener; pubHex: string },
+  device?: Pick<DeviceKey, 'readUfvkAnswer'>,
 ): Promise<{ ufvk: string; birthday?: number } | null> {
   // The scan floor comes back WITH the key, from the same gated call (#480). Two calls would be two
   // chances for a restore path to make only one - which is how the birthday came to be missing from
@@ -635,36 +648,32 @@ export async function getUfvk(
   if (!raw) return null
 
   // #481: once the vault has a registered device the helper seals this, so an extension or a
-  // TLS-terminating proxy reading the response learns nothing. `device` is what opens it; without
-  // one we can still read the plaintext an UNMIGRATED vault returns, which is the compat path that
+  // TLS-terminating proxy reading the response learns nothing. The shape is decided, opened and
+  // checked in ONE place, in Rust (`konclave_seal::ufvk::read_answer`); this only asks it. `device`
+  // opens a sealed answer; without one the plaintext an UNMIGRATED vault returns still reads, which
   // keeps a vault whose members are all on older builds from losing its own viewing key.
-  const env = asEnvelope(raw, SEALED_UFVK_KIND)
-  let body: unknown = raw
-  if (env) {
-    if (!device) return null // sealed, and this caller brought no key to open it
-    // Belt and braces with the caller (#483): opening goes through WASM, and this is the async
-    // boundary where it is needed - so a future caller that forgets still works.
-    await ensureWasm()
-    const plain = openEnvelope(env, device.key, device.pubHex)
-    if (!plain) return null
-    try {
-      body = JSON.parse(new TextDecoder().decode(plain))
-    } catch {
+  // Belt and braces with the caller (#483): the reader is WASM, and this is the async boundary where
+  // it is needed - so a future caller that forgets still works.
+  await ensureWasm()
+  const wire = JSON.stringify(raw)
+  let read: ReturnType<typeof readUfvkAnswerNoDevice> | undefined
+  try {
+    // Inside the try: a device whose pointer was freed throws here, and that is an answer that did
+    // not read (null), never a rejection that reaches the caller.
+    read = device ? device.readUfvkAnswer(wire) : readUfvkAnswerNoDevice(wire)
+    if (read.kind === 'update') {
+      console.warn('viewing key: the vault answered in a newer format than this app reads; update Konclave')
       return null
     }
-  }
-
-  return parseUfvkAnswer(body)
-}
-
-/** A viewing key and its scan floor. A height, so it is checked as one: a floor that is not a height
- *  would be kept for good and lost on restore. */
-export function parseUfvkAnswer(body: unknown): { ufvk: string; birthday?: number } | null {
-  const r = body as { ufvk?: unknown; birthday?: unknown }
-  if (typeof r.ufvk !== 'string' || !r.ufvk) return null
-  return {
-    ufvk: r.ufvk,
-    birthday: typeof r.birthday === 'number' && Number.isInteger(r.birthday) && r.birthday >= 0 ? r.birthday : undefined,
+    const ufvk = read.ufvk
+    if (read.kind === 'refused' || !ufvk) return null
+    return { ufvk, birthday: read.birthday ?? undefined }
+  } catch {
+    // A fixed code and nothing from the error or the wire: the reader's own text can carry the answer.
+    console.warn('viewing key: the answer could not be read [unreadable]')
+    return null
+  } finally {
+    read?.free()
   }
 }
 

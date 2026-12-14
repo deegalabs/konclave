@@ -9,7 +9,7 @@ export interface AppVersion {
 
 // What a version and a commit look like here: "0.13.0", "abc1234" or "dev". Anything else is not
 // shown, so a tampered or broken file cannot put text on the banner.
-const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/
+export const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/
 const COMMIT = /^(?:[0-9a-f]{7,40}|dev)$/
 
 /** The new build's version file, or null when it cannot be read as one. */

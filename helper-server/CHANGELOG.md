@@ -40,8 +40,10 @@ They were not moved: rewriting history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
-Production runs commit 1d51a21b (v0.25.0) since 2026-11-25 at about 21:25 UTC, so every entry in this
-section is live from then at the latest.
+Production runs commit 1d51a21b (v0.25.0) since 2026-11-25 at about 21:25 UTC. Every entry in this
+section is live from then at the latest, except four added after that build, which take effect when the
+coordinator is redeployed from v0.27.0: the sealed viewing-key answer (#642), the refused registration
+key and quorum of one (#590, #589), the branch tie (#1181) and the light-client broadcast handling (#1184).
 
 ### Security
 
@@ -168,7 +170,8 @@ section is live from then at the latest.
   `ok` is true when the last background check found the server on the configured chain and, once three or more
   answered, within 20 blocks of the median of the answers (when no answer is that close, as in an even split, every server on
   the right chain counts as ok), false when it did not answer or fell outside that, and `null` before any check has run
-  (always, with a single configured server, which is not checked). `height_lag` is how many blocks it is behind that
+  (always, with a single configured server, which is not checked) and while the server is on one side of a tie between
+  network branches, which decides nothing about it. `height_lag` is how many blocks it is behind that
   median. The route serves the cache the background check fills and never starts a check itself; the hosts are public
   and nothing in the entry concerns a vault. The boot log lists each server.
 - **The coordinator can use several light-client servers.** `KONCLAVE_LIGHTWALLETD` takes one server or a
@@ -199,6 +202,22 @@ section is live from then at the latest.
   this since 2026-11-09 16:51 UTC (60e1525f, a local build with the service code of 670a1683).
 
 ### Changed
+
+- **The sealed viewing-key answer is a 500 when it cannot be written, never a plaintext answer.**
+  The route that answers a device's viewing-key request with a sealed answer now returns a 500 that
+  says it could not seal, if serialising the sealed answer fails. Before, that failure fell back to
+  the plaintext answer, so the viewing key would have gone out unsealed; the failure could not happen
+  with the answer's types, so no key went out that way. The answer's format version comes from the one registry in `konclave-seal`, which the
+  device reads too. (#642)
+
+- **A registration with a key no vault can have, or with a quorum of one, is refused with its own
+  answer, before it is counted.** A group key that is not a key a vault can have (not a point on the curve,
+  the identity, or a point with an odd y) is answered with a 400 that says so, before the creation
+  gate and before the registration takes one of the coordinator's count slots. A quorum of 1 is
+  answered with a 400 that says a vault needs at least 2 approvals. Since creation protocol 3
+  (v0.18.0) both were already refused, as a package that is not well formed, before they counted
+  against any allowance. Before that, a key that was not a point reached the engine, failed there
+  with a 502 and counted. (#590, #589)
 
 - **The builder decides its network fee from a permission (#847), and an operator switch pins it.**
   `konclave-signer build-payroll` reads the wallet's target height before it builds its fee rule, and
@@ -287,7 +306,7 @@ section is live from then at the latest.
 - **A send no longer fails because one light-client server stops answering.** The broadcast goes to the server the send
   has been using; if that server cannot be reached, or the attempt does not answer within its time limit, the same
   signed transaction goes to the next configured server that is within 3 blocks of the median, within three minutes in
-  all. A failure after the transaction was handed to a server is reported as it is and not tried elsewhere. When no server takes it after a time-out, the answer says the
+  all. Every server's answer is handled the same way. When no server takes it after a time-out, the answer says the
   transaction may have reached the network and not to send it again before checking, and the attempt record stays, as
   it does for any broadcast error.
 

@@ -36,8 +36,9 @@ coordinator (`helper-server/`), the relay (`relay-server/`), the browser signer
 (`konclave-wasm/`), the shared crates `konclave-seal/` and `konclave-http/`, the SDK
 (`sdk/`), and the MCP server (`mcp-server/`).
 
-Out of scope: the upstream Zcash Foundation tools (`frostd`, `frost-client`, `zcash-sign`,
-`zcash-devtool`) and `librustzcash`. Report those to their maintainers.
+Out of scope: the upstream tools and libraries. That includes the Zcash Foundation's `frost`,
+`reddsa`, `frostd`, `frost-client` and `zcash-sign`, and the `zcash` GitHub organisation's `orchard`,
+`zcash-devtool` and `librustzcash`. Report those to their maintainers.
 
 ## Our practices
 
@@ -133,7 +134,8 @@ What is fixed and what is open, by kind of attack:
   characters of its id; and the copy of a transaction the coordinator shares for signing no longer
   carries what finishes it, so whoever could read an unsealed signing request can no longer put the
   signed transaction together and broadcast it (both since 0.23.0). Open: what a protected vault saved
-  on a device before 0.23.0 stays in plain text until the vault is next unlocked there, the sealed
+  on a device before 0.23.0 stays in plain text until the vault is next unlocked there and the browser
+  has room to seal it, the sealed
   lists open with the vault's secret, which every member holds, and the vault's record on the device
   keeps its id, name, members' names, quorum and receive address in the clear (the app's changelog
   lists the rest under Known limits); the coordinator holds each vault's
@@ -149,4 +151,4 @@ What is fixed and what is open, by kind of attack:
   Konclave (`scripts/open-export.mjs`); importing it into other FROST tools does not exist yet
   (#214), and keeping the share in the operating system's keychain on the desktop is planned,
   not done.
-- **ZIP 2005.** Vaults created with the current derivation are not recoverable under ZIP 2005 (quantum recoverability); whether and how to move to a recoverable derivation is open (#428).
+- **ZIP 2005.** Vaults created with the current derivation are not recoverable under ZIP 2005 (quantum recoverability). New vaults will use the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, once hybrid post-quantum sealing is in (#643) and the spend authorization for these keys is settled upstream. The derivation is decided, and no vault uses it yet. With it every member holds `qsk`, and ZIP 2005 notes that a quantum adversary may be able to steal the funds with only `qsk`; whether spends from these keys keep the threshold is not settled. Making an existing vault's funds recoverable will mean moving them to a vault created with that derivation; there is no automatic migration (#737).

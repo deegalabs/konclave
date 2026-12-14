@@ -24,7 +24,7 @@ const IW_ALPHA0 = '63267dad44b3621cd5246056295def55bd012cb053de4ba7af406e35d4ba4
 // so a test that reads the real time changes its verdict the day the window moves, with no code change.
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date('2026-11-01T00:00:00Z'))
+  vi.setSystemTime(new Date('2026-11-07T12:00:00Z'))
 })
 afterAll(() => {
   vi.useRealTimers()

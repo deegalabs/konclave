@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 // These derive keys at 600k rounds, like storage.test.ts.
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -8,6 +8,11 @@ import { changePassphrase, exportVault, importVault, loadVault, saveVault, type 
 import { StorageError } from './storage-errors'
 import { en } from './i18n/en'
 import { codeOf } from './source-scan'
+import { loadWasmForTest } from './test-wasm'
+
+// The export parse and the import ask the format registry, which lives in the WASM (#642).
+beforeAll(loadWasmForTest)
+
 
 // These tests are about how a vault is sealed and moved, and keep a stand-in for the share (a few
 // bytes, not a real key package). The share check (`share-check.ts`, #965) has its own real-wasm

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { en as dict } from './i18n/en'
+import { mockFeeEstimate } from './fee-estimate-mock'
 const en = (k: string): string => dict[k] ?? k
 
 // T5: the payment screen shows vault X; another tab selects Y; Propose sends nothing and says why.
@@ -20,7 +21,7 @@ vi.mock('./api', async (orig) => ({
 }))
 vi.mock('./fee-estimate', async (orig) => ({
   ...(await orig<typeof import('./fee-estimate')>()),
-  useFeeEstimate: () => ({ state: 'ready', estimate: (d: number) => 5000 * Math.max(3, Math.max(1, d) + 1) }),
+  useFeeEstimate: () => ({ state: 'ready', estimate: (d: number) => mockFeeEstimate(d) }),
 }))
 vi.mock('./useVaultBalance', async (orig) => ({
   ...(await orig<typeof import('./useVaultBalance')>()),

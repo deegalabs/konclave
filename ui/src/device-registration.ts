@@ -28,7 +28,7 @@
 import { ensureWasm } from './wasm-ready'
 import { decodeBundle } from './signing'
 import { registerDeviceKeyResult, registerReadKeyResult } from './helper'
-import { noteSeatRefused, noteSeatRegistered, seatRefusalKey } from './seat-registration'
+import { noteSeatRefused, noteSeatRegistered, noteSeatUnreached, seatRefusalKey } from './seat-registration'
 import { deriveReadKey } from './vault-secret'
 import * as wasm from './wasm-pkg/konclave_wasm.js'
 import { devicePubHex, deviceWriteKeyHex } from './device-key'
@@ -51,6 +51,18 @@ function reportedFeeFrom(): number | undefined {
 }
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+
+/** The three values the coordinator records for this device's seat (`comms`, `seat`, `write`, the
+ *  field names of its record). The seat is the one the saved share names, which a passphrase unlock
+ *  checks against the share itself (share-check.ts; the session that has just created the vault put
+ *  the bundle there from the same key generation, without that check); both keys are derived from
+ *  the share. One function:
+ *  what `registerThisDevice` sends and what Settings shows the member are the same by construction.
+ *  The wasm must be loaded. */
+export function seatRecordOf(share: VaultLoaded): { comms: string; seat: number; write: string } {
+  const b = decodeBundle(share)
+  return { comms: devicePubHex(b.keyPackage), seat: b.seat, write: deviceWriteKeyHex(b.keyPackage) }
+}
 
 /**
  * Register this device's comms and write keys for `vaultId`.
@@ -95,9 +107,10 @@ export async function registerThisDevice(vaultId: string, share: VaultLoaded): P
     const proof = share.cp !== undefined && share.cp >= 3 && share.accessSecret
       ? wasm.seatCertificateFromBundle(b.keyPackage, b.pubkeys, b.seat, b.t, b.n, share.cp, await deriveReadKey(share.accessSecret))
       : undefined
-    const sent = await registerDeviceKeyResult(hex(share.groupKey), devicePubHex(b.keyPackage), {
-      seat: b.seat,
-      pub: deviceWriteKeyHex(b.keyPackage),
+    const rec = seatRecordOf(share)
+    const sent = await registerDeviceKeyResult(hex(share.groupKey), rec.comms, {
+      seat: rec.seat,
+      pub: rec.write,
     }, proof, reportedFeeFrom())
     if ('failure' in sent) {
       const code = sent.failure?.code
@@ -109,9 +122,11 @@ export async function registerThisDevice(vaultId: string, share: VaultLoaded): P
         vault: vaultId.slice(0, 8), seat: b.seat,
       })
       // #821: a REFUSAL is shown, not only logged. The seat is then without a device on record, so
-      // this device cannot sign or vote until it is. A coordinator that did not answer is not one.
+      // this device cannot sign or vote until it is. #588: a coordinator that did not answer leaves
+      // it the same way, so it is shown too, as something to try again.
       const f = sent.failure
-      if (f && f.status >= 400 && f.status < 500) noteSeatRefused(vaultId, seatRefusalKey(f.error))
+      if (f && f.status >= 400 && f.status < 500) noteSeatRefused(vaultId, seatRefusalKey(f.error, f.status))
+      else noteSeatUnreached(vaultId)
       return false
     }
     noteSeatRegistered(vaultId)
@@ -122,6 +137,7 @@ export async function registerThisDevice(vaultId: string, share: VaultLoaded): P
     console.error('[konclave] this device could not register its seat with the coordinator', {
       vault: vaultId.slice(0, 8), error: e,
     })
+    noteSeatUnreached(vaultId)
     return false
   }
 }

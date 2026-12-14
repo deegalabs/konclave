@@ -56,6 +56,91 @@ explicitly accepted.
 
 ## [Unreleased]
 
+## [0.27.0] 2026-12-14
+
+> **Services deployed when this was cut (2026-12-14):** coordinator `1d51a21b`, relay `e5a3e83ea511b6d5`.
+> The web app is this release's own commit. The two services are deployed by hand and may be
+> older than it - recording what they were ANSWERING is the point, not what they should have been.
+> The coordinator changes below take effect when the coordinator is redeployed from this release;
+> until then it answers as `1d51a21b` does.
+
+
+### Security
+
+- **The shared vault module gains a check that a backup uses before a restore relies on it** (#1224). The full account is published with the disclosure of this fix.
+
+### Changed
+
+- **The coordinator says plainly when a registration carries a key that cannot be a vault's key
+  (#590).** Such a registration is refused with an error that says so. Since v0.18.0 it was already
+  refused, with a general message.
+- **The coordinator answers a vault with a quorum of 1 with a clear error (#589).** It says a vault
+  needs at least 2 approvals. Both create screens have offered 2 as the lowest choice since v0.17.0.
+  Since v0.18.0 the coordinator already refused such a registration, with a general message. A vault
+  registered with a quorum of 1 before that could not have signed a payment, because the signing
+  library needs at least 2 signers.
+- **A backup written by a newer Konclave is reported as that.** The format registry in konclave-seal now answers, by family name, whether this build opens a version (`formatSupport`, exposed through the WASM, which answers unknown for anything that is not a whole number in the version range) and which versions a family's writers produce (`formatProduces`); the vault export reads both. The unused `DeviceKey.openEnvelope` binding is removed from the WASM; the signing-request and viewing-key readers cover what it was used for.
+- **A signing request from a newer Konclave is now told apart from a message that is not a request.** The device reader decides it from the request's label before anything is opened, and the app records only the category `update` in its log. The shared envelope reader in konclave-seal refuses a newer envelope the same way; no screen reads that refusal yet.
+- **The viewing-key answer has one reader in konclave-seal.** It decides from the answer's label whether it is the plaintext of a vault not yet migrated, the sealed envelope, or a newer version (told apart as `update`), and the WASM module offers it to the app. The app's two copies of that reading are gone. A well-formed answer reads as before; an answer labelled sealed is no longer read from a viewing key in the clear beside it.
+- **A refused signing request says why, in one word.** The device reader in `konclave-seal` now reports the category of a refusal (no box for this device, tampered, malformed, not a signing request) beside its error, so the app logs the category without reading the error text.
+- **The vault key check has one home.** The coordinator and the seat certificate check now ask the same function whether a vault key is one a vault can have.
+- **The browser signer wipes its own signing nonces and DKG secrets.** A device's signing nonce is now wiped in place with volatile writes as soon as it has made its share. The vault-creation secrets the module holds (the round-1 and round-2 secret packages, the round-2 shares other seats send, and the serialized key package) are wiped the same way when the module drops them. Before, the nonce and the round-2 secret rested on frost-core's own zeroization, which uses plain stores ([ZcashFoundation/frost#1110](https://github.com/ZcashFoundation/frost/issues/1110)). It is a best effort: it does not reach a nonce that never made a share once the page frees its handle, copies made while signing, frost-core values decoded along the way and copies frost-core makes inside its own functions, or bytes already handed to the page. The README's line on zeroization now says what the local build wipes, and that it is a best effort.
+
+### Fixed
+
+- **The local bridge no longer makes an id, a session token or a ceremony directory without
+  randomness** (#1044). Each was made by ignoring an error from the operating system's random
+  generator, so a failed generator gave an all-zero value: every new proposal and beneficiary got
+  the same id, and the session token that guards the bridge's writes was a known value. Now a
+  create answers 500 and writes nothing, the bridge does not start without a session token, and a
+  ceremony stops when it cannot draw its directory's name.
+- **The local bridge never replaces a stored proposal or beneficiary when it creates one** (#1044).
+  Creating wrote through an insert-or-update, so a new record that reused a stored id overwrote it.
+  Creating now refuses an id already stored, and changing a proposal updates only one already
+  stored for the same vault, so neither path can do the other's job. The coordinator's store is not
+  changed here.
+- **The local bridge's key ceremony makes its working directories by the same rule as its other
+  private files.** The ceremony's temporary directory and the new vault's directory are now always
+  fresh and private to the user who runs the bridge, and the sealed files are written only as new
+  files. A vaults directory other users can write to is now refused, with the command that fixes
+  it. The rule lives once, in `orchestrator/src/secrets.rs`.
+- **The coordinator keeps its fallback server for a send when only two servers answer.** With two
+  servers answering, the coordinator took the point halfway between their heights as the network's
+  height and left out of a send any server more than three blocks from it, so two servers seven or
+  more blocks apart could leave a send with only the server it started on. The three-block limit
+  now applies only when at least three servers answer; with fewer, every server that answers on the
+  right network and branch stays a fallback.
+- **A tie between servers reporting different network branches no longer moves the coordinator off
+  a server that answers.** When as many servers reported one branch as another, the coordinator went
+  with the branch of the first server in its list and treated the server it was using as failed, so
+  with two servers the first one could take over from a healthy second one on its word alone. A tie
+  now goes to the branch of the server in use when it answers on the right network, and a new
+  vault's birthday is read from that same branch. Nothing else reads a tie as a verdict: a send now
+  also falls back to the servers of every tied branch it would have left out, after every server it
+  would have tried without the tie, and `/api/health` reports the `ok` of every server on a tied
+  branch as `null`. A strict majority still
+  decides.
+- **A send handles every light-client server's answer the same way.** The same signed transaction
+  goes through the configured servers, within three minutes in all. If no server
+  takes it, the app still says the payment may or may not have reached the network, keeps the
+  attempt on record, and the coordinator's log names what each server answered.
+- **The signing crates place mainnet's clock on the NU7 block (#918).** A device turns its clock into
+  a block height to judge a transaction's expiry. It counted from the NU6.3 activation, so since NU7
+  shortened blocks to 25 seconds its figure has drifted from the chain. It now counts from block 3,543,405, read on
+  2026-12-02 from three lightwalletd servers and a block explorer. A payment from one note is now
+  estimated at two actions, the count such payments have on mainnet. The estimate is still priced at
+  5,000 zatoshis an action, the higher of the two rates a device accepts, so a single payment shows
+  10,000 zatoshis where it showed 15,000.
+- **The local bridge (`konclave serve`) sends a payment only when the request says whether it is a
+  dry run.** A send request that is empty, does not read, or leaves that out is refused with an
+  error, and nothing is sent. Before, such a request was handled as a real send. The app's own screens
+  always say it, so they were not affected; only a request written by hand or by a script could be.
+
+### Known limits
+
+- **With a list of light-client servers, the coordinator can stay on, or move to, a server that still answers but has stopped following the chain.** It leaves such a server only when at least three others answer within 20 blocks of the median of the answers. In a list of five, three such servers that stop together move it onto one of them, and fewer are enough while other servers do not answer: two stopped and one down, or one stopped and two down, keep it on a stopped server it is using. In a list of four, two that stop together already keep it on the server it is on, even when that is one of them. The coordinator still leaves a server that stops answering altogether, but not always for a live one: if the server in use stops answering while two others have stopped and at most one other still answers, it moves to one that stopped (in a list of five, two stopped and one more down; in a list of four, two stopped). Until the stopped servers catch up or are taken off the list (a restart of the coordinator), the vaults' balances and histories stop advancing, and a payment sent in that time may not be mined. The health answer does not mark this as a failure, and may mark the live server as not ok: compare each server's `height_lag` instead. The more of the list one operator runs, the more one problem on that operator's side can do it.
+- **Vaults created with the current key derivation are not recoverable under ZIP 2005 (quantum recoverability).** New vaults will use the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, once hybrid post-quantum sealing is in (#643) and the spend authorization for these keys is settled upstream. The derivation is decided, and no vault uses it yet. With it every member holds `qsk`, and ZIP 2005 notes that a quantum adversary may be able to steal the funds with only `qsk`; whether spends from these keys keep the threshold is not settled. Making an existing vault's funds recoverable will mean moving them to a vault created with that derivation; there is no automatic migration (#737).
+
 ## [0.26.0] 2026-11-30
 
 > **Services deployed when this was cut (2026-11-30):** coordinator `1d51a21b`, relay `e5a3e83ea511b6d5`.

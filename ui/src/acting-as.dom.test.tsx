@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { en as dict } from './i18n/en'
+import { mockFeeEstimate } from './fee-estimate-mock'
 const en = (k: string): string => dict[k] ?? k
 
 // #591: the proposing screens say WHO proposes from `actingAs` (the seat's name, as the coordinator
@@ -33,7 +34,7 @@ vi.mock('./unlock', async (orig) => ({
 }))
 vi.mock('./fee-estimate', async (orig) => ({
   ...(await orig<typeof import('./fee-estimate')>()),
-  useFeeEstimate: () => ({ state: 'ready', estimate: (d: number) => 5000 * Math.max(3, Math.max(1, d) + 1) }),
+  useFeeEstimate: () => ({ state: 'ready', estimate: (d: number) => mockFeeEstimate(d) }),
 }))
 vi.mock('./useVaultBalance', async (orig) => ({
   ...(await orig<typeof import('./useVaultBalance')>()),

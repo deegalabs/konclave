@@ -14,6 +14,7 @@ import type { SignPreview, SigningMaterial } from './signing-machine'
 import type { GateDecision, PcztOutput } from './approved-payment'
 import { signRejoin, rejoinIsProven, signArmed, armedIsProven, signUnarmed, unarmedIsProven } from './room-auth'
 import { bytesToHex } from './bytes'
+import type { RequestReader } from './net-sign'
 
 export interface BackgroundSessionDeps {
   /** This device's relay tag (a throwaway per-session pseudonym). */
@@ -35,6 +36,8 @@ export interface BackgroundSessionDeps {
   viewingKey: () => Promise<string | null>
   claim: (sighashHex: string, expiry: number) => boolean | Promise<boolean>
   record: (sighashHex: string, expiry: number, branch: number) => Promise<void>
+  /** The device's one reader of a signing request (`requestReader`). REQUIRED. Threaded to the signer. */
+  readRequest: RequestReader
   /** Governance gate: whether this device signs this payment (policy lives in the caller). */
   gate: GovernanceGate
   onLog?: (line: string) => void
@@ -155,6 +158,7 @@ export class BackgroundSession {
     this.onWithdrawn = deps.onWithdrawn
     this.seats = new SigningSeats(deps.myTag, deps.mySeat, deps.onSeatCount)
     this.signer = new BackgroundSigner({
+      readRequest: deps.readRequest,
       signingMaterial: deps.signingMaterial,
       seatOf: (tag) => this.seats.seatOf(tag),
       seatIsProven: (tag) => this.seats.isProven(tag),

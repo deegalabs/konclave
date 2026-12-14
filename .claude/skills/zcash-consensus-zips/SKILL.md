@@ -22,8 +22,8 @@ the rules below lives in a ZIP that has *no text at all* yet.
 | 326 | NU6.3 Consequences for Wallets | Draft (Category: Wallet) | NU6.3 |
 | 318 | Orchard to Ironwood Migration | Draft (Category: Wallet) | NU6.3 |
 | 374 | Partially Created Zcash Transaction Format | Draft | - (Wallet) |
-| 218 | 25-second Block Target Spacing | Proposed | NU7 |
-| 259 | Deployment of the NU7 Network Upgrade | Proposed | NU7 |
+| 218 | 25-second Block Target Spacing | **Final** | NU7 |
+| 259 | Deployment of the NU7 Network Upgrade | **Final** | NU7 |
 | 2009 | Reduce Marginal Fee to 1000 Zatoshis and Raise the Weight Ratio Cap to 10 | Proposed (Standards / Wallet) | - (Mainnet height 3590000) |
 
 NU6.3 activation (ZIP 258): Mainnet `3428143`, Testnet `4134000`, consensus branch ID `0x37A5165B`.
@@ -227,7 +227,7 @@ substitute for it.
 
 ### 6. Do not assume a per-transaction action cap exists today
 
-**ZIP 218 is Proposed and deployed by NU7 (ZIP 259), Mainnet block 3,543,405.** It is titled
+**ZIP 218 is Final and deployed by NU7 (ZIP 259), Mainnet block 3,543,405.** It is titled
 *25-second Block Target Spacing*; the action limits are a DoS side-effect of the faster blocks, and
 they are **per block, not per transaction**: `"The total number of Orchard actions across all
 transactions in the block MUST NOT exceed"` 330 (Ironwood actions 330; Sapling inputs+outputs 300;
@@ -256,8 +256,9 @@ not stated as a ZIP rule).
 ---
 
 **Verified against zips.z.cash and zcash/librustzcash on 2026-08-31; statuses, NU7, ZIP 218 and
-ZIP 2009 re-verified on 2026-11-04 against the `zcash/zips` source (d97c23e).** Re-check by
+ZIP 2009 re-verified on 2026-11-04 against the `zcash/zips` source (d97c23e); ZIPs 218 and 259 found
+Final on zips.z.cash on 2026-12-06.** Re-check by
 refetching `zips.z.cash/zip-0326`, `-0244`, `-0317`, `-0374`, `-0229`, `-0258`, `-0218`, `-0259`,
-`-2006`, `-2009` (statuses change; ZIPs 229, 326 and 318 are still Draft, and 218, 259 and 2009 are
+`-2006`, `-2009` (statuses change; ZIPs 229, 326 and 318 are still Draft, 218 and 259 are Final, and 2009 is
 Proposed) and
 `zcash_primitives/src/transaction/fees/zip317.rs` before relying on any constant here.

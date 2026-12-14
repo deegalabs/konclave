@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Dialog } from './components'
 import PasskeyButton from './PasskeyButton'
 import { useT } from './i18n'
+import { ReleaseLine } from './release-check'
 import { unlockFailKey, unlockOnDevice, type VaultSrc } from './unlock'
 import { loadPrfWrap } from './prf-store'
 import { unlockWithPasskey } from './passkey-unlock'
@@ -97,6 +98,8 @@ export default function LockOverlay({ vaultId, vaultName, src, onUnlocked, onCan
           {busy ? t('vaults.verifying') : t('lock.unlock')}
         </button>
       </div>
+      {/* Before a passphrase is typed into this page: which build it is and where to check it (#605). */}
+      <ReleaseLine />
     </Dialog>
   )
 }

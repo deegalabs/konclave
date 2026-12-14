@@ -18,6 +18,10 @@ pub enum StoreError {
     Decode(String),
     /// Reconciliation arithmetic failed (e.g. reservation totals overflowed `MAX_MONEY`).
     Reconcile(String),
+    /// A create found a record with the same id already stored; nothing was written.
+    Exists(String),
+    /// An update named a record that is not stored (for that vault); nothing was written.
+    NotFound(String),
 }
 
 impl std::fmt::Display for StoreError {
@@ -26,10 +30,25 @@ impl std::fmt::Display for StoreError {
             StoreError::Db(e) => write!(f, "database error: {e}"),
             StoreError::Decode(e) => write!(f, "could not decode stored value: {e}"),
             StoreError::Reconcile(e) => write!(f, "reconciliation failed: {e}"),
+            StoreError::Exists(id) => write!(f, "a record with id {id} already exists"),
+            StoreError::NotFound(id) => write!(f, "no stored record with id {id}"),
         }
     }
 }
 impl std::error::Error for StoreError {}
+/// A primary-key clash on a plain `INSERT` is [`StoreError::Exists`]; anything else stays a
+/// database error.
+fn exists_or(e: rusqlite::Error, id: &str) -> StoreError {
+    match &e {
+        rusqlite::Error::SqliteFailure(f, _)
+            if f.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY =>
+        {
+            StoreError::Exists(id.to_string())
+        }
+        _ => StoreError::Db(e),
+    }
+}
+
 impl From<rusqlite::Error> for StoreError {
     fn from(e: rusqlite::Error) -> Self {
         StoreError::Db(e)
@@ -304,20 +323,60 @@ impl Store {
 
     // ---- proposals ----
 
-    /// Upsert a proposal and replace its votes atomically.
-    pub fn save_proposal(&mut self, p: &ProposalRecord) -> Result<(), StoreError> {
+    /// Store a NEW proposal and its votes. Refuses, writing nothing, if a proposal with the same id
+    /// is already stored: a create must never replace a record (#1044).
+    pub fn insert_proposal(&mut self, p: &ProposalRecord) -> Result<(), StoreError> {
+        self.write_proposal(p, true)
+    }
+
+    /// Change a stored proposal of the same vault and replace its votes atomically. Refuses,
+    /// writing nothing, if no proposal with this id is stored for `p.vault_id`: an update can
+    /// never create a record, and a new one goes through [`Self::insert_proposal`] (#1044).
+    pub fn update_proposal(&mut self, p: &ProposalRecord) -> Result<(), StoreError> {
+        self.write_proposal(p, false)
+    }
+
+    fn write_proposal(&mut self, p: &ProposalRecord, create: bool) -> Result<(), StoreError> {
         let tx = self.conn.transaction()?;
-        tx.execute(
-            "INSERT INTO proposals (id, vault_id, kind, state, proposer, value_total, memo, to_address, expiry_unix, txid, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-             ON CONFLICT(id) DO UPDATE SET
-               state=excluded.state, value_total=excluded.value_total, memo=excluded.memo,
-               to_address=excluded.to_address, expiry_unix=excluded.expiry_unix, txid=excluded.txid",
-            params![
-                p.id, p.vault_id, kind_str(p.kind), state_str(p.state), p.proposer,
-                p.value_total.as_u64() as i64, p.memo, p.to_address, p.expiry_unix, p.txid, p.created_at
-            ],
-        )?;
+        if create {
+            tx.execute(
+                "INSERT INTO proposals (id, vault_id, kind, state, proposer, value_total, memo, to_address, expiry_unix, txid, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    p.id,
+                    p.vault_id,
+                    kind_str(p.kind),
+                    state_str(p.state),
+                    p.proposer,
+                    p.value_total.as_u64() as i64,
+                    p.memo,
+                    p.to_address,
+                    p.expiry_unix,
+                    p.txid,
+                    p.created_at
+                ],
+            )
+            .map_err(|e| exists_or(e, &p.id))?;
+        } else {
+            let changed = tx.execute(
+                "UPDATE proposals SET state = ?3, value_total = ?4, memo = ?5, to_address = ?6,
+                   expiry_unix = ?7, txid = ?8
+                 WHERE id = ?1 AND vault_id = ?2",
+                params![
+                    p.id,
+                    p.vault_id,
+                    state_str(p.state),
+                    p.value_total.as_u64() as i64,
+                    p.memo,
+                    p.to_address,
+                    p.expiry_unix,
+                    p.txid
+                ],
+            )?;
+            if changed == 0 {
+                return Err(StoreError::NotFound(p.id.clone()));
+            }
+        }
         tx.execute(
             "DELETE FROM proposal_votes WHERE proposal_id = ?1",
             params![p.id],
@@ -365,13 +424,14 @@ impl Store {
         heads.into_iter().map(|h| self.attach_votes(h)).collect()
     }
 
-    /// Add or update a saved beneficiary.
-    pub fn save_beneficiary(&self, b: &Beneficiary) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO beneficiaries (id, vault_id, name, address, memo) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(id) DO UPDATE SET name=excluded.name, address=excluded.address, memo=excluded.memo",
-            params![b.id, b.vault_id, b.name, b.address, b.memo],
-        )?;
+    /// Save a NEW beneficiary. Refuses, writing nothing, if one with the same id is stored (#1044).
+    pub fn insert_beneficiary(&self, b: &Beneficiary) -> Result<(), StoreError> {
+        self.conn
+            .execute(
+                "INSERT INTO beneficiaries (id, vault_id, name, address, memo) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![b.id, b.vault_id, b.name, b.address, b.memo],
+            )
+            .map_err(|e| exists_or(e, &b.id))?;
         Ok(())
     }
 
@@ -559,7 +619,7 @@ impl Store {
             };
             if let Some(mut rec) = self.get_proposal(&d.id)? {
                 rec.state = new_state;
-                self.save_proposal(&rec)?;
+                self.update_proposal(&rec)?;
             }
         }
         Ok(report)
@@ -811,7 +871,7 @@ mod tests {
         .unwrap();
         s.set_vault_lock("vault-1", b"salt-16-bytes-xx", b"verifier-blob")
             .unwrap();
-        s.save_beneficiary(&Beneficiary {
+        s.insert_beneficiary(&Beneficiary {
             id: "b1".into(),
             vault_id: "vault-1".into(),
             name: "Ana".into(),
@@ -819,7 +879,7 @@ mod tests {
             memo: String::new(),
         })
         .unwrap();
-        s.save_proposal(&sample_proposal()).unwrap();
+        s.insert_proposal(&sample_proposal()).unwrap();
 
         s.delete_vault("vault-1").unwrap();
 
@@ -855,7 +915,7 @@ mod tests {
         s.save_vault(&sample_vault()).unwrap();
         let mut p = sample_proposal();
         p.created_at = Some(1_700_000_042);
-        s.save_proposal(&p).unwrap();
+        s.insert_proposal(&p).unwrap();
         assert_eq!(
             s.get_proposal("prop-1").unwrap().unwrap().created_at,
             Some(1_700_000_042)
@@ -864,7 +924,7 @@ mod tests {
         // Re-saving (e.g. a vote/state change) must NOT overwrite the original creation time.
         p.state = ProposalState::Ready;
         p.created_at = Some(9_999_999_999); // a would-be clobber
-        s.save_proposal(&p).unwrap();
+        s.update_proposal(&p).unwrap();
         let got = s.get_proposal("prop-1").unwrap().unwrap();
         assert_eq!(got.state, ProposalState::Ready);
         assert_eq!(
@@ -913,7 +973,7 @@ mod tests {
         s.save_vault(&sample_vault()).unwrap();
         // A Sent proposal the chain confirmed, and a live Ready proposal the fresh spendable can no
         // longer fund (another device already spent those notes).
-        s.save_proposal(&recon_prop(
+        s.insert_proposal(&recon_prop(
             "sent",
             ProposalState::Sent,
             30_000,
@@ -921,7 +981,7 @@ mod tests {
             1,
         ))
         .unwrap();
-        s.save_proposal(&recon_prop("live", ProposalState::Ready, 80_000, None, 2))
+        s.insert_proposal(&recon_prop("live", ProposalState::Ready, 80_000, None, 2))
             .unwrap();
 
         let report = s
@@ -943,9 +1003,9 @@ mod tests {
     fn reconcile_is_a_noop_when_the_cache_agrees_with_the_chain() {
         let mut s = Store::open_in_memory().unwrap();
         s.save_vault(&sample_vault()).unwrap();
-        s.save_proposal(&recon_prop("a", ProposalState::Ready, 20_000, None, 1))
+        s.insert_proposal(&recon_prop("a", ProposalState::Ready, 20_000, None, 1))
             .unwrap();
-        s.save_proposal(&recon_prop("b", ProposalState::Awaiting, 20_000, None, 2))
+        s.insert_proposal(&recon_prop("b", ProposalState::Awaiting, 20_000, None, 2))
             .unwrap();
 
         let report = s
@@ -967,9 +1027,9 @@ mod tests {
     fn reconcile_keeps_the_oldest_reservation_and_supersedes_the_newest() {
         let mut s = Store::open_in_memory().unwrap();
         s.save_vault(&sample_vault()).unwrap();
-        s.save_proposal(&recon_prop("old", ProposalState::Ready, 60_000, None, 10))
+        s.insert_proposal(&recon_prop("old", ProposalState::Ready, 60_000, None, 10))
             .unwrap();
-        s.save_proposal(&recon_prop("new", ProposalState::Ready, 60_000, None, 20))
+        s.insert_proposal(&recon_prop("new", ProposalState::Ready, 60_000, None, 20))
             .unwrap();
 
         s.reconcile_proposals("vault-1", &recon_snap(90_000, &[]))
@@ -990,7 +1050,7 @@ mod tests {
     fn superseded_state_roundtrips_through_the_store_and_is_terminal() {
         let mut s = Store::open_in_memory().unwrap();
         s.save_vault(&sample_vault()).unwrap();
-        s.save_proposal(&recon_prop("x", ProposalState::Superseded, 10_000, None, 1))
+        s.insert_proposal(&recon_prop("x", ProposalState::Superseded, 10_000, None, 1))
             .unwrap();
         assert_eq!(
             s.get_proposal("x").unwrap().unwrap().state,
@@ -1004,22 +1064,49 @@ mod tests {
         let mut s = Store::open_in_memory().unwrap();
         s.save_vault(&sample_vault()).unwrap();
         let p = sample_proposal();
-        s.save_proposal(&p).unwrap();
+        s.insert_proposal(&p).unwrap();
         assert_eq!(s.get_proposal("prop-1").unwrap().as_ref(), Some(&p));
     }
 
     #[test]
-    fn proposal_upsert_replaces_state_and_votes() {
+    fn an_update_never_creates_a_proposal() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        // No proposal stored under this id: an update must refuse and write nothing.
+        let p = sample_proposal();
+        assert!(matches!(
+            s.update_proposal(&p),
+            Err(StoreError::NotFound(_))
+        ));
+        assert!(s.get_proposal(&p.id).unwrap().is_none());
+
+        // Stored for this vault, an update naming another vault changes nothing.
+        s.insert_proposal(&p).unwrap();
+        let mut other_vault = p.clone();
+        other_vault.vault_id = "vault-2".into();
+        other_vault.state = ProposalState::Sent;
+        other_vault.approvals = vec!["mallory".into()];
+        assert!(matches!(
+            s.update_proposal(&other_vault),
+            Err(StoreError::NotFound(_))
+        ));
+        let kept = s.get_proposal(&p.id).unwrap().unwrap();
+        assert_eq!(kept.state, p.state);
+        assert_eq!(kept.approvals, p.approvals);
+    }
+
+    #[test]
+    fn proposal_update_replaces_state_and_votes() {
         let mut s = Store::open_in_memory().unwrap();
         s.save_vault(&sample_vault()).unwrap();
         let mut p = sample_proposal();
-        s.save_proposal(&p).unwrap();
+        s.insert_proposal(&p).unwrap();
 
         // bob approves -> quorum reached -> Ready, then broadcast with a txid.
         p.approvals = vec!["alice".into(), "bob".into()];
         p.state = ProposalState::Sent;
         p.txid = Some("f63ee64d".into());
-        s.save_proposal(&p).unwrap();
+        s.update_proposal(&p).unwrap();
 
         let loaded = s.get_proposal("prop-1").unwrap().unwrap();
         assert_eq!(loaded.state, ProposalState::Sent);
@@ -1036,17 +1123,17 @@ mod tests {
         s.save_vault(&sample_vault()).unwrap();
 
         let mut awaiting = sample_proposal();
-        s.save_proposal(&awaiting).unwrap();
+        s.insert_proposal(&awaiting).unwrap();
 
         let mut confirmed = sample_proposal();
         confirmed.id = "prop-2".into();
         confirmed.state = ProposalState::Confirmed;
-        s.save_proposal(&confirmed).unwrap();
+        s.insert_proposal(&confirmed).unwrap();
 
         let mut rejected = sample_proposal();
         rejected.id = "prop-3".into();
         rejected.state = ProposalState::Rejected;
-        s.save_proposal(&rejected).unwrap();
+        s.insert_proposal(&rejected).unwrap();
 
         let open = s.list_open_proposals("vault-1").unwrap();
         assert_eq!(open.len(), 1);
@@ -1054,7 +1141,7 @@ mod tests {
 
         // Move the open one to Sent (still open), confirm it stays listed.
         awaiting.state = ProposalState::Sent;
-        s.save_proposal(&awaiting).unwrap();
+        s.update_proposal(&awaiting).unwrap();
         assert_eq!(s.list_open_proposals("vault-1").unwrap().len(), 1);
     }
 
@@ -1064,12 +1151,12 @@ mod tests {
         s.save_vault(&sample_vault()).unwrap();
 
         let awaiting = sample_proposal();
-        s.save_proposal(&awaiting).unwrap();
+        s.insert_proposal(&awaiting).unwrap();
         let mut confirmed = sample_proposal();
         confirmed.id = "prop-2".into();
         confirmed.state = ProposalState::Confirmed;
         confirmed.txid = Some("abcd".into());
-        s.save_proposal(&confirmed).unwrap();
+        s.insert_proposal(&confirmed).unwrap();
 
         // list_open drops the confirmed one; list_all keeps both.
         assert_eq!(s.list_open_proposals("vault-1").unwrap().len(), 1);
@@ -1083,12 +1170,12 @@ mod tests {
 
         let mut past = sample_proposal();
         past.expiry_unix = Some(1_000); // long past
-        s.save_proposal(&past).unwrap();
+        s.insert_proposal(&past).unwrap();
 
         let mut future = sample_proposal();
         future.id = "prop-future".into();
         future.expiry_unix = Some(i64::MAX);
-        s.save_proposal(&future).unwrap();
+        s.insert_proposal(&future).unwrap();
 
         let n = s.expire_due(2_000).unwrap();
         assert_eq!(n, 1);
@@ -1105,6 +1192,60 @@ mod tests {
     }
 
     #[test]
+    fn creating_a_proposal_never_overwrites_a_stored_one() {
+        // #1044: a repeated id (an RNG that returned zeros) used to upsert over the stored record,
+        // turning a sent proposal back into a pending one and dropping its txid.
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        let mut sent = sample_proposal();
+        sent.state = ProposalState::Sent;
+        sent.txid = Some("ab".repeat(32));
+        s.insert_proposal(&sent).unwrap();
+
+        let mut other = sample_proposal();
+        other.memo = Some("a different payment".into());
+        other.txid = None;
+        assert!(matches!(
+            s.insert_proposal(&other),
+            Err(StoreError::Exists(_))
+        ));
+
+        let kept = s.get_proposal(&sent.id).unwrap().unwrap();
+        assert_eq!(kept.state, ProposalState::Sent);
+        assert_eq!(kept.txid, sent.txid);
+        assert_eq!(kept.memo, sent.memo);
+        // Updating the stored proposal still works.
+        let mut confirmed = kept.clone();
+        confirmed.state = ProposalState::Confirmed;
+        s.update_proposal(&confirmed).unwrap();
+        assert_eq!(
+            s.get_proposal(&sent.id).unwrap().unwrap().state,
+            ProposalState::Confirmed
+        );
+    }
+
+    #[test]
+    fn creating_a_beneficiary_never_overwrites_a_stored_one() {
+        let s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        let b = Beneficiary {
+            id: "b1".into(),
+            vault_id: "vault-1".into(),
+            name: "Alice".into(),
+            address: "u1alice".into(),
+            memo: String::new(),
+        };
+        s.insert_beneficiary(&b).unwrap();
+        let mut other = b.clone();
+        other.address = "u1mallory".into();
+        assert!(matches!(
+            s.insert_beneficiary(&other),
+            Err(StoreError::Exists(_))
+        ));
+        assert_eq!(s.list_beneficiaries("vault-1").unwrap(), vec![b]);
+    }
+
+    #[test]
     fn beneficiaries_crud() {
         let s = Store::open_in_memory().unwrap();
         s.save_vault(&sample_vault()).unwrap();
@@ -1115,16 +1256,8 @@ mod tests {
             address: "u1alice".into(),
             memo: "salário".into(),
         };
-        s.save_beneficiary(&b).unwrap();
+        s.insert_beneficiary(&b).unwrap();
         assert_eq!(s.list_beneficiaries("vault-1").unwrap(), vec![b.clone()]);
-        // Upsert updates.
-        let mut b2 = b.clone();
-        b2.address = "u1alice2".into();
-        s.save_beneficiary(&b2).unwrap();
-        assert_eq!(
-            s.list_beneficiaries("vault-1").unwrap()[0].address,
-            "u1alice2"
-        );
         // Delete.
         assert!(s.delete_beneficiary("b1").unwrap());
         assert!(s.list_beneficiaries("vault-1").unwrap().is_empty());
@@ -1161,7 +1294,7 @@ mod tests {
         let mut p = sample_proposal();
         p.kind = ProposalKind::Payroll;
         p.to_address = None;
-        s.save_proposal(&p).unwrap();
+        s.insert_proposal(&p).unwrap();
 
         let lines = vec![
             PayrollLine {

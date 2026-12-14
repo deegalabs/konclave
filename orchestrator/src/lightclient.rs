@@ -98,6 +98,8 @@ pub fn run_text(
 //    value any one server of the list can choose.
 //  - The choice is sticky: a server that answers and stays within the band is kept, and nothing is
 //    switched on fewer than [`MIN_AGREE`] agreeing answers unless the current server has failed.
+//  - A branch tie goes to the branch of the server in use: one answer against another corroborates
+//    neither, so a tie never makes a server that answers count as failed ([`assess`]).
 //  - A probe is never made inside a request: a background thread fills the cache, and everything
 //    else reads it.
 // ---------------------------------------------------------------------------------------------
@@ -244,19 +246,32 @@ struct Assessment {
     in_band: Vec<usize>,
     /// The height each eligible server reported.
     heights: Vec<(usize, u64)>,
+    /// Empty unless two or more branches tie for the most answers; then every server on the configured
+    /// chain whose branch is one of them. A tie corroborates no branch, so the choice keeps the server
+    /// in use but nothing else may read the tie as a verdict: the broadcast keeps all of these as
+    /// fallbacks and the health route calls none of them ok or failed.
+    tied: Vec<usize>,
 }
 
 impl Assessment {
     /// THE rule for "a server a decision may move to", read by the choice, the broadcast order and the
     /// health route alike: in band when enough answered to have a band (and any are in it), else
-    /// every eligible server. A rule with three copies is what let the health route call a server not
+    /// every eligible server. The one exception is a branch tie ([`Assessment::tied`]), which the
+    /// broadcast and the health route read as no verdict on either side. A rule with three copies is what let the health route call a server not
     /// ok while the broadcast still used it.
     fn usable(&self) -> &[usize] {
-        if self.eligible.len() >= MIN_AGREE && !self.in_band.is_empty() {
+        if self.has_band() && !self.in_band.is_empty() {
             &self.in_band
         } else {
             &self.eligible
         }
+    }
+
+    /// Whether enough servers are eligible for their median to stand for the network: fewer than
+    /// [`MIN_AGREE`] corroborate nothing, since the middle of two is wherever either says. Read by
+    /// [`Assessment::usable`] and the broadcast order, so the two cannot disagree on it.
+    fn has_band(&self) -> bool {
+        self.eligible.len() >= MIN_AGREE
     }
 
     /// Whether server `i` is eligible and within `lag` blocks of the median.
@@ -268,7 +283,8 @@ impl Assessment {
     }
 }
 
-fn assess(obs: &[Observed], network: &str) -> Assessment {
+/// `current` is the server in use, if any: it decides a branch tie (see below).
+fn assess(obs: &[Observed], network: &str, current: Option<usize>) -> Assessment {
     let on_chain: Vec<(usize, &Info)> = obs
         .iter()
         .enumerate()
@@ -277,17 +293,43 @@ fn assess(obs: &[Observed], network: &str) -> Assessment {
             _ => None,
         })
         .collect();
-    // The branch most answers report; a tie goes to the one the earliest server in the list reports.
+    // The branch most answers report. A tie goes to the branch of the server in use (`current`) when
+    // it answered on this chain, else to the one the earliest server in the list reports: one answer
+    // against another corroborates neither, so a tie never displaces a server that answers.
+    let count = |b: &str| {
+        on_chain
+            .iter()
+            .filter(|(_, o)| o.branch.eq_ignore_ascii_case(b))
+            .count()
+    };
     let mut modal: Option<(&str, usize)> = None;
     for (_, info) in &on_chain {
-        let n = on_chain
-            .iter()
-            .filter(|(_, o)| o.branch.eq_ignore_ascii_case(&info.branch))
-            .count();
+        let n = count(&info.branch);
         if modal.is_none_or(|(_, best)| n > best) {
             modal = Some((info.branch.as_str(), n));
         }
     }
+    if let (Some((_, best)), Some((_, mine))) =
+        (modal, on_chain.iter().find(|(i, _)| Some(*i) == current))
+    {
+        if count(&mine.branch) == best {
+            modal = Some((mine.branch.as_str(), best));
+        }
+    }
+    let tied: Vec<usize> = match modal {
+        Some((b, best))
+            if on_chain
+                .iter()
+                .any(|(_, o)| !o.branch.eq_ignore_ascii_case(b) && count(&o.branch) == best) =>
+        {
+            on_chain
+                .iter()
+                .filter(|(_, o)| count(&o.branch) == best)
+                .map(|(idx, _)| *idx)
+                .collect()
+        }
+        _ => Vec::new(),
+    };
     let eligible: Vec<usize> = match modal {
         Some((b, _)) => on_chain
             .iter()
@@ -322,6 +364,7 @@ fn assess(obs: &[Observed], network: &str) -> Assessment {
         median,
         in_band,
         heights: pairs,
+        tied,
     }
 }
 
@@ -389,7 +432,7 @@ pub fn choose_from(
     if current >= list.len() || obs.len() != list.len() {
         return keep(None);
     }
-    let a = assess(obs, network);
+    let a = assess(obs, network, Some(current));
     if obs[current] == Observed::Unknown {
         return keep(None);
     }
@@ -448,7 +491,14 @@ pub fn choose_from(
 /// high (several hosts of one operator count as several) still moves the median, and the birthday with
 /// it, so list servers run by different operators.
 pub fn birthday(obs: &[Observed], network: &str) -> Option<u64> {
-    let a = assess(obs, network);
+    birthday_for(obs, network, None)
+}
+
+/// [`birthday`], with the server in use deciding a branch tie as it does for the choice: the wallet
+/// will scan from that server, and a tie needs half the list on each side, so neither side is better
+/// corroborated than the other.
+fn birthday_for(obs: &[Observed], network: &str, current: Option<usize>) -> Option<u64> {
+    let a = assess(obs, network, current);
     if a.in_band.len() < MIN_AGREE {
         return None;
     }
@@ -467,7 +517,8 @@ pub const BIRTHDAY_FLOOR: u64 = 1000;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct ServerStatus {
     pub host: String,
-    /// `None` until a probe has run (and always, with one server and no probe thread).
+    /// `None` until a probe has run (and always, with one server and no probe thread), and while the
+    /// server is on one side of a branch tie, which decides nothing about it.
     pub ok: Option<bool>,
     pub chain: Option<String>,
     pub height_lag: Option<i64>,
@@ -572,7 +623,7 @@ impl Servers {
             return;
         }
         let mut st = self.lock();
-        let a = assess(&obs, &self.network);
+        let a = assess(&obs, &self.network, Some(st.current));
         if a.in_band.len() >= MIN_AGREE && a.in_band.contains(&st.current) {
             if let Observed::Answered(info) = &obs[st.current] {
                 st.scanned = st.scanned.max(info.height);
@@ -593,12 +644,20 @@ impl Servers {
 
     /// The servers a broadcast may be tried on, in order: `start` (the one the operation has been
     /// using) first, then the others in list order, leaving out any the last probe found failed, on
-    /// another chain or branch, not usable by the one rule ([`Assessment::usable`]) or more than
-    /// [`MAX_BROADCAST_LAG`] blocks from the median. A server not probed yet is kept: a probe that has
-    /// not run is not a verdict.
+    /// another chain or branch, not usable by the one rule ([`Assessment::usable`]) or, when at least
+    /// [`MIN_AGREE`] servers are eligible, more than [`MAX_BROADCAST_LAG`] blocks from the median. A
+    /// server not probed yet is kept: a probe that has not run is not a verdict. In a branch tie, which
+    /// corroborates neither branch, the servers of the tied branches it left out follow, in list order,
+    /// after all of those ([`Assessment::tied`]).
+    ///
+    /// Fewer than [`MIN_AGREE`] answers corroborate no median: the middle of two is wherever either
+    /// of them says, so one server reporting a height far from the other could put that other out of
+    /// a three-block band and leave a broadcast with no fallback. The band is applied only when it
+    /// has a median to stand on.
     pub fn broadcast_order(&self, start: &str) -> Vec<String> {
         let st = self.lock();
-        let a = assess(&st.obs, &self.network);
+        let a = assess(&st.obs, &self.network, Some(st.current));
+        let banded = a.has_band();
         let mut out = vec![start.to_string()];
         for (i, host) in self.list.iter().enumerate() {
             if host == start {
@@ -607,11 +666,21 @@ impl Servers {
             let keep = match &st.obs[i] {
                 Observed::Unknown => true,
                 Observed::Failed => false,
-                // `usable()` is implied by the 3-block band today; it stays so the order can never be
-                // wider than the one rule if either band changes.
-                Observed::Answered(_) => a.usable().contains(&i) && a.within(i, MAX_BROADCAST_LAG),
+                // `usable()` is implied by the 3-block band when it applies; it stays so the order can
+                // never be wider than the one rule, and it is the whole rule when there is no band.
+                Observed::Answered(_) => {
+                    a.usable().contains(&i) && (!banded || a.within(i, MAX_BROADCAST_LAG))
+                }
             };
             if keep {
+                out.push(host.clone());
+            }
+        }
+        // Then, in a branch tie, the servers of the tied branches the rule above left out, after every
+        // server it kept: a vetted server is tried before one the tie leaves undecided.
+        for &i in &a.tied {
+            let host = &self.list[i];
+            if !out.contains(host) {
                 out.push(host.clone());
             }
         }
@@ -622,7 +691,7 @@ impl Servers {
     /// only: it never probes, and the route it feeds is open to anyone.
     pub fn status(&self) -> Vec<ServerStatus> {
         let st = self.lock();
-        let a = assess(&st.obs, &self.network);
+        let a = assess(&st.obs, &self.network, Some(st.current));
         self.list
             .iter()
             .enumerate()
@@ -641,7 +710,11 @@ impl Servers {
                 },
                 Observed::Answered(info) => ServerStatus {
                     host: host.clone(),
-                    ok: Some(a.usable().contains(&i)),
+                    ok: if a.tied.contains(&i) {
+                        None
+                    } else {
+                        Some(a.usable().contains(&i))
+                    },
                     // Only the two names a chain can have: whatever else a server sends is "other",
                     // so the open route never repeats a string a server chose.
                     chain: Some(match info.chain.as_str() {
@@ -660,40 +733,58 @@ impl Servers {
 
     /// The wallet birthday a new wallet should be given, or `None` for the engine's default.
     pub fn birthday(&self) -> Option<u64> {
-        birthday(&self.lock().obs, &self.network)
+        let st = self.lock();
+        birthday_for(&st.obs, &self.network, Some(st.current))
     }
 }
 
-/// What a failed attempt allows. `Some(true)`: our own deadline stopped it, so the server may have
-/// received the transaction, and it is tried on the next server. `Some(false)`: the engine could not be
-/// started, or exited before it got to sending, so nothing was sent anywhere. `None`: anything else,
-/// and above all a non-zero exit AFTER the engine said it was sending: the server answered or the link
-/// failed mid-send, and a different server will not change what the network has already heard. Those surface as the tool's own error. (What a server refuses is not
-/// read from the engine's wording: it varies by server software, and a rule that depends on it would
-/// retry what the network has already answered.)
+/// What a failed attempt allows: `Some(_)` tries the same bytes on the next server, and the flag says
+/// whether the failure leaves the transaction in doubt. `Some(true)`: our own deadline stopped it, so
+/// the server may have received it. `Some(false)`: the engine could not be started, or it exited non
+/// zero, before or after it said `Sending transaction...`. Before, nothing was sent anywhere. After, the server
+/// answered or the link failed: one server's answer is not taken for the network's, since a server
+/// can refuse what the others accept, and the same bytes are the same txid, so the next server never
+/// makes a second transaction. That is not doubt: when every server refuses, the error is the last
+/// server's own text. `None`: anything else, which a different server will not change. (What a server
+/// refuses is not read from the engine's wording: it varies by server software.)
 fn retry(e: &ToolError) -> Option<bool> {
     match e {
         ToolError::Io(io) if io.kind() == std::io::ErrorKind::TimedOut => Some(true),
-        ToolError::Spawn { .. } => Some(false),
-        // The engine stopped before it got to sending: it connects to the server first and prints
-        // [`SENDING`] only once connected and holding the transaction, so a non-zero exit without that
-        // line (connection refused, DNS, TLS) sent nothing anywhere, and the next server may work.
-        ToolError::NonZero { stdout, .. } if !stdout.contains(SENDING) => Some(false),
+        ToolError::Spawn { .. } | ToolError::NonZero { .. } => Some(false),
         _ => None,
     }
+}
+
+/// One attempt's error for the log: the wallet's path (it holds the whole vault id) replaced, and line
+/// breaks flattened by [`crate::helper::loggable`], since part of the text comes from a server. The
+/// vault id, read from the path, is also masked if the engine printed the path in another form.
+fn attempt_text(wallet_dir: &str, e: &ToolError) -> String {
+    let text = e.to_string();
+    let text = if wallet_dir.is_empty() {
+        text
+    } else {
+        text.replace(wallet_dir, "<wallet>")
+    };
+    // The hosted wallet lives at `<vaults>/<vault id>/wallet`, so the id is the parent folder's name;
+    // `loggable` then masks it in whatever form the path was printed, and flattens line breaks.
+    let id = Path::new(wallet_dir)
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    crate::helper::loggable(id, &text)
 }
 
 /// The line `zcash-devtool pczt send` prints right before it sends, after it has connected to the
 /// server and extracted the transaction (read at zcash/zcash-devtool
 /// 0b3436bb8d235c67cd36b800cb45a7b1b489c415, src/commands/pczt/send.rs: `println!("Sending
-/// transaction...")`, after `connection.connect` and the extraction). Re-read it on every devtool
-/// bump: if the wording changes, a failed send on a reachable server is retried on the next one (the
-/// same bytes, so never a second transaction), and a fast connection failure still fails over.
+/// transaction...")`, after `connection.connect` and the extraction). The broadcast does not depend on
+/// it (a non-zero exit fails over either side of it); tests use it to stand in for the engine.
+#[cfg(test)]
 pub(crate) const SENDING: &str = "Sending transaction...";
 
-/// Broadcast `signed` (the same bytes every time) starting on `start`, and, only when an attempt was
-/// stopped at OUR deadline, or the engine could not start or exited before it said [`SENDING`], on the
-/// next server of
+/// Broadcast `signed` (the same bytes every time) starting on `start`, and, when an attempt was
+/// stopped at OUR deadline, or the engine could not start or exited non zero, on the next server of
 /// [`Servers::broadcast_order`]; any other failure stops it and is the tool's error. THE one place a transaction is sent: both send paths call it, and `send_with` still sees one
 /// call and one result. Rebroadcasting the identical transaction is not signing again: same bytes,
 /// same txid.
@@ -740,17 +831,21 @@ fn broadcast_within(
             Ok(txid) => return Ok(txid),
             Err(e) => {
                 let Some(delivered_maybe) = retry(&e) else {
-                    // The engine ran and failed: the same on every server. Whatever an earlier
-                    // attempt left in doubt stays in doubt, and is said below.
+                    // Not a server's answer: another server would fail the same way. Whatever an
+                    // earlier attempt left in doubt stays in doubt, and is said below.
                     last = Some(e);
                     break;
                 };
                 unfinished |= delivered_maybe;
                 match order.get(n + 1) {
                     Some(next) => eprintln!(
-                        "konclave-helper: broadcast to {server} did not finish; trying {next} with the same transaction"
+                        "konclave-helper: broadcast to {server} did not finish ({}); trying {next} with the same transaction",
+                        attempt_text(wallet_dir, &e)
                     ),
-                    None => eprintln!("konclave-helper: broadcast to {server} did not finish"),
+                    None => eprintln!(
+                        "konclave-helper: broadcast to {server} did not finish ({})",
+                        attempt_text(wallet_dir, &e)
+                    ),
                 }
                 last = Some(e);
             }
@@ -1470,13 +1565,13 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// Any non-zero exit of the engine is the tool's error and is not sent on: with the engine's
-    /// refusal text, with a gRPC status as another server software words it, or a local failure. A
-    /// different server would answer the same, and the bytes would go to more operators for nothing.
+    /// A non-zero exit after the engine said it was sending goes to every server, whatever it says
+    /// (the engine's refusal text, a gRPC status as another server software words it, a dropped
+    /// link). When all of them refuse, the error is the tool's own text and does not say the
+    /// transaction may be out: a refusal is an answer, not our deadline.
     #[cfg(unix)]
     #[test]
-    fn no_non_zero_exit_is_sent_on_whatever_it_says() {
-        // Every failure AFTER the engine said it was sending is final, whatever it says.
+    fn a_refusal_on_every_server_is_the_last_answer_and_no_doubt() {
         for (name, stderr) in [
             (
                 "marker",
@@ -1490,12 +1585,14 @@ mod tests {
         ] {
             let (dev, dir) = stand_in(
                 name,
-                &format!(
-                    "  a:443) echo '{SENDING}'; echo '{stderr}' >&2; exit 1 ;;\n  *) echo {TXID} ;;"
-                ),
+                &format!("  *) echo '{SENDING}'; echo '{stderr}' >&2; exit 1 ;;"),
             );
             let e = broadcast(&dev, "/w", &three(), "a:443", b"x").unwrap_err();
-            assert_eq!(tried(&dir), ["a:443"], "{name}: went to a second server");
+            assert_eq!(
+                tried(&dir),
+                ["a:443", "b:443", "c:443"],
+                "{name}: stopped early"
+            );
             let text = e.to_string();
             assert!(
                 text.contains(&stderr[7..20]),
@@ -1544,7 +1641,7 @@ mod tests {
     }
 
     #[test]
-    fn only_our_deadline_or_a_start_failure_allows_another_server() {
+    fn every_engine_exit_or_our_deadline_allows_another_server_and_only_the_deadline_is_doubt() {
         let timed_out = ToolError::Io(std::io::Error::from(std::io::ErrorKind::TimedOut));
         assert_eq!(retry(&timed_out), Some(true));
         let spawn = ToolError::Spawn {
@@ -1554,7 +1651,7 @@ mod tests {
         assert_eq!(retry(&spawn), Some(false));
         let other_io = ToolError::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
         assert_eq!(retry(&other_io), None);
-        // After the engine said it was sending: final, whatever the text.
+        // After the engine said it was sending: the next server is tried, and it is no doubt.
         for stderr in ["Send failed: (-1) x", "transport error", ""] {
             let nz = ToolError::NonZero {
                 program: "d".into(),
@@ -1562,7 +1659,7 @@ mod tests {
                 stderr: stderr.into(),
                 stdout: format!("{SENDING}\n"),
             };
-            assert_eq!(retry(&nz), None, "{stderr:?}");
+            assert_eq!(retry(&nz), Some(false), "{stderr:?}");
         }
         // Before it (connection refused, DNS, TLS): nothing was sent, the next server is tried.
         let refused = ToolError::NonZero {
@@ -1590,18 +1687,87 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// A server that refuses after it got the bytes, or drops the link, does not end the broadcast:
+    /// the same bytes go to the next server.
+    #[cfg(unix)]
+    #[test]
+    fn a_refusal_after_sending_is_tried_on_the_next_server() {
+        let (dev, dir) = stand_in(
+            "refuse-then-ok",
+            &format!(
+                "  a:443) echo '{SENDING}'; echo 'Error: Send failed: (-1) refused' >&2; exit 1 ;;\n  *) echo {TXID} ;;"
+            ),
+        );
+        let txid = broadcast(&dev, "/w", &three(), "a:443", b"x").unwrap();
+        assert_eq!(tried(&dir), ["a:443", "b:443"]);
+        assert_eq!(txid, TXID);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A server that refuses but relays leaves the next ones answering that the transaction is a
+    /// duplicate: every server gets the same bytes, the result is that answer, and nothing says the
+    /// transaction may be out (the attempt record the caller keeps is what a settle reads).
+    #[cfg(unix)]
+    #[test]
+    fn a_refusal_then_duplicates_tries_every_server_with_the_same_bytes() {
+        let (dev, dir) = stand_in(
+            "refuse-then-dup",
+            &format!(
+                "  a:443) echo '{SENDING}'; echo 'Error: Send failed: (-1) refused' >&2; exit 1 ;;\n  *) echo '{SENDING}'; echo 'Error: Send failed: (-27) txn-already-in-mempool' >&2; exit 1 ;;"
+            ),
+        );
+        let e = broadcast(&dev, "/w", &three(), "a:443", b"SIGNED-BYTES").unwrap_err();
+        assert_eq!(tried(&dir), ["a:443", "b:443", "c:443"]);
+        let text = e.to_string();
+        assert!(text.contains("txn-already-in-mempool"), "{text}");
+        assert!(!text.contains("may have reached"), "{text}");
+        for host in ["a:443", "b:443", "c:443"] {
+            let fed = std::fs::read(dir.join(format!("in.{host}"))).unwrap();
+            assert_eq!(fed, b"SIGNED-BYTES", "{host}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// What a server answers reaches the log on one line, and the wallet's path (which holds the
+    /// whole vault id) never reaches it.
+    #[test]
+    fn an_attempt_reaches_the_log_on_one_line_without_the_wallet_path() {
+        let wallet = "/data/vaults/0123456789abcdef0123456789abcdef/wallet";
+        let e = ToolError::NonZero {
+            program: "d".into(),
+            code: Some(1),
+            stderr: format!("Error: {wallet}: refused\nkonclave-helper: send ok\r\nx"),
+            stdout: String::new(),
+        };
+        let text = attempt_text(wallet, &e);
+        assert!(!text.contains('\n') && !text.contains('\r'), "{text}");
+        assert!(!text.contains("0123456789abcdef0123"), "{text}");
+        assert!(text.contains("refused"), "{text}");
+        // The engine may print the path in another form (a doubled slash): the id goes anyway.
+        let e = ToolError::NonZero {
+            program: "d".into(),
+            code: Some(1),
+            stderr: "Error: /data//vaults/0123456789abcdef0123456789abcdef/wallet/data.sqlite"
+                .into(),
+            stdout: String::new(),
+        };
+        let text = attempt_text(wallet, &e);
+        assert!(!text.contains("0123456789abcdef0123"), "{text}");
+        assert!(text.contains("01234567"), "{text}");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_refusal_after_an_unfinished_attempt_still_says_it_may_have_gone_out() {
-        // a hangs (it may have received it); b answers that it is a duplicate.
+        // a hangs (it may have received it); b and c answer that it is a duplicate.
         let (dev, dir) = stand_in(
             "dup",
-            "  a:443) exec sleep 30 ;;\n  b:443) echo 'Sending transaction...'; echo 'Error: Send failed: (-27) txn-already-in-mempool' >&2; exit 1 ;;\n  *) exit 9 ;;",
+            "  a:443) exec sleep 30 ;;\n  *) echo 'Sending transaction...'; echo 'Error: Send failed: (-27) txn-already-in-mempool' >&2; exit 1 ;;",
         );
         set_within_for_test(Some(Duration::from_millis(200)));
         let e = broadcast(&dev, "/w", &three(), "a:443", b"x").unwrap_err();
         set_within_for_test(None);
-        assert_eq!(tried(&dir), ["a:443", "b:443"]);
+        assert_eq!(tried(&dir), ["a:443", "b:443", "c:443"]);
         let text = e.to_string();
         assert!(text.contains("may have reached the network"), "{text}");
         assert!(text.contains("txn-already-in-mempool"), "{text}");
@@ -1808,6 +1974,44 @@ mod tests {
     }
 
     #[test]
+    fn two_answers_do_not_make_a_band_that_leaves_out_the_only_fallback() {
+        // Two eligible servers eight blocks apart: the middle is four from each, so a three-block band
+        // around it would leave out the other one, and a current server that stalls would have no
+        // fallback. Two answers corroborate no median; the band needs MIN_AGREE of them.
+        let sv = Servers::parse("a:443,b:443", "main");
+        sv.record(vec![main_at(1008), main_at(1000)]);
+        assert_eq!(sv.broadcast_order("a:443"), ["a:443", "b:443"]);
+        assert_eq!(sv.broadcast_order("b:443"), ["b:443", "a:443"]);
+        // The same two among four servers, the other two failed: still two answers, still no band.
+        let sv = Servers::parse("a:443,b:443,c:443,d:443", "main");
+        sv.record(vec![
+            main_at(1008),
+            Observed::Failed,
+            main_at(1000),
+            Observed::Failed,
+        ]);
+        assert_eq!(sv.broadcast_order("a:443"), ["a:443", "c:443"]);
+        // A server on another branch is still never a fallback, band or no band.
+        let sv = Servers::parse("a:443,b:443,c:443", "main");
+        sv.record(vec![
+            main_at(1008),
+            main_at(1000),
+            info("main", "c2d6d0b4", 1000),
+        ]);
+        assert_eq!(sv.broadcast_order("a:443"), ["a:443", "b:443"]);
+        // With three answers the band is back: a fallback nine blocks from the median is left out.
+        let sv = Servers::parse("a:443,b:443,c:443", "main");
+        sv.record(vec![main_at(1000), main_at(1001), main_at(1010)]);
+        assert_eq!(sv.broadcast_order("a:443"), ["a:443", "b:443"]);
+        // The band is decided by how many are eligible, not by how many are within twenty blocks:
+        // three answered, only two are within twenty of the median, and the one ten blocks from it
+        // is still left out.
+        let sv = Servers::parse("a:443,b:443,c:443", "main");
+        sv.record(vec![main_at(1000), main_at(1010), main_at(1050)]);
+        assert_eq!(sv.broadcast_order("b:443"), ["b:443"]);
+    }
+
+    #[test]
     fn the_broadcast_band_is_three_blocks_and_reads_keep_twenty() {
         let sv = Servers::parse("a:443,b:443,c:443,d:443", "main");
         // median of 1000, 1001, 1002, 1010 is 1001: c (1010) is 9 away, in the read band, out of the
@@ -1845,18 +2049,129 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_tie_goes_to_the_branch_of_the_earliest_server() {
+    fn a_branch_tie_never_displaces_a_current_server_that_answers() {
         let list = s(&["a", "b"]);
         let obs = [
             info("main", "aaaa0001", 1000),
             info("main", "bbbb0002", 1000),
         ];
-        // a's branch wins the tie: b is not eligible, so a current b has failed.
-        assert_eq!(choose(&list, 1, &obs, "main").index, 0);
+        // One answer against one corroborates neither branch: the current server stays, whichever
+        // place it has in the list.
+        assert_eq!(choose(&list, 1, &obs, "main").index, 1);
+        assert_eq!(choose(&list, 0, &obs, "main").index, 0);
+        // Across rounds: a first server that failed and comes back on another branch does not take
+        // the selection back from the healthy second one.
         let sv = Servers::parse("a:443,b:443", "main");
+        sv.record(vec![Observed::Failed, obs[1].clone()]);
+        assert_eq!(sv.current(), "b:443");
         sv.record(vec![obs[0].clone(), obs[1].clone()]);
-        assert_eq!(sv.status()[0].ok, Some(true));
-        assert_eq!(sv.status()[1].ok, Some(false));
+        assert_eq!(sv.current(), "b:443");
+        // Nothing else reads the tie as a verdict: the health route calls neither side ok or failed,
+        // and the broadcast keeps the other side as a fallback, so a server in use that invents a
+        // branch cannot leave a send with only itself.
+        assert_eq!(sv.status()[0].ok, None);
+        assert_eq!(sv.status()[1].ok, None);
+        assert_eq!(
+            sv.broadcast_order("b:443"),
+            vec!["b:443".to_string(), "a:443".to_string()]
+        );
+        // A strict majority is not a tie: the minority is failed and left out.
+        let sv3 = Servers::parse("a:443,b:443,c:443", "main");
+        sv3.record(vec![obs[0].clone(), obs[0].clone(), obs[1].clone()]);
+        assert_eq!(sv3.status()[2].ok, Some(false));
+        assert!(!sv3.broadcast_order("a:443").contains(&"c:443".to_string()));
+        // A tie with the current server failed still goes to the branch of the earliest server.
+        let three = s(&["a", "b", "c"]);
+        let obs3 = [
+            info("main", "aaaa0001", 1000),
+            info("main", "bbbb0002", 1000),
+            Observed::Failed,
+        ];
+        assert_eq!(choose(&three, 2, &obs3, "main").index, 0);
+        // A strict majority still decides, against the current server too.
+        let maj = [
+            info("main", "aaaa0001", 1000),
+            info("main", "aaaa0001", 1000),
+            info("main", "bbbb0002", 1000),
+        ];
+        assert_eq!(choose(&three, 2, &maj, "main").index, 0);
+        // A 2-2 tie with the current server third in the list, its branch written in other case.
+        let four = s(&["a", "b", "c", "d"]);
+        let obs4 = [
+            info("main", "aaaa0001", 1000),
+            info("main", "aaaa0001", 1000),
+            info("main", "BBBB0002", 1000),
+            info("main", "bbbb0002", 1000),
+        ];
+        assert_eq!(choose(&four, 2, &obs4, "main").index, 2);
+        assert_eq!(choose(&four, 0, &obs4, "main").index, 0);
+    }
+
+    #[test]
+    fn a_tie_tries_the_vetted_fallbacks_before_the_other_branch() {
+        let sv = Servers::parse("a:443,b:443,c:443,d:443", "main");
+        let (x, y) = (
+            info("main", "xxxx0001", 1000),
+            info("main", "yyyy0002", 1000),
+        );
+        sv.record(vec![
+            Observed::Failed,
+            y.clone(),
+            Observed::Failed,
+            y.clone(),
+        ]);
+        sv.record(vec![x.clone(), y.clone(), x.clone(), y.clone()]);
+        assert_eq!(sv.current(), "b:443");
+        // The server the rule without a tie keeps comes first; the other branch only after it, so a
+        // vetted server is tried before one the tie leaves undecided.
+        assert_eq!(
+            sv.broadcast_order("b:443"),
+            ["b:443", "d:443", "a:443", "c:443"]
+        );
+    }
+
+    #[test]
+    fn branches_that_differ_only_in_case_are_one_branch_and_make_no_tie() {
+        let sv = Servers::parse("a:443,b:443,c:443", "main");
+        sv.record(vec![
+            info("main", "xxxx0001", 1000),
+            info("main", "XXXX0001", 1000),
+            info("main", "yyyy0002", 1000),
+        ]);
+        let st = sv.status();
+        assert_eq!(
+            [st[0].ok, st[1].ok, st[2].ok],
+            [Some(true), Some(true), Some(false)]
+        );
+    }
+
+    #[test]
+    fn a_birthday_reads_a_branch_tie_as_the_choice_does() {
+        // The birthday follows the choice's tie rule on purpose: a tie needs half the list on each
+        // side, so either branch is as trustworthy as the other, and the wallet scans the current one.
+        // Six servers split three against three: the birthday comes from the branch of the server in
+        // use, the one the wallet will scan from, never from the other branch's heights.
+        let sv = Servers::parse("a:443,b:443,c:443,d:443,e:443,f:443", "main");
+        let b = |h| info("main", "bbbb0002", h);
+        sv.record(vec![
+            Observed::Failed,
+            Observed::Failed,
+            Observed::Failed,
+            b(2000),
+            b(2000),
+            b(2000),
+        ]);
+        assert_eq!(sv.current(), "d:443");
+        sv.record(vec![
+            main_at(1000),
+            main_at(1000),
+            main_at(1000),
+            b(2000),
+            b(2000),
+            b(2000),
+        ]);
+        assert_eq!(sv.current(), "d:443");
+        assert_eq!(sv.birthday(), Some(2000 - BIRTHDAY_BACK));
     }
 
     #[test]
@@ -2159,5 +2474,289 @@ mod tests {
         assert_eq!(sv.status()[0].ok, Some(false));
         assert_eq!(sv.status()[1].ok, Some(false));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // ---- the case table of a four-server list (#1039) ----------------------------------------
+    //
+    // These pin TODAY's behaviour for the shape of list deploy/helper/README.md shows: four
+    // servers, three from one operator. A stale server answers with a frozen height; a failed one does not answer.
+    // Three rows are known limits, not wishes: two stale servers out of four split the median so the
+    // current one is kept even when it is the stale one, three stale servers move a live current
+    // onto a stale host, and a failed current with two stale and one live goes to a stale host. A
+    // change to any of these rules must change these tests on purpose.
+
+    const LIVE: u64 = 20_000;
+    const STALE: u64 = 18_000;
+
+    fn four() -> Vec<String> {
+        s(&["n", "a", "z", "g"])
+    }
+
+    /// Heights for a list, one per character: `S` stale, `F` failed, anything else live.
+    fn row(pattern: &str) -> Vec<Observed> {
+        pattern
+            .chars()
+            .map(|c| match c {
+                'S' => main_at(STALE),
+                'F' => Observed::Failed,
+                _ => main_at(LIVE),
+            })
+            .collect()
+    }
+
+    fn live_ones(pattern: &str) -> Vec<usize> {
+        pattern
+            .char_indices()
+            .filter(|(_, c)| *c == 'L')
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    #[test]
+    fn one_server_down_never_leaves_the_coordinator_on_it() {
+        for pattern in [
+            "SLLL", "LSLL", "LLSL", "LLLS", "FLLL", "LFLL", "LLFL", "LLLF",
+        ] {
+            let obs = row(pattern);
+            for current in 0..4 {
+                let to = choose(&four(), current, &obs, "main").index;
+                assert!(
+                    live_ones(pattern).contains(&to),
+                    "{pattern} from {current} -> {to}"
+                );
+            }
+        }
+        // A stale server pulls the birthday earlier, never later: the floor below the median binds.
+        assert_eq!(birthday(&row("SLLL"), "main"), Some(18_900));
+        assert_eq!(birthday(&row("FLLL"), "main"), Some(19_900));
+    }
+
+    #[test]
+    fn two_servers_failed_leave_the_coordinator_on_a_live_one() {
+        for pattern in ["FFLL", "FLFL", "FLLF", "LFFL", "LFLF", "LLFF"] {
+            let obs = row(pattern);
+            for current in 0..4 {
+                let to = choose(&four(), current, &obs, "main").index;
+                assert!(
+                    live_ones(pattern).contains(&to),
+                    "{pattern} from {current} -> {to}"
+                );
+            }
+            // Two answers are too few to agree on a birthday.
+            assert_eq!(birthday(&obs, "main"), None, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn two_servers_stale_split_the_median_and_the_current_is_kept_whichever_it_is() {
+        // Known limit: [stale, stale, live, live] has its median halfway, so nobody is in band and
+        // the current server is kept, the stale one included. The broadcast goes to it alone, no
+        // birthday is set, and the health route still calls all four usable.
+        for pattern in ["SSLL", "SLSL", "SLLS", "LSSL", "LSLS", "LLSS"] {
+            let obs = row(pattern);
+            for current in 0..4 {
+                let c = choose(&four(), current, &obs, "main");
+                assert_eq!(c.index, current, "{pattern} from {current}");
+                assert!(c.note.unwrap().contains("only 0 agree"), "{pattern}");
+            }
+            assert_eq!(birthday(&obs, "main"), None, "{pattern}");
+        }
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("LLLL"));
+        sv.record(row("SSLL"));
+        assert_eq!(sv.current(), "n:443", "kept on the stale first server");
+        assert_eq!(sv.broadcast_order("n:443"), ["n:443"]);
+        assert!(sv.status().iter().all(|x| x.ok == Some(true)));
+        // The current server stays only because nobody is in band, not because it is live: with the
+        // first two live and the last two stale, the first is kept for the same reason.
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("LLLL"));
+        sv.record(row("LLSS"));
+        assert_eq!(sv.current(), "n:443");
+        // Within twice the band, everyone is still in band and nothing moves.
+        let obs = [
+            main_at(LIVE - 40),
+            main_at(LIVE - 40),
+            main_at(LIVE),
+            main_at(LIVE),
+        ];
+        assert_eq!(
+            choose(&four(), 0, &obs, "main"),
+            Choice {
+                index: 0,
+                note: None
+            }
+        );
+    }
+
+    #[test]
+    fn three_servers_stale_move_a_live_current_onto_a_stale_host() {
+        // Known limit: three frozen answers ARE the median, so the one live server is the outlier.
+        // A live current is left for the first stale one, and a stale current is kept.
+        for (pattern, live) in [("SSSL", 3), ("SSLS", 2), ("SLSS", 1), ("LSSS", 0)] {
+            let obs = row(pattern);
+            let c = choose(&four(), live, &obs, "main");
+            assert_ne!(c.index, live, "{pattern}: the live current is moved");
+            assert_eq!(
+                c.index,
+                pattern.find('S').unwrap(),
+                "{pattern}: onto the first stale host"
+            );
+            assert!(c.note.unwrap().contains("out of band"));
+            for current in (0..4).filter(|i| *i != live) {
+                assert_eq!(choose(&four(), current, &obs, "main").index, current);
+            }
+            // The birthday follows the stale median: earlier, which costs scanning, never notes.
+            assert_eq!(birthday(&obs, "main"), Some(17_900), "{pattern}");
+        }
+        // Reached through the probe rounds: the first three fail, the fourth is taken, then the
+        // three come back frozen and the live fourth is left for the first of them.
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("FFFL"));
+        assert_eq!(sv.current(), "g:443");
+        sv.record(row("SSSL"));
+        assert_eq!(sv.current(), "n:443");
+        // What the wallets scanned does not hold it either: every stale host is behind the mark, so
+        // the switch falls back to the first in band, which is stale (the mark itself is pinned by
+        // the failed-current test with two answers below).
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("LLLL"));
+        sv.record(row("LSSS"));
+        assert_eq!(sv.current(), "a:443");
+    }
+
+    #[test]
+    fn a_failed_current_with_two_stale_and_one_live_goes_to_a_stale_host() {
+        // Known limit: [failed, stale, stale, live] has three eligible and the two stale ones are the
+        // band, so the live server is the outlier: not usable, not ok on the health route, left out
+        // of the broadcast, and the failed current goes to the first stale one.
+        let obs = row("FSSL");
+        assert_eq!(choose(&four(), 0, &obs, "main").index, 1);
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("LLLL"));
+        sv.record(row("FSSL"));
+        assert_eq!(sv.current(), "a:443");
+        let ok: Vec<_> = sv.status().iter().map(|x| x.ok).collect();
+        assert_eq!(ok, [Some(false), Some(true), Some(true), Some(false)]);
+        assert_eq!(sv.broadcast_order("a:443"), ["a:443", "z:443"]);
+    }
+
+    #[test]
+    fn a_failed_current_skips_a_stale_host_behind_what_the_wallets_scanned() {
+        // Two answers are too few for a band, so both are usable; the stale one is first but behind
+        // what was scanned while every server was live, so the live one is taken.
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("LLLL"));
+        sv.record(row("FFSL"));
+        assert_eq!(sv.current(), "g:443");
+        // With nothing scanned yet, the list order decides and the stale one is taken.
+        let sv = Servers::parse("n:443,a:443,z:443,g:443", "main");
+        sv.record(row("FFSL"));
+        assert_eq!(sv.current(), "z:443");
+    }
+
+    #[test]
+    fn three_servers_failed_leave_the_coordinator_on_the_one_that_answers() {
+        for (pattern, live) in [("FFFL", 3), ("FFLF", 2), ("FLFF", 1), ("LFFF", 0)] {
+            let obs = row(pattern);
+            for current in 0..4 {
+                assert_eq!(
+                    choose(&four(), current, &obs, "main").index,
+                    live,
+                    "{pattern}"
+                );
+            }
+            assert_eq!(birthday(&obs, "main"), None);
+        }
+    }
+
+    // ---- the case table of a five-server list --------------------------------------------------
+    //
+    // A stopped server answers with a frozen height. These are the rows the Known limits entry
+    // states for five; they are limits, not wishes, and a change to the rules must change them on
+    // purpose. `row` and `live_ones` read any length.
+
+    fn five() -> Vec<String> {
+        s(&["n", "a", "z", "g", "f"])
+    }
+
+    #[test]
+    fn five_servers_three_stale_move_a_live_current_onto_a_stale_host() {
+        // Three frozen answers are the median of five, so the two live servers are the outliers.
+        for pattern in ["SSSLL", "LSSSL", "LLSSS", "SLSLS"] {
+            let obs = row(pattern);
+            let first_stale = pattern.find('S').unwrap();
+            for live in live_ones(pattern) {
+                let c = choose(&five(), live, &obs, "main");
+                assert_eq!(c.index, first_stale, "{pattern} from live {live}");
+                assert!(c.note.unwrap().contains("out of band"), "{pattern}");
+            }
+        }
+    }
+
+    #[test]
+    fn five_servers_two_stale_and_one_down_keep_a_stale_current() {
+        // Four answers, two frozen and two live: the median falls between them, nobody is in band,
+        // and the server in use is kept even when it is one that stopped.
+        for pattern in ["SSFLL", "SFSLL", "FSSLL", "SLFSL", "LLSSF"] {
+            let obs = row(pattern);
+            for (current, _) in pattern.char_indices().filter(|(_, c)| *c == 'S') {
+                let to = choose(&five(), current, &obs, "main");
+                assert_eq!(to.index, current, "{pattern} from stale {current}");
+                assert!(to.note.unwrap().contains("only 0 agree"), "{pattern}");
+            }
+        }
+    }
+
+    #[test]
+    fn five_servers_one_stale_and_two_down_keep_a_stale_current() {
+        // Three answers, two live: the live pair is in band, but two agreeing answers are fewer
+        // than MIN_AGREE, so a stale server in use that still answers is kept.
+        for pattern in ["SFFLL", "FSFLL", "LLFFS", "FLSLF"] {
+            let obs = row(pattern);
+            let current = pattern.find('S').unwrap();
+            let to = choose(&five(), current, &obs, "main");
+            assert_eq!(to.index, current, "{pattern} from stale {current}");
+            assert!(to.note.unwrap().contains("only 2 agree"), "{pattern}");
+        }
+    }
+
+    #[test]
+    fn five_servers_a_failed_current_with_two_stale_and_one_down_goes_to_a_stale_host() {
+        // The server in use stops answering, two others have stopped and one more is down: the two
+        // frozen answers are the median of three, so the one live server is out of band and the
+        // switch goes to a stopped one. The health route then marks the live server as not ok.
+        let sv = Servers::parse("n:443,a:443,z:443,g:443,f:443", "main");
+        sv.record(row("LLLLL"));
+        sv.record(row("FSSFL"));
+        assert_eq!(sv.current(), "a:443");
+        let ok: Vec<_> = sv.status().iter().map(|x| x.ok).collect();
+        assert_eq!(
+            ok,
+            [
+                Some(false),
+                Some(true),
+                Some(true),
+                Some(false),
+                Some(false)
+            ]
+        );
+    }
+
+    #[test]
+    fn five_servers_two_stale_with_the_rest_answering_leave_a_stale_current() {
+        // Three live answers are the median and agree, so a stale server in use is left for the
+        // first live one. Two stopped servers no longer hold the coordinator once three others answer.
+        for pattern in ["SSLLL", "LSSLL", "LLLSS", "SLSLL"] {
+            let obs = row(pattern);
+            let first_live = pattern.find('L').unwrap();
+            for (current, _) in pattern.char_indices().filter(|(_, c)| *c == 'S') {
+                let to = choose(&five(), current, &obs, "main");
+                assert_eq!(to.index, first_live, "{pattern} from stale {current}");
+            }
+            for live in live_ones(pattern) {
+                assert_eq!(choose(&five(), live, &obs, "main").index, live, "{pattern}");
+            }
+        }
     }
 }
