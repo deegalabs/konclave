@@ -40,10 +40,8 @@ They were not moved: rewriting history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
-Production runs commit 1d51a21b (v0.25.0) since 2026-11-25 at about 21:25 UTC. Every entry in this
-section is live from then at the latest, except four added after that build, which take effect when the
-coordinator is redeployed from v0.27.0: the sealed viewing-key answer (#642), the refused registration
-key and quorum of one (#590, #589), the branch tie (#1181) and the light-client broadcast handling (#1184).
+Production runs commit f063376f (v0.27.0) since 2026-12-14 at about 23:30 UTC, so every entry in this
+section is live from then at the latest.
 
 ### Security
 
