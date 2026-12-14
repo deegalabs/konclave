@@ -39,9 +39,11 @@ This file starts on 2026-09-20. Relay changes before that date are in the root
 
 ## [Unreleased]
 
-Production runs the relay built from commit 4852aea7 (the merge commit of v0.23.0,
-source_digest d44db796681d0109) since 2026-11-23 at about 18:28 UTC, so every entry in this section
-is live from then at the latest.
+Production runs the relay built from commit 4466e34c (the v0.24.0 hotfix, source_digest
+e5a3e83ea511b6d5, the same digest as at 1d51a21b, the merge commit of v0.25.0) since 2026-11-24 at
+about 00:56 UTC (`engine/versions.lock`). Every entry in this section was in that build, so each is
+live from then at the latest. The only relay change after it is a `serde_json` bump in the relay's
+lock file (#1195), which moves the digest and changes nothing for members.
 
 ### Security
 
