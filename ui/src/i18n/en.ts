@@ -1169,7 +1169,7 @@ export const en: Record<string, string> = {
   'signing.againUntil': 'Until about {when}, this device treats the earlier attempt as able to reach the network (the network itself gives up on it earlier). Waiting until then is the safe choice. After that, this device still asks before it signs this payment again.',
   // A network upgrade is behind each of the next texts. upgradeHold, upgradeHoldCrossing and
   // coordinatorNotUpdated are approved (2026-12-15); the others are DRAFT (#638), for the maintainer to
-  // approve. With the NU8 row in the build, signing.againUntilEpoch can also appear; needsNewSignature and fundsHeldUntil need the coordinator's
+  // approve. signing.againUntilEpoch needs an upgrade the build has seen activate (the NU8 row is only scheduled); needsNewSignature and fundsHeldUntil need the coordinator's
   // epoch cap, which stays off until the engine reports the next upgrade.
   'signing.againUntilEpoch': 'An earlier transaction for this payment can only be mined until block {block} (about {when}). If it is mined first, signing again pays this payment twice. Waiting until then is the safe choice.',
   'signing.againNoTime': 'This device cannot tell when the earlier attempt stops being able to reach the network. Check the book before signing again.',
