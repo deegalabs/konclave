@@ -601,7 +601,7 @@ export default function NewPayroll() {
           <div className="plf-doc">
             <span className="pv-tag">◆ {t('payroll.reviewTag')}</span>
             <span className="plf-title"><b>{name ?? t('payroll.docPrefix')}</b></span>
-            <span className="plf-sub"><b>{count}</b> {t('payroll.pvPaymentsSuffix')}</span>
+            <span className="plf-sub">{count === 1 ? tr('payroll.pvPaymentsOne') : tr('payroll.pvPaymentsMany', { n: count })}</span>
           </div>
 
           <div className="plf-figs">
