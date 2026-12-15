@@ -1163,9 +1163,9 @@ export const ptBR: Record<string, string> = {
   'signing.againTitle': 'Assinar este pagamento de novo?',
   'signing.againBody': 'Este aparelho já assinou uma tentativa anterior deste pagamento. Se aquela tentativa sair, assinar de novo pode pagá-lo duas vezes: {amt} ZEC uma segunda vez. Faça isso só se o livro não mostrar o pagamento como enviado.',
   'signing.againUntil': 'Até por volta de {when}, este aparelho trata a tentativa anterior como capaz de chegar à rede (a própria rede desiste dela antes). Esperar até lá é o caminho seguro. Depois disso, este aparelho ainda pergunta antes de assinar este pagamento de novo.',
-  // RASCUNHO (#638), para o mantenedor aprovar antes do merge. Uma atualizacao da rede esta por tras de cada
-  // um dos proximos textos. Com a linha do NU8 na versao, upgradeHold, upgradeHoldCrossing,
-  // coordinatorNotUpdated e signing.againUntilEpoch podem aparecer; needsNewSignature e fundsHeldUntil
+  // Uma atualizacao da rede esta por tras de cada um dos proximos textos. upgradeHold, upgradeHoldCrossing
+  // e coordinatorNotUpdated estao aprovados (2026-12-15); os outros sao RASCUNHO (#638), para o mantenedor
+  // aprovar. Com a linha do NU8 na versao, signing.againUntilEpoch tambem pode aparecer; needsNewSignature e fundsHeldUntil
   // dependem do teto por epoca do coordenador, desligado ate o motor informar a proxima atualizacao.
   'signing.againUntilEpoch': 'Uma transação anterior deste pagamento só pode ser minerada até o bloco {block} (por volta de {when}). Se ela for minerada antes, assinar de novo paga este pagamento duas vezes. Esperar até lá é o caminho seguro.',
   'signing.againNoTime': 'Este aparelho não sabe dizer quando a tentativa anterior deixa de poder chegar à rede. Confira o livro antes de assinar de novo.',
