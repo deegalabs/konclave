@@ -58,9 +58,7 @@ explicitly accepted.
 
 ### Changed
 
-- **The network-upgrade table tells a scheduled upgrade from one it has seen.** A row whose activation no measured block of the build is past (NU8 in this release) still pauses payments and drives the transaction checks, but it no longer ends an earlier transaction's life: the device's warning before signing a payment again, and the coordinator's settling of a send, count an earlier transaction until its own expiry.
-
-- **The mainnet upgrade table has the NU8 row (ZIP 280: block 3,685,000, branch 0x42E13092).** The coordinator and the app read it to pause payments around the upgrade and to refuse a transaction made for the old rules past it; see `ui/CHANGELOG.md` and `helper-server/CHANGELOG.md` for what members see. The pinned Zcash crates do not know NU8 yet.
+- **The mainnet upgrade table has the NU8 row (ZIP 280: block 3,685,000, branch 0x42E13092).** The coordinator and the app read it to pause payments around the upgrade and to refuse a transaction made for the old rules past it; see `ui/CHANGELOG.md` and `helper-server/CHANGELOG.md` for what members see. The pinned Zcash crates do not know NU8 yet. The row is scheduled, not seen: until a release whose reference block was measured on NU8, it pauses payments and drives the transaction checks but does not shorten how long an earlier transaction counts as able to be mined, so the app keeps warning before a payment is signed again until that transaction's own expiry.
 
 ### Known limits
 
