@@ -149,6 +149,7 @@ describe('stripComments', () => {
       'public-text-610.test.ts': 'documentation and the in-app copy, read as text',
       'seat-record-handover.test.ts': 'docs/RECOVERY.md, read as text',
       'first-day.test.ts': 'docs/FIRST_DAY.md, read as text',
+      'what-you-can-check.test.ts': 'docs/WHAT_IS_PROVEN.md and README.md, read as text',
       'who-sends.test.ts': 'the WASM binary',
       'release-notes-commits.test.ts': 'cliff.toml',
       'signed-record.test.ts': 'the WASM binary',
