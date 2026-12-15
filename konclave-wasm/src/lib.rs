@@ -4852,16 +4852,17 @@ pub mod pczt_bridge {
         const IW_PUBLISHED: &[u8] =
             include_bytes!("../tests/vectors/ironwood_single_spend.published.pczt");
         const OR_PROVEN: &[u8] =
-            include_bytes!("../tests/vectors/orchard_mainnet_two_spend.proven.pczt");
-        // The vault key each vector was built for, as literals. OR_PROVEN is the evidence vault's
-        // group key (docs/HISTORY.md, Phase 5); the Ironwood one records no vault and was computed
-        // once, offline. Neither is read from the PCZT under test.
+            include_bytes!("../tests/vectors/orchard_v5_two_spend.proven.pczt");
+        // The vault key each vector was built for, as literals. OR_PROVEN is made for the key of
+        // seed 41 (`orchestrator/tests/seeded_orchard_vectors.rs`, which checks the same literal);
+        // the Ironwood one records no vault and was computed once, offline. Neither is read from
+        // the PCZT under test.
         const IW_AK: [u8; 32] =
             hex_literal("0a05787d30adc74909647d026a9034bf86399363ba230189cd187869d2935e1b");
         const OR_AK: [u8; 32] =
-            hex_literal("a25c53f7bf9a6f68b8b105503b23e6e22dd4033b00f5f9e6bb35b4bcd709a73a");
+            hex_literal("85a30d8d8e17df32724d45f20be9e1e888d7d813e244dd1539b3ae385f65162f");
         const OR_PUBLISHED: &[u8] =
-            include_bytes!("../tests/vectors/orchard_mainnet_two_spend.published.pczt");
+            include_bytes!("../tests/vectors/orchard_v5_two_spend.published.pczt");
 
         #[test]
         fn a_device_reads_the_published_copy_exactly_as_it_reads_the_full_pczt() {
@@ -6958,15 +6959,11 @@ pub mod pczt_bridge {
         fn every_payment_opens_with_the_vault_key() {
             // Each output of a payment opens with the vault's own key. The second fixture is the
             // first with one output written so that it does not.
-            let fvk = fvk_in(OR_MAINNET_TWO);
+            let fvk = fvk_in(OR_V5_TWO);
             let read =
                 |pczt: &[u8]| read_payment_with(&MAINNET, pczt, FIXTURE_CLOCK, None, Some(&fvk));
-            assert!(
-                read(OR_MAINNET_TWO).is_ok(),
-                "{:?}",
-                read(OR_MAINNET_TWO).err()
-            );
-            let other = include_bytes!("../tests/vectors/orchard_mainnet_two_spend.other_a.pczt");
+            assert!(read(OR_V5_TWO).is_ok(), "{:?}", read(OR_V5_TWO).err());
+            let other = include_bytes!("../tests/vectors/orchard_v5_two_spend.other_a.pczt");
             let e = read(other).unwrap_err();
             assert!(e.starts_with("[undecryptable]"), "{e}");
             // A reading that signs nothing holds no key and asks nothing more.
@@ -6995,17 +6992,20 @@ pub mod pczt_bridge {
         }
 
         // Honest shapes beyond the one Ironwood fixture, so the checks above are also shown NOT to
-        // refuse what a real builder makes. The two Orchard sends are real mainnet PCZTs (pczt v1,
-        // V5, `dkg_single_spend` and `evidence_two_spend` before their rename), retired in 1d4eb42
-        // when the browser moved to the Ironwood pin and brought back for this: they are the only Orchard
-        // pool, note version 2, shapes in the repo. The third is the Zcash Foundation's own
+        // refuse what a real builder makes. The two Orchard sends are seeded v5 vectors (pczt v1,
+        // V5, proven, built by the roles a wallet runs, by
+        // `orchestrator/tests/seeded_orchard_vectors.rs`, and rebuilt byte for byte by it with
+        // `--ignored regenerate`; NOTES.md in the vector folder says the same): they are the
+        // only Orchard pool, note version 2, shapes in the repo. Their keys are literals here
+        // (`OR_AK`), and that generator checks the same literals,
+        // so a change of seed there fails in both places. The third is the Zcash Foundation's own
         // `zcash-sign` test fixture (frost-tools 06c0dbd, `zcash-sign/tests/fixtures/ironwood_v6.pczt`,
         // MIT/Apache like this repo): an Ironwood send whose change is split into four outputs, so
         // five outputs pay and the padding bound has to allow every one of them.
-        const OR_MAINNET_DKG: &[u8] =
-            include_bytes!("../tests/vectors/orchard_mainnet_dkg_single_spend.proven.pczt");
-        const OR_MAINNET_TWO: &[u8] =
-            include_bytes!("../tests/vectors/orchard_mainnet_two_spend.proven.pczt");
+        const OR_V5_SINGLE: &[u8] =
+            include_bytes!("../tests/vectors/orchard_v5_single_spend.proven.pczt");
+        const OR_V5_TWO: &[u8] =
+            include_bytes!("../tests/vectors/orchard_v5_two_spend.proven.pczt");
         // The Foundation's `zcash-sign` output, with one change: the label of the payment output was
         // written again as the mainnet spelling of the same receiver (four bytes shorter). It is not
         // byte for byte what that tool wrote.
@@ -7013,9 +7013,9 @@ pub mod pczt_bridge {
             include_bytes!("../tests/vectors/zf_zcash_sign_ironwood_v6.pczt");
 
         #[test]
-        fn real_mainnet_orchard_sends_read_with_their_fee_and_memos() {
-            for pczt in [OR_MAINNET_DKG, OR_MAINNET_TWO] {
-                let p = read_payment(pczt).expect("an honest mainnet Orchard send reads");
+        fn seeded_orchard_v5_sends_read_with_their_fee_and_memos() {
+            for pczt in [OR_V5_SINGLE, OR_V5_TWO] {
+                let p = read_payment(pczt).expect("an honest Orchard v5 send reads");
                 assert_eq!(p.fee_zat, 10_000, "2 actions at 5000");
                 assert_eq!(p.actions, 2);
                 let paying: Vec<_> = p
@@ -7187,7 +7187,7 @@ pub mod pczt_bridge {
         fn the_shape_counts_spends_to_sign_apart_from_actions() {
             // A fixture where the vault signs fewer spends than the bundle has actions: the bound
             // is computed from the spends that await a signature, not from the action count.
-            let pczt = Pczt::parse(OR_MAINNET_DKG).unwrap();
+            let pczt = Pczt::parse(OR_V5_SINGLE).unwrap();
             let (_, s, _) = with_bundle(&pczt, false, |b| {
                 read_bundle(
                     false,
@@ -7195,7 +7195,7 @@ pub mod pczt_bridge {
                     fee_of(&pczt, false)?,
                     5,
                     None,
-                    konclave_seal::spends::SpendKey::Vault(&fvk_in(OR_MAINNET_DKG)),
+                    konclave_seal::spends::SpendKey::Vault(&fvk_in(OR_V5_SINGLE)),
                 )
             })
             .unwrap();
@@ -7204,7 +7204,7 @@ pub mod pczt_bridge {
             // nothing; a reading that signs cannot check a spend with no value, with a key or
             // without one, so it refuses it.
             let pczt = Pczt::parse(ZF_IW_SPLIT_CHANGE).unwrap();
-            let fvk = fvk_in(OR_MAINNET_DKG);
+            let fvk = fvk_in(OR_V5_SINGLE);
             for (key, code) in [
                 (konclave_seal::spends::SpendKey::Absent, "[viewingkey]"),
                 (konclave_seal::spends::SpendKey::Vault(&fvk), "[commitment]"),
