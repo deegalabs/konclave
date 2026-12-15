@@ -84,17 +84,46 @@ describe('the what-you-can-check section', () => {
 
   it("carries the README's warning in English inside the Portuguese note, with its last sentence translated", () => {
     const warning = /Konclave has not been independently audited[^]*?Do not keep significant funds in it yet\./.exec(flat(README))![0]
-    const pt = flat(sectionTexts(ID, 'pt-BR').join('\n'))
+    const note = SECTIONS.find((x) => x.id === ID)!.blocks.find((b) => b.k === 'note')!
+    const pt = flat(texts(note)[0]!['pt-BR'])
     expect(pt).toContain(warning)
     expect(pt).toContain('Não guarde valores significativos nele ainda.')
   })
 
-  it('keeps both halves of what the web check does not do, here and in the English page', () => {
-    const half = 'does not prove what another member received'
-    expect(flat(SECURITY)).toContain(half)
-    expect(flat(sectionTexts(ID, 'en').join('\n'))).toContain(half)
-    expect(flat(PAGE_MD)).toContain(half)
-    expect(flat(sectionTexts(ID, 'pt-BR').join('\n'))).toContain('não prova o que outro membro recebeu')
+  // The claims themselves, in both languages, each as many times as the page makes it. A softer
+  // copy of any of them drops a count. `source` is where the English is copied from, word for word.
+  const CLAIMS: { en: string; pt: string; n: number; source?: string }[] = [
+    {
+      en: 'refuses a fee that is not exactly ZIP 317\'s fee for its actions at a rate the device accepts',
+      pt: 'recusa uma taxa que não seja exatamente a da ZIP 317 para as ações dela, a um valor por ação que o aparelho aceita',
+      n: 1,
+      source: SECURITY,
+    },
+    {
+      en: 'until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator',
+      pt: 'até a #567 ser resolvida, um pagamento que o quórum assina é tão seguro quanto o nosso coordenador hospedado',
+      n: 3,
+      source: README,
+    },
+    { en: 'Do not keep significant funds in it yet.', pt: 'Não guarde valores significativos nele ainda.', n: 2, source: README },
+    {
+      en: 'it does not stop a compromised host and does not prove what another member received',
+      pt: 'não impede um servidor comprometido e não prova o que outro membro recebeu',
+      n: 1,
+      source: PAGE_MD,
+    },
+  ]
+
+  it('makes each claim in both languages, as often as it is made, and copies the English from its source', () => {
+    const count = (hay: string, needle: string) => hay.toLowerCase().split(needle.toLowerCase()).length - 1
+    const pt = flat(sectionTexts(ID, 'pt-BR').join('\n'))
+    const en = flat(sectionTexts(ID, 'en').join('\n'))
+    for (const c of CLAIMS) {
+      expect(count(en, c.en), c.en).toBe(c.n)
+      expect(count(pt, c.pt), c.pt).toBe(c.n)
+      if (c.source) expect(count(flat(c.source), c.en), `source of: ${c.en}`).toBeGreaterThan(0)
+    }
+    expect(flat(SECURITY)).toContain('does not prove what another member received')
   })
 
   it('is linked from the security section and from the first day, in both languages', () => {
