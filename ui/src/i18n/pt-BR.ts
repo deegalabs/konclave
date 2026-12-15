@@ -1536,7 +1536,7 @@ export const ptBR: Record<string, string> = {
   'receive.noVault': 'Nenhum cofre neste dispositivo.',
   'receive.historyTitle': 'Histórico do cofre',
   'receive.historyEmpty': 'Nada chegou ainda. Um depósito pode levar alguns minutos para aparecer; esta lista confere de novo sozinha.',
-  'receive.historyNote': 'Toda transação que este cofre fez ou recebeu desde a criação. Abra uma para ver os valores no explorador de blocos.',
+  'receive.historyNote': 'Toda transação que este cofre fez ou recebeu desde a criação. Abra uma para vê-la no explorador de blocos: ele mostra que a transação existe e em que bloco está, mas, num pagamento blindado, não os valores.',
   'receive.historyChecking': 'Consultando a rede…',
   'receive.historyChecked': 'Conferido às {time}',
   'receive.historyRetry': 'Não deu para conferir, tentando de novo…',
