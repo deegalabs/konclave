@@ -56,6 +56,10 @@ explicitly accepted.
 
 ## [Unreleased]
 
+### Changed
+
+- **The mainnet upgrade table has the NU8 row (ZIP 280: block 3,685,000, branch 0x42E13092).** The coordinator and the app read it to pause payments around the upgrade and to refuse a transaction made for the old rules past it; see `ui/CHANGELOG.md` and `helper-server/CHANGELOG.md` for what members see. The pinned Zcash crates do not know NU8 yet.
+
 ## [0.27.0] 2026-12-14
 
 > **Services deployed when this was cut (2026-12-14):** coordinator `1d51a21b`, relay `e5a3e83ea511b6d5`.

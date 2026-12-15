@@ -203,6 +203,8 @@ key and quorum of one (#590, #589), the branch tie (#1181) and the light-client 
 
 ### Changed
 
+- **Payments pause around the NU8 network upgrade (block 3,685,000) until the coordinator is updated for it.** From 192 blocks before the upgrade, a send or a payroll is refused before it is built (409, reason `hold`). From the upgrade block, the engine still builds for NU7, and the coordinator refuses that build before it publishes a signing request (409, reason `not_updated`), so no member signs a transaction the network refuses and nothing is broadcast. Nothing else changes: the engine, the wallets and the light servers are the same.
+
 - **The sealed viewing-key answer is a 500 when it cannot be written, never a plaintext answer.**
   The route that answers a device's viewing-key request with a sealed answer now returns a 500 that
   says it could not seal, if serialising the sealed answer fails. Before, that failure fell back to
