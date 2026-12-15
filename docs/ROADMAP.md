@@ -12,20 +12,23 @@ This file is the strategic history of the build. **The live roadmap is the one t
 at its GitHub issues, with their states read from GitHub by `scripts/roadmap-sync.mjs`. The sections
 below are kept as written at their dates.
 
-What shipped since the 0.23.0 entry below (the coordinator, the relay and the web app all run the
-v0.27.0 commit `f063376f` since 2026-12-14; `engine/versions.lock`, `CHANGELOG.md`):
+What shipped after 0.23.0 (the coordinator and the relay run the v0.27.0 commit `f063376f` since
+2026-12-14, recorded in `engine/versions.lock`; the web app was deployed from the same commit that
+day; each release's entries are in `CHANGELOG.md` and `ui/CHANGELOG.md`):
 
 - **0.24.0 and 0.25.0 (2026-11-23, 2026-11-25):** stricter shared server code and a stricter rule for
   the actions members sign; the device bounds the actions a payment may carry to what its spends and
   outputs need, and the saved-key check reads the vault's whole public package.
 - **0.26.0 (2026-11-30):** fixes to the signing room, to a device's record of what it signed, and to
-  how a backup file is read (the release notes give each one with its window).
+  how a backup file is read, and to what a device checks in a payment before it signs (the release
+  notes give each one with the dates it was open).
 - **0.27.0 (2026-12-14):** further checks before a restore relies on a backup; the browser signer
-  wipes its own signing nonces and DKG secrets; the fee estimate counts a payment from one note as
+  wipes its own signing nonces and DKG secrets, as a best effort (the release notes say what it does
+  not reach); the fee estimate counts a payment from one note as
   two actions (#918); a device whose seat did not register says so, with a Try again (#588); and
   fixes to the local bridge and to how the coordinator chooses among light-client servers.
 
-What is next is unchanged in order: our own defects first (#577, #567, #605), then measuring and
+What is next is unchanged: our own defects (#577, #567, #605), and, at the same time, measuring and
 designing the move of the viewing key off the coordinator (#516). A plan, not a promise.
 
 ---

@@ -311,7 +311,7 @@ not promise what we do not deliver.
   lost seat, or changing the members or the quorum of an existing vault (#154). *(Now shipped, no
   longer roadmap: the browser broadcast; on-device share persistence with sign-after-restore; and
   the installable desktop binary - Tauri, first released as **v0.2.0** on 2026-08-03, now
-  **v0.20.0**, a pre-release that is not code-signed or notarized and not yet validated on real
+  **v0.27.0**, a pre-release that is not code-signed or notarized and not yet validated on real
   per-platform hardware, so the website does not offer the download yet; see
   [ADR-0004](docs/adr/0004-local-http-bridge.md).)*
 

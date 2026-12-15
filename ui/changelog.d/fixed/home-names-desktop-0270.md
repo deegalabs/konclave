@@ -1,0 +1,1 @@
+- **The home page names the 0.27.0 desktop release.** It named 0.26.0 after 0.27.0 was published; it now names 0.27.0, and so do the README and the guide. Its download buttons stay inactive until each platform is validated (#212).

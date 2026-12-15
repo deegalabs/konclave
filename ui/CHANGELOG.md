@@ -40,14 +40,6 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
-### Fixed
-
-- **The home page links to the 0.27.0 desktop installers.** It named 0.26.0 after 0.27.0 was
-  published; it now names 0.27.0, and so do the README and the guide.
-- **The Roadmap page in the docs is brought up to 0.27.0.** It was last re-read on 20 November; it
-  now says what 0.27.0 changed for the fee estimate (#918) and for a seat that did not register after
-  an import (#588), and its issue states are read again from GitHub.
-
 ## [0.27.0] 2026-12-14
 
 ### Security

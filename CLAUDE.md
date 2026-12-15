@@ -740,8 +740,9 @@ out **sealed** to the vault's devices, with the plaintext path closing per vault
   since #744 (2026-10-30) `Cargo.lock` pins orchard 0.16.0 / pczt 0.10.0 / `zcash_client_backend`
   0.25.0 / `zcash_primitives` 0.31.0, the line `[deploy_build]` in `engine/versions.lock` records as
   deployed. On that line the coordinator now runs commit `f063376f` (v0.27.0, deployed 2026-12-14),
-  with the relay built from the same commit; the lock holds the deploy record and the hashes of the
-  record before it. This line named commit `aa778cd` (2026-10-31) until 2026-12-15, two deploys late.
+  with the relay built from the same commit; the lock holds the current deploy record and every
+  earlier one as comments. This line named commit `aa778cd` (2026-10-31) until 2026-12-15, twelve
+  deploys late.
   **What it replaced, and why that matters.** The released line had run in production from 2026-08-24
   to 2026-09-21, built from #259's branch. On 2026-09-21 the `cp` steps in `deploy/helper/README.md`
   copied from build directories that still held July builds and put the July engine back
