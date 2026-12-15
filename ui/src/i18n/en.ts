@@ -1543,7 +1543,7 @@ export const en: Record<string, string> = {
   'receive.noVault': 'No vault on this device.',
   'receive.historyTitle': 'Vault history',
   'receive.historyEmpty': 'Nothing has arrived yet. A deposit can take a few minutes to appear; this list checks again on its own.',
-  'receive.historyNote': 'Every transaction this vault has made or received since it was created. Open one to see the amounts on the block explorer.',
+  'receive.historyNote': 'Every transaction this vault has made or received since it was created. Open one to see it on the block explorer: it shows that the transaction exists and which block it is in, but, for a shielded payment, not the amounts.',
   'receive.historyChecking': 'Checking the network…',
   'receive.historyChecked': 'Last checked at {time}',
   'receive.historyRetry': 'Could not check, trying again…',

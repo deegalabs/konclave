@@ -69,6 +69,14 @@ describe('what the money-copy pass left', () => {
   it('the history does not say "on-chain"', () => {
     for (const k of ['receive.historyTitle', 'receive.historyNote']) for (const s of both(k)) expect(s, k).not.toMatch(/on-?chain/i)
   })
+  // #1303: for a shielded payment the explorer shows that the transaction exists and its block, not
+  // the amounts, as the guide says. The note sent members there for amounts it cannot show.
+  it('the history note does not promise amounts on the block explorer, and says what it does show', () => {
+    expect(en['receive.historyNote']).not.toMatch(/see the amounts/i)
+    expect(ptBR['receive.historyNote']).not.toMatch(/ver os valores/i)
+    expect(en['receive.historyNote']).toMatch(/which block it is in, but, for a shielded payment, not the amounts/)
+    expect(ptBR['receive.historyNote']).toMatch(/em que bloco está, mas, num pagamento blindado, não os valores/)
+  })
   it('the memo label is a label: who reads the memo is said under the field', () => {
     for (const s of both('payment.memoLabel')) expect(s.length).toBeLessThanOrEqual(30)
     const src = codeOf('screens/NewPayment.tsx')
