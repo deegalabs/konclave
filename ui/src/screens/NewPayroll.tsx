@@ -404,7 +404,9 @@ export default function NewPayroll() {
     // leaving a greyed button and a red line to find above it.
     if (anyBadTouched) return t('payroll.errFixRows')
     if (unvouched > 0) return t('payroll.blockUnvouched', { n: unvouched })
-    if (count === 0 || block === null) return null
+    // An empty draft closes Send too; say why, rather than leave a greyed button (#1214).
+    if (count === 0) return t('payroll.blockEmpty')
+    if (block === null) return null
     if (walletBusy && block === 'balance-unknown') return null
     // Still loading is not "could not be worked out" (see NewPayment).
     if (feeEstimate.state === 'loading' && block === 'fee-unknown') return null
@@ -638,6 +640,14 @@ export default function NewPayroll() {
 
           <div className="plf-act">
             <button className="btn ok" onClick={submit} disabled={!canSubmit} aria-describedby={[walletBusy && block === 'balance-unknown' ? 'payroll-busy' : null, blockMsg ? 'payroll-block' : null].filter(Boolean).join(' ') || undefined}>{busy ? t('payroll.sending') : t('payroll.submitBtn')}</button>
+            {/* The reason Send is closed sits here, beside the button it describes, inside the
+                sticky card (#1214): after the card it fell below the fold on a long sheet. Each
+                region stays mounted and the sentence swaps inside it, so a screen reader hears the
+                block appear, change and clear. The busy one names the wallet's gate, which fails
+                closed like the payment screen's. */}
+            <div role="status" id="payroll-busy">{walletBusy && <div className="hint plf-why">{t(bal ? 'wallet.busyKept' : 'wallet.busyBlocked')}</div>}</div>
+            <div role="status" id="payroll-block">{blockMsg && <div className="hint warn plf-why">{blockMsg}</div>}</div>
+            {error && <div className="hint err plf-why" role="alert">{error}</div>}
             {proposer && <span className="plf-note">{tr('payroll.pvApprovalValue', { proposer })}</span>}
           </div>
 
@@ -654,14 +664,7 @@ export default function NewPayroll() {
           </div>
         </div>
 
-        {/* Same reason as the payment screen: the gate fails closed, so name the block. Only once
-            there is a valid row - on an empty sheet the total is 0 and would always warn. */}
-        <div role="status" id="payroll-busy">{walletBusy && <div className="hint mt-sm">{t(bal ? 'wallet.busyKept' : 'wallet.busyBlocked')}</div>}</div>
-        {/* The region stays mounted and the sentence swaps inside it, so a screen reader hears the
-            block appear, change and clear. */}
-        <div role="status" id="payroll-block">{blockMsg && <div className="hint warn mt-sm">{blockMsg}</div>}</div>
         {uncheckedCount > 0 && <div className="hint mt-sm">{uncheckedCount === 1 ? t('payroll.copiedUncheckedOne') : t('payroll.copiedUnchecked', { n: uncheckedCount })}</div>}
-        {error && <div className="hint err mt-sm" role="alert">{error}</div>}
 
         {/* THE VEIL (tarja). It hides the VAULT's own figures - its balance, its history, its pending
             payments - so a glance at the screen does not read the treasury. It does not hide the

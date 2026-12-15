@@ -1,0 +1,1 @@
+- **New payroll says why Send is closed next to the button.** The summary card with Send stays at the bottom of the view, and the reason it was closed was written after the card, out of view on a long payroll. An empty draft closed it with no reason at all. The reason is now inside the card, beside the button it describes, and an empty draft says "Add a line to start" (#1214).
