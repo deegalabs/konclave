@@ -1164,13 +1164,14 @@ export const ptBR: Record<string, string> = {
   'signing.againBody': 'Este aparelho já assinou uma tentativa anterior deste pagamento. Se aquela tentativa sair, assinar de novo pode pagá-lo duas vezes: {amt} ZEC uma segunda vez. Faça isso só se o livro não mostrar o pagamento como enviado.',
   'signing.againUntil': 'Até por volta de {when}, este aparelho trata a tentativa anterior como capaz de chegar à rede (a própria rede desiste dela antes). Esperar até lá é o caminho seguro. Depois disso, este aparelho ainda pergunta antes de assinar este pagamento de novo.',
   // RASCUNHO (#638), para o mantenedor aprovar antes do merge. Uma atualizacao da rede esta por tras de cada
-  // um dos proximos textos. Com a linha do NU8 na versao, upgradeHold e coordinatorNotUpdated podem aparecer;
-  // os outros dependem do teto por epoca, desligado ate o motor informar a proxima atualizacao.
+  // um dos proximos textos. Com a linha do NU8 na versao, upgradeHold, upgradeHoldCrossing,
+  // coordinatorNotUpdated e signing.againUntilEpoch podem aparecer; needsNewSignature e fundsHeldUntil
+  // dependem do teto por epoca do coordenador, desligado ate o motor informar a proxima atualizacao.
   'signing.againUntilEpoch': 'Uma transação anterior deste pagamento só pode ser minerada até o bloco {block} (por volta de {when}). Se ela for minerada antes, assinar de novo paga este pagamento duas vezes. Esperar até lá é o caminho seguro.',
   'signing.againNoTime': 'Este aparelho não sabe dizer quando a tentativa anterior deixa de poder chegar à rede. Confira o livro antes de assinar de novo.',
   'error.needsNewSignature': 'Este pagamento precisa de uma nova assinatura: a rede foi atualizada antes de a tentativa anterior ser minerada. Seu voto continua valendo; você vai precisar assinar de novo.',
   'error.fundsHeldUntil': 'Este pagamento precisa de uma nova assinatura, e a rede mantém os fundos reservados até o bloco {height}. Ele pode ser enviado de novo depois disso.',
-  'error.upgradeHold': 'A rede vai ser atualizada em breve, e os pagamentos ficam em pausa em torno do bloco da atualização. Nada foi montado. Seu voto continua valendo; você vai precisar assinar de novo quando o coordenador for atualizado para a atualização da rede.',
+  'error.upgradeHold': 'A rede vai ser atualizada em breve, e os pagamentos ficam em pausa em torno do bloco da atualização. Nada foi montado. Seu voto continua valendo; você vai precisar assinar de novo quando o coordenador estiver pronto para a nova versão da rede.',
   'error.upgradeHoldCrossing': 'Este pagamento move fundos entre pools e poderia ficar preso na rede durante a atualização. Envie depois da atualização; nada foi montado.',
   'error.coordinatorNotUpdated': 'O coordenador ainda não foi atualizado para a atualização da rede. Nada foi assinado nem enviado. Seu voto continua valendo até a proposta expirar (72 horas); você vai precisar assinar de novo quando o pagamento puder ser montado.',
   'signing.againChecked': 'Conferi o livro: este pagamento não aparece como enviado.',

@@ -1168,8 +1168,9 @@ export const en: Record<string, string> = {
   'signing.againBody': 'This device already signed an earlier attempt at this payment. If that attempt goes out, signing again could pay it twice: {amt} ZEC a second time. Do this only if the book does not show the payment as sent.',
   'signing.againUntil': 'Until about {when}, this device treats the earlier attempt as able to reach the network (the network itself gives up on it earlier). Waiting until then is the safe choice. After that, this device still asks before it signs this payment again.',
   // DRAFT (#638), for the maintainer to approve before merge. A network upgrade is behind each of the next
-  // texts. With the NU8 row in the build, upgradeHold and coordinatorNotUpdated can appear; the others
-  // need the epoch cap, which stays off until the engine reports the next upgrade.
+  // texts. With the NU8 row in the build, upgradeHold, upgradeHoldCrossing, coordinatorNotUpdated and
+  // signing.againUntilEpoch can appear; needsNewSignature and fundsHeldUntil need the coordinator's
+  // epoch cap, which stays off until the engine reports the next upgrade.
   'signing.againUntilEpoch': 'An earlier transaction for this payment can only be mined until block {block} (about {when}). If it is mined first, signing again pays this payment twice. Waiting until then is the safe choice.',
   'signing.againNoTime': 'This device cannot tell when the earlier attempt stops being able to reach the network. Check the book before signing again.',
   'error.needsNewSignature': 'This payment needs a new signature: the network upgraded before the earlier attempt was mined. Your vote stands; you will be asked to sign again.',

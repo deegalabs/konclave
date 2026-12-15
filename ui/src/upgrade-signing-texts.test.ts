@@ -30,6 +30,6 @@ describe('the upgrade refusals say the vote stands and the signature is asked ag
   // the upgrade block a coordinator on crates without the upgrade refuses every build (not_updated).
   it('the hold text is the founder\'s sentence', () => {
     expect(en['error.upgradeHold']).toContain('Your vote stands; you will be asked to sign again once the coordinator is updated for the upgrade.')
-    expect(ptBR['error.upgradeHold']).toContain('Seu voto continua valendo; você vai precisar assinar de novo quando o coordenador for atualizado para a atualização da rede.')
+    expect(ptBR['error.upgradeHold']).toContain('Seu voto continua valendo; você vai precisar assinar de novo quando o coordenador estiver pronto para a nova versão da rede.')
   })
 })

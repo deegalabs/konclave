@@ -53,6 +53,6 @@ describe('the errors a member reads around the upgrade', () => {
     expect(en['error.upgradeHold']).not.toMatch(/after the upgrade/)
     expect(ptBR['error.upgradeHold']).not.toMatch(/depois da atualização/)
     expect(en['error.upgradeHold']).toMatch(/once the coordinator is updated/)
-    expect(ptBR['error.upgradeHold']).toMatch(/quando o coordenador for atualizado/)
+    expect(ptBR['error.upgradeHold']).toMatch(/quando o coordenador estiver pronto/)
   })
 })
