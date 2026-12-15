@@ -1176,7 +1176,7 @@ export const en: Record<string, string> = {
   'error.needsNewSignature': 'This payment needs a new signature: the network upgraded before the earlier attempt was mined. Your vote stands; you will be asked to sign again.',
   'error.fundsHeldUntil': 'This payment needs a new signature, and the network keeps its funds reserved until block {height}. It can be sent again after that.',
   'error.upgradeHold': 'The network is about to upgrade, so payments are paused around the upgrade block. Nothing was built. Your vote stands; you will be asked to sign again once the coordinator is updated for the upgrade.',
-  'error.upgradeHoldCrossing': 'This payment moves funds between pools and could be held by the network across the upgrade. Send it after the upgrade; nothing was built.',
+  'error.upgradeHoldCrossing': 'This payment moves funds between pools and could be held by the network across the upgrade. Send it after the upgrade; nothing was signed or sent.',
   'error.coordinatorNotUpdated': 'The coordinator has not been updated for the network upgrade yet. Nothing was signed or sent. Your vote stands until the proposal expires (72 hours); you will be asked to sign again when the payment can be built.',
   'signing.againChecked': 'I checked the book: this payment does not show as sent.',
   'signing.againLapsedBody': 'This device already signed an earlier attempt at this payment. By this device\'s clock it cannot go out after block {block}, but the device cannot tell whether it went out before then. If it did, signing again pays {amt} ZEC a second time.',

@@ -1172,7 +1172,7 @@ export const ptBR: Record<string, string> = {
   'error.needsNewSignature': 'Este pagamento precisa de uma nova assinatura: a rede foi atualizada antes de a tentativa anterior ser minerada. Seu voto continua valendo; você vai precisar assinar de novo.',
   'error.fundsHeldUntil': 'Este pagamento precisa de uma nova assinatura, e a rede mantém os fundos reservados até o bloco {height}. Ele pode ser enviado de novo depois disso.',
   'error.upgradeHold': 'A rede vai ser atualizada em breve, e os pagamentos ficam em pausa em torno do bloco da atualização. Nada foi montado. Seu voto continua valendo; você vai precisar assinar de novo quando o coordenador estiver pronto para a nova versão da rede.',
-  'error.upgradeHoldCrossing': 'Este pagamento move fundos entre pools e poderia ficar preso na rede durante a atualização. Envie depois da atualização; nada foi montado.',
+  'error.upgradeHoldCrossing': 'Este pagamento move fundos entre pools e poderia ficar preso na rede durante a atualização. Envie depois da atualização; nada foi assinado nem enviado.',
   'error.coordinatorNotUpdated': 'O coordenador ainda não foi atualizado para a atualização da rede. Nada foi assinado nem enviado. Seu voto continua valendo até a proposta expirar (72 horas); você vai precisar assinar de novo quando o pagamento puder ser montado.',
   'signing.againChecked': 'Conferi o livro: este pagamento não aparece como enviado.',
   'signing.againLapsedBody': 'Este aparelho já assinou uma tentativa anterior deste pagamento. Pelo relógio do aparelho, ela não pode mais sair depois do bloco {block}, mas o aparelho não sabe dizer se ela saiu antes disso. Se saiu, assinar de novo paga {amt} ZEC uma segunda vez.',
