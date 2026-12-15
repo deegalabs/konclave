@@ -228,20 +228,20 @@ zcash_client_backend = "0.24.0-rc.1"
 # engine is not a binary swap (deploy/helper/README.md, "the upgrade is one-way").
 # The `konclave` bridge is not part of the helper image, so it has no entry here.
 [deploy_build]
-date        = "2026-11-25"
-commit      = "1d51a21b"
+date        = "2026-12-14"
+commit      = "f063376f"
 line        = "released crates.io (pczt 0.10.0 / zcash_client_backend 0.25.0 / zcash_primitives 0.31.0 / zcash_protocol 0.11.0, NU7 at 3,543,405)"
 
 [[deploy_binary]]
 name   = "konclave-signer"
-sha256 = "6d8f62b1cc4fd7588e633e157fa844d9f600c320e5fc75c1a964736382aff1f7"
-bytes  = 8362656
-role   = "FROST<->PCZT bridge: extract shielded sighash + per-spend randomizers; inject the aggregate signature (pool-aware: Orchard pre-NU6.3, Ironwood post-NU6.3); builds the vault's transactions from the fewest notes (build-payroll); built from commit 1d51a21b (v0.25.0)"
+sha256 = "7357f958a51158bcbb45a26b0407b478c022daaa0d2fcec2a4fb03cb75b48613"
+bytes  = 8374048
+role   = "FROST<->PCZT bridge: extract shielded sighash + per-spend randomizers; inject the aggregate signature (pool-aware: Orchard pre-NU6.3, Ironwood post-NU6.3); builds the vault's transactions from the fewest notes (build-payroll); built from commit f063376f (v0.27.0)"
 
 [[deploy_binary]]
 name   = "helper-server"
-sha256 = "985dc8d4f3181816e470954e2c50a6e64dc6f859cff31bbdf683aad71c621e7a"
-bytes  = 4325648
+sha256 = "1f85cc72a5876de9c4930518cc0121945c81e61283815a172533668d231087b6"
+bytes  = 4378360
 role   = "hosted BLIND helper (ADR-0006 Rung A): registers a vault by group key, keeps a view-only wallet, builds/proves/broadcasts while the browsers sign. Never receives, derives, or stores a share"
 
 # The external tools used alongside them in the helper image. zcash-devtool is the NU7 build recorded
@@ -259,7 +259,22 @@ sha256 = "27f58e7ceb6aa0405cc3d6e0947f999c21d1157206401b24fb71faddb02be5f1"
 bytes  = 2793296
 role   = "register: derive the Orchard address + UFVK from the group key (`generate --ak`)"
 
-# The current [deploy_build] is the coordinator of v0.25.0, commit 1d51a21b: the merge commit of #1127
+# The current [deploy_build] is the coordinator of v0.27.0, commit f063376f: the merge commit of #1299
+# (staging -> main, tagged v0.27.0), built on 2026-12-14 from a clean worktree at that commit and deployed to
+# production on 2026-12-14 at about 23:30 UTC on the maintainer's word (Railway deployment 4c3e1f96; `/api/health`
+# reports f063376f, built 2026-12-14T23:08:56Z, client.creation 4) after a volume backup (2026-12-14 20:12 BRT,
+# 1.34 GB) (boot: 8 vaults, 0 held, 0 unreadable; fee switch OFF). helper-server and konclave-signer are NEW, both
+# from that commit; zcash-devtool and zcash-sign are unchanged. The deploy folder's Dockerfile (sha256 a98d77fd…)
+# and entrypoint.sh (sha256 a7fdde14…) are unchanged. The sha256 above are those of the files in the deploy folder
+# (`sha256sum -c` before the `railway up`); inside the running container the four sizes were read by `stat` and
+# match. The relay was redeployed from the same commit (Railway deployment aa414524, between 23:14 and 23:31 UTC)
+# and reports source_digest 245cfd461bec2828. Confirmed by a mainnet payment from production
+# (txid 2533f47ee1bf00172e165649409d273669a719468725fe086bd36865fefcc249, block 3,677,560, v6, fee 2,000).
+# PREVIOUS DEPLOY RECORD (v0.25.0, commit 1d51a21b, 2026-11-25), kept as comments: helper-server sha256
+# 985dc8d4f3181816e470954e2c50a6e64dc6f859cff31bbdf683aad71c621e7a, 4325648 bytes; konclave-signer sha256
+# 6d8f62b1cc4fd7588e633e157fa844d9f600c320e5fc75c1a964736382aff1f7, 8362656 bytes; zcash-devtool and zcash-sign
+# the same as today. Its own record read:
+# The [deploy_build] then was the coordinator of v0.25.0, commit 1d51a21b: the merge commit of #1127
 # (staging -> main, tagged v0.25.0), built on 2026-11-25 from a clean worktree at that commit and deployed to
 # production on 2026-11-25 at about 21:25 UTC on the maintainer's word (Railway deployment 6325eb34; `/api/health`
 # reports 1d51a21b, built 2026-11-25T21:18:59Z, client.creation 4) after a volume backup (2026-11-25 18:17 BRT,
