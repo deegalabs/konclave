@@ -13,9 +13,9 @@
 //! * the BOOT CHECK of the table's A against the engine's, which decides whether `settle` may call a
 //!   transaction dead because of an upgrade at all.
 //!
-//! On mainnet's table today the latest row is NU7 (A = 3,543,405, passed on 2026-11-06), which has
-//! no later row: for a transaction on NU7 the first and third have no A to act on, and they act again
-//! once the next upgrade's row is added.
+//! On mainnet's table the latest row is NU8 (A = 3,685,000, ZIP 280), after NU7 (3,543,405). The pinned
+//! crates do not know NU8, so the first two act: the hold before A, and the branch check refuses the
+//! engine's NU7 build from A. The boot check keeps the cap off (see `read_engine_activation`).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,8 +36,8 @@ pub const BUILD_PROVE_SECS: i64 = 600;
 pub const MINING_SECS: i64 = 600;
 /// DEFAULT, for Daniel to confirm: blocks before the upgrade from which no new crossing is built.
 /// A crossing's note stays reserved by the wallet until its long expiry (weeks), whatever its branch,
-/// so a crossing that is caught by the upgrade holds its funds; 288 blocks is about six hours at
-/// 75 s, covering the ceremony and mining with room to spare.
+/// so a crossing that is caught by the upgrade holds its funds; 288 blocks is two hours at 25 s (it
+/// was six hours at 75 s), covering the ceremony and mining with room to spare.
 pub const K_CROSSING: u32 = 288;
 
 /// `K`: blocks before the upgrade from which no new ordinary payment is built (beyond its own
@@ -287,9 +287,9 @@ pub const ENGINE_ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_
 /// observation of the chain. Before the cap may turn on, `Dead { by_epoch }` must also need the
 /// branch the chain reports (lightwalletd's `consensusBranchId`, read by the same backend as
 /// `settle_wallet`) to be the next row's. A postponed activation otherwise passes this check.
-/// Also for that PR: the local bridge (`orchestrate_send`, `send.rs`) builds with no hold, no branch
-/// check and no attempt record, and `check_cap` asks for the row after NU6.3 by name, so a third row
-/// would be confirmed against the wrong height.
+/// Still open: the local bridge (`orchestrate_send`, `send.rs`) builds with no hold, no branch check and
+/// no attempt record, and `check_cap` asks for the row after NU6.3 by name, so with the NU8 row it
+/// compares NU7's height (the engine reports none, so the cap stays off either way).
 pub fn read_engine_activation(konclave_signer: &Path) -> Option<u32> {
     read_engine_activation_within(konclave_signer, ENGINE_ANSWER_WITHIN)
 }

@@ -801,7 +801,7 @@ fn live_gate<'a>(tip: &'a dyn Fn() -> Result<u64, ToolError>) -> EpochGate<'a> {
 }
 
 /// [`net_prepare_send_with`] against a given epoch gate, so the hold and the branch check can be
-/// driven with a table that has a later upgrade, which mainnet's does not yet.
+/// driven with a test table of its own.
 pub fn net_prepare_send_gated<T: Transport>(
     sc: &SendConfig,
     plan: &SpendPlan,

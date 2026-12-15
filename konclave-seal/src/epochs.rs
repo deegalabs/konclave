@@ -186,7 +186,9 @@ pub const NU7: u32 = 0x7719_0ad9;
 /// The consensus branch of NU8 (ZIP 280): a row of MAINNET at the height ZIP 280 sets
 /// (3,685,000). The pinned `zcash_protocol` (0.11.0) does not know NU8, so the engine builds for NU7
 /// past that height; the coordinator's build hold and branch check read this row and refuse such a
-/// build before anyone signs it, and the device refuses an NU7 header past the height.
+/// build before anyone signs it, and the device refuses an NU7 header once its clock puts the chain past
+/// the height with its slack (about 11 hours after the block at 25 s), and from this row counts an
+/// earlier NU7 attempt as unminable from the height.
 /// orchestrator/tests/chain_crates_drift.rs exempts this row only until a crate carries NU8.
 pub const NU8: u32 = 0x42e1_3092;
 
