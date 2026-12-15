@@ -40,7 +40,7 @@ They were not moved: rewriting history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
-Production runs commit 1d51a21b (v0.25.0) since 2026-11-25 at about 21:25 UTC, so every entry in this
+Production runs commit f063376f (v0.27.0) since 2026-12-14 at about 23:30 UTC, so every entry in this
 section is live from then at the latest.
 
 ### Security

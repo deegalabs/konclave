@@ -8,12 +8,13 @@ export type RefState = 'open' | 'closed' | 'not-planned' | 'draft' | 'merged' | 
 export type RefInfo = { title: string; state: RefState }
 
 /** The day GitHub was read (its own Date header, UTC). Not the day the step texts were re-read. */
-export const REFS_AS_OF = {"iso":"2026-11-30","pt-BR":"30 de novembro de 2026","en":"30 November 2026"}
+export const REFS_AS_OF = {"iso":"2026-12-15","pt-BR":"15 de dezembro de 2026","en":"15 December 2026"}
 
 export const REF_INFO: Record<string, RefInfo> = {
   "issue:638": {"title":"Carry NU7 in the engine before it activates on mainnet: the consensus branch id changes","state":"closed"},
   "pull:701": {"title":"feat: NU7 groundwork, the epoch rules in one place, inert until the next row (#638)","state":"merged"},
   "issue:847": {"title":"ZIP 2009: pay the lower fee from block 3,590,000","state":"closed"},
+  "issue:918": {"title":"The fee estimate assumes 3 actions for a single payment, which now costs 2","state":"closed"},
   "issue:575": {"title":"An approval planted while a vault took unsigned writes keeps counting after it requires signatures","state":"closed"},
   "issue:577": {"title":"A member can claim a colleague's unclaimed seat, and then vote as them","state":"open"},
   "issue:567": {"title":"Bind each approval to the content it approves, and have the device check it before signing","state":"open"},
@@ -21,7 +22,7 @@ export const REF_INFO: Record<string, RefInfo> = {
   "issue:516": {"title":"Prove on the device: remove the viewing key from the server, and measure what it costs","state":"open"},
   "issue:583": {"title":"Remember whether this device has a backup, and show the vault's address only once it has one","state":"open"},
   "issue:584": {"title":"Check a backup file on this device without importing it","state":"open"},
-  "issue:588": {"title":"A failure to register the seat after import is only logged to the console","state":"open"},
+  "issue:588": {"title":"A failure to register the seat after import is only logged to the console","state":"closed"},
   "issue:214": {"title":"Export / import your vault: cross-backend (helper ↔ local-first / desktop / frost-client)","state":"open"},
   "issue:309": {"title":"Tell the 'if you lose your device' story at the four moments it matters","state":"open"},
   "issue:58": {"title":"Wire RTS social recovery + inheritance into a live vault UI","state":"open"},

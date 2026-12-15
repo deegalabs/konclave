@@ -1,1 +1,0 @@
-- **The shared vault module gains a check that a backup uses before a restore relies on it** (#1224). The full account is published with the disclosure of this fix.

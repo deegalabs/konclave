@@ -133,6 +133,7 @@ describe('stripComments', () => {
       'release-notes-shared.test.ts': 'CHANGELOG files',
       'release-pages.dom.test.tsx': 'CHANGELOG files',
       'net-room.test.ts': 'raw bytes, for control characters',
+      'vector-sources.test.ts': 'test vectors, their NOTES.md and the viewing key list',
       'wasm-pkg-freshness.test.ts': 'Rust source and generated declarations',
       'wasm-write-actions.test.ts': 'the WASM binary and Rust source',
       'wasm-bridge.test.ts': 'the WASM binary and test vectors',
