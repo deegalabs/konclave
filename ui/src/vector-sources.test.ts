@@ -46,7 +46,7 @@ describe('every committed vector says where it came from', () => {
   })
 
   it('the signer folder holds byte-identical copies, as its NOTES.md says', () => {
-    const [wasm, signer] = VECTOR_DIRS as string[]
+    const [wasm, signer] = VECTOR_DIRS as [string, string]
     for (const f of readdirSync(join(ROOT, signer)).filter((f) => f !== 'NOTES.md')) {
       expect(readFileSync(join(ROOT, signer, f)).equals(readFileSync(join(ROOT, wasm, f))), f).toBe(true)
     }
@@ -76,6 +76,7 @@ describe('a viewing key literal is only where the reviewed list says', () => {
   it('a second key in a listed file is refused: the list names keys, not files', () => {
     const list = allowlist()
     const e = list[0]
+    if (!e) throw new Error(`${ALLOWLIST} is empty`)
     const d = mkdtempSync(join(tmpdir(), 'ufvk-'))
     dirs.push(d)
     const src = readFileSync(join(ROOT, e.file), 'utf8')
