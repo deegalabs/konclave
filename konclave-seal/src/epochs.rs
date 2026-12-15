@@ -8,8 +8,7 @@
 //! coordinator's send record and its build hold, and the signer. The two sides differ only in the
 //! height they feed in (the device its clock's window, the coordinator the chain tip).
 //!
-//! The mainnet table has three rows, NU6.3, NU7 and NU8 (NU8 at its ZIP 280 height, which
-//! `zcash_protocol` 0.12.0 carries). A row is added the day an upgrade's activation height is decided; a branch with no
+//! The mainnet table has three rows, NU6.3, NU7 and NU8 (NU8 at its ZIP 280 height). A row is added the day an upgrade's activation height is decided; a branch with no
 //! later row has no cap, and its rule reduces to what the device and the coordinator did before (`expiry + REORG_MARGIN`).
 //!
 //! Test tables (with a later row) are defined by the tests that need them, never here.
@@ -185,8 +184,10 @@ pub struct FeeEra {
 pub const NU7: u32 = 0x7719_0ad9;
 
 /// The consensus branch of NU8 (ZIP 280): a row of MAINNET at the height ZIP 280 sets
-/// (3,685,000), the one `zcash_protocol` 0.12.0 carries. The coordinator reads it from the crate and
-/// the device from this table; orchestrator/tests/chain_crates_drift.rs holds the two together.
+/// (3,685,000). The pinned `zcash_protocol` (0.11.0) does not know NU8, so the engine builds for NU7
+/// past that height; the coordinator's build hold and branch check read this row and refuse such a
+/// build before anyone signs it, and the device refuses an NU7 header past the height.
+/// orchestrator/tests/chain_crates_drift.rs exempts this row only until a crate carries NU8.
 pub const NU8: u32 = 0x42e1_3092;
 
 /// Mainnet. NU6.3 activated at block 3,428,143. NU7 (#638) activated at block 3,543,405
@@ -215,11 +216,11 @@ pub const MAINNET: Table = Table {
             spacing_s: 25,
             expiry_delta: 120,
         },
-        // NU8 (ZIP 280, branch 0x42E13092), at the height ZIP 280 sets, the one `zcash_protocol` 0.12.0
-        // carries; orchestrator/tests/chain_crates_drift.rs fails if the two ever differ. The
+        // NU8 (ZIP 280, branch 0x42E13092), at the height ZIP 280 sets; the pinned crates do not carry
+        // it yet (see `NU8`), so this row is what pauses payments around the upgrade. The
         // format is v6 with the same group id (ZIP 280: v5 and v6 stay valid; `TxVersion::suggested_for_branch`
         // gives v6, ZIP 248 says use the oldest valid one), blocks stay 25 s, and the ordinary expiry is
-        // `default_tx_expiry_delta(Nu8)` = `NU7_DEFAULT_TX_EXPIRY_DELTA` = 120 (librustzcash 5cb957bc).
+        // `default_tx_expiry_delta(Nu8)` = `NU7_DEFAULT_TX_EXPIRY_DELTA` = 120 (librustzcash's NU8 line).
         Epoch {
             activation_height: 3_685_000,
             branch_id: NU8,
@@ -1009,13 +1010,12 @@ mod tests {
         assert!(MAINNET.header_may_be_mined(NU7, hi + 120, lo, hi));
     }
 
-    // NU8 (ZIP 280) on mainnet. The height is the one ZIP 280 sets (3,685,000), also in `zcash_protocol`
-    // 0.12.0: an oracle written out here, so a change to the row fails this test, and the drift test in
-    // the orchestrator fails if the crate and the row disagree.
+    // NU8 (ZIP 280) on mainnet. The height is the one ZIP 280 sets (3,685,000): an oracle written out
+    // here, so a change to the row fails this test.
     const NU8_HEIGHT: u32 = 3_685_000;
 
     #[test]
-    fn the_mainnet_table_ends_in_the_nu8_row_at_the_proposed_height() {
+    fn the_mainnet_table_ends_in_the_nu8_row_at_its_zip_280_height() {
         assert_eq!(MAINNET.epochs.len(), 3);
         // ZIP 280 / ZIP 248: v6 stays valid after NU8 and is what librustzcash suggests for the branch
         // (`TxVersion::suggested_for_branch`), with the same group id; 25 s blocks (ZIP 218 is unchanged)

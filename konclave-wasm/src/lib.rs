@@ -6346,7 +6346,7 @@ pub mod pczt_bridge {
             MAINNET.anchor.unix + 25 * (NU8_TEST_HEIGHT - MAINNET.anchor.height) as i64;
 
         #[test]
-        fn nu8_is_branch_0x42e13092_and_a_mainnet_row_at_the_proposed_height() {
+        fn nu8_is_branch_0x42e13092_and_a_mainnet_row_at_its_zip_280_height() {
             let nu8 = konclave_seal::epochs::NU8;
             assert_eq!(nu8, 0x42E1_3092, "ZIP 280");
             assert_eq!(
