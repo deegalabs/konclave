@@ -5615,6 +5615,7 @@ pub mod pczt_bridge {
             epochs: MAINNET.epochs,
             fees: MAINNET.fees,
             anchor: NU63_ANCHOR,
+            seen_through: MAINNET.seen_through,
         };
         /// What the device read before NU7's row existed: the NU6.3 row alone, with the NU6.3 anchor.
         /// The tests that pin the behaviour that did not change (the pinned window, the turning point of
@@ -5624,6 +5625,7 @@ pub mod pczt_bridge {
             epochs: &[MAINNET.epochs[0]],
             fees: MAINNET.fees,
             anchor: NU63_ANCHOR,
+            seen_through: u32::MAX,
         };
         /// A record entry of an NU6.3 transaction, as every record written so far is.
         fn signed(sighash: &str, expiry: u32) -> SignedTx {
@@ -5853,6 +5855,7 @@ pub mod pczt_bridge {
                     epochs: e,
                     fees: PRE_NU7.fees,
                     anchor,
+                    seen_through: u32::MAX,
                 },
                 T_ANCHOR,
             )
@@ -6165,6 +6168,7 @@ pub mod pczt_bridge {
                 height: 3_428_143,
                 unix: T_ANCHOR,
             },
+            seen_through: u32::MAX,
         };
         /// The clock at which block A_TEST is estimated.
         fn t_a() -> i64 {
@@ -6340,6 +6344,7 @@ pub mod pczt_bridge {
             ],
             fees: MAINNET.fees,
             anchor: MAINNET.anchor,
+            seen_through: u32::MAX,
         };
         /// The clock at which NU8_TEST_HEIGHT is estimated: 25 s a block from MAINNET's anchor (the NU7 block).
         const T_NU8: i64 =
@@ -6376,6 +6381,49 @@ pub mod pczt_bridge {
             check_header(&MAINNET, &hdr(nu8, b.est + 100), after).unwrap();
             let e = check_header(&MAINNET, &hdr(NU7_MAIN, b.est + 100), after).unwrap_err();
             assert!(e.starts_with("[network]"), "{e}");
+        }
+
+        #[test]
+        fn a_scheduled_upgrade_does_not_end_an_earlier_attempt_in_the_sign_twice_guard() {
+            // An NU7 crossing this device signed before NU8, with the long ZIP 318 expiry. NU8 is a row
+            // of the table but no measured block of this build is past it: whether it activated is not
+            // known here, so the attempt stays counted until its own expiry and a new transaction for
+            // the same approval is a second one, which warns, however late the clock is.
+            const CROSSING_EXPIRY: u32 = 3_836_160;
+            let first = SignedTx {
+                sighash: "aa".repeat(32),
+                expiry: CROSSING_EXPIRY,
+                branch: NU7_MAIN,
+            };
+            let t_act =
+                MAINNET.anchor.unix + 25 * i64::from(NU8_MAIN_HEIGHT - MAINNET.anchor.height);
+            for now in [t_act, t_act + 86_400, t_act + 3 * 86_400] {
+                match approval_decision(
+                    &MAINNET,
+                    std::slice::from_ref(&first),
+                    &"bb".repeat(32),
+                    now,
+                ) {
+                    ApprovalDecision::Second {
+                        first_expiry,
+                        by_epoch,
+                        until_height,
+                        ..
+                    } => {
+                        assert_eq!(first_expiry, CROSSING_EXPIRY);
+                        assert!(!by_epoch, "a scheduled upgrade ends nothing");
+                        assert_eq!(until_height, None);
+                    }
+                    other => panic!("at {now}: {other:?}, the earlier attempt must still count"),
+                }
+            }
+            // The screen's time is the attempt's own expiry, not the upgrade.
+            let at = lapses_at(&MAINNET, CROSSING_EXPIRY, NU7_MAIN).expect("a time");
+            assert!(MAINNET.height_bounds(at).lo > CROSSING_EXPIRY);
+            // The header check still reads the scheduled row: an NU7 header is refused three days after.
+            let after = t_act + 3 * 86_400;
+            let b = MAINNET.height_bounds(after);
+            assert!(check_header(&MAINNET, &hdr(NU7_MAIN, b.est + 100), after).is_err());
         }
 
         #[test]
@@ -6848,6 +6896,7 @@ pub mod pczt_bridge {
                     accepts: &[1_000],
                 }],
                 anchor: MAINNET.anchor,
+                seen_through: MAINNET.seen_through,
             };
             let e = read_payment_with(
                 &NEW_ONLY,
@@ -6876,6 +6925,7 @@ pub mod pczt_bridge {
                     },
                 ],
                 anchor: MAINNET.anchor,
+                seen_through: MAINNET.seen_through,
             };
             let e = read_payment_with(
                 &LATER_ERA,

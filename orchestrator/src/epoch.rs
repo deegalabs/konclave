@@ -347,6 +347,7 @@ pub(crate) mod test_table {
         epochs: &[konclave_seal::epochs::MAINNET.epochs[0]],
         anchor: konclave_seal::epochs::MAINNET.anchor,
         fees: konclave_seal::epochs::MAINNET.fees,
+        seen_through: u32::MAX,
     };
 
     pub const NU7: u32 = 0x7719_0ad9;
@@ -375,6 +376,7 @@ pub(crate) mod test_table {
             unix: 1_785_247_643,
         },
         fees: konclave_seal::epochs::MAINNET.fees,
+        seen_through: u32::MAX,
     };
 
     /// A clock reading at which `table.height_at` gives `height`: the smallest such second.

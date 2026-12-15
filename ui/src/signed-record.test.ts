@@ -195,14 +195,17 @@ describe('an NU6.3 record that outlives the NU7 upgrade (#638)', () => {
 })
 
 describe('an NU7 record that outlives the NU8 upgrade (ZIP 280)', () => {
-  it('ends at the block before the activation (ZIP 280), 3,684,999, not at its own expiry', async () => {
+  // NU8 is scheduled in this build, not seen on the network: it must not end the earlier attempt,
+  // or a second transaction could be signed while the first can still be mined.
+  it('counts to its own expiry, not to the block before the scheduled activation', async () => {
     const s = memory()
     await recordSigned(s, 'v1', 'p1', A, ALIVE, NU7_BRANCH)
     const d = await decideFor(s, 'v1', 'p1', B)
     expect(d.kind).toBe('second')
     if (d.kind !== 'second') return
-    expect(d.byEpoch).toBe(true)
-    expect(d.untilHeight).toBe(3_684_999)
+    expect(d.byEpoch).toBe(false)
+    expect(d.untilHeight).toBeNull()
+    expect(d.firstExpiry).toBe(ALIVE)
   })
 })
 

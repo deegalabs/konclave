@@ -1521,6 +1521,7 @@ mod tests {
             height: 3_428_143,
             unix: 1_785_247_643,
         },
+        seen_through: u32::MAX,
     };
 
     /// The clock of every test of the send path that is not about the clock: that table's anchor

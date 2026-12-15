@@ -40,6 +40,7 @@ fn testnet_rules(expiry: u32) -> NetworkRules {
             height: expiry - 130,
             unix: ANCHOR_UNIX,
         },
+        seen_through: u32::MAX,
     }
 }
 
