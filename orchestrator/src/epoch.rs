@@ -52,7 +52,7 @@ pub fn k_blocks(spacing_s: i64) -> u32 {
 /// What a member is told (drafts: the in-app wording is Daniel's to approve). Each is short enough
 /// for the screen to show verbatim, and carries the `epoch` reason so the app words it itself.
 pub const HOLD_TEXT: &str =
-    "the network is upgrading; this payment can be sent once the upgrade block is mined";
+    "the network is upgrading; payments are paused and resume once the coordinator is updated for it";
 pub const CROSSING_HOLD_TEXT: &str =
     "this payment moves funds between pools and would be held by the network across the upgrade; send it after the upgrade";
 pub const NOT_UPDATED_TEXT: &str = "the coordinator has not been updated for the network upgrade";
@@ -623,6 +623,17 @@ mod tests {
             3_500_041
         )
         .is_err());
+    }
+
+    #[test]
+    fn the_hold_text_ties_the_end_of_the_pause_to_the_coordinator_not_the_block() {
+        // Past the upgrade block, a coordinator still on the old crates refuses every build
+        // (not_updated), so "once the upgrade block is mined" would be false.
+        assert!(!HOLD_TEXT.contains("upgrade block is mined"), "{HOLD_TEXT}");
+        assert!(
+            HOLD_TEXT.contains("once the coordinator is updated"),
+            "{HOLD_TEXT}"
+        );
     }
 
     #[test]
