@@ -402,6 +402,10 @@ mod tests {
     use super::*;
     use konclave_seal::epochs::MAINNET;
 
+    /// NU8's mainnet height, an oracle written out here (the zips#1569 proposal): the real table.
+    const NU8_A: u64 = 3_685_000;
+    const NU8: u32 = konclave_seal::epochs::NU8;
+
     #[test]
     fn k_is_the_ceremony_ceiling_plus_build_and_mining_in_blocks() {
         // 600 polls x 1 s + 600 s build/prove + 600 s mining = 1800 s = 24 blocks at 75 s.
@@ -416,17 +420,65 @@ mod tests {
 
     #[test]
     fn the_hold_never_fires_without_a_later_row() {
+        // A table with one row has no later row, and neither has mainnet's last one (NU8) from the
+        // block before it activates: the next block is then under the last row.
         for tip in [0u64, 1, 3_428_143, 3_500_000, 10_000_000, u64::MAX] {
-            assert_eq!(hold_before_build(&MAINNET, tip), None, "tip {tip}");
+            assert_eq!(hold_before_build(&ONE_ROW, tip), None, "tip {tip}");
+        }
+        for tip in [NU8_A - 1, NU8_A, 10_000_000, u64::MAX] {
+            assert_eq!(hold_before_build(&MAINNET, tip), None, "mainnet tip {tip}");
         }
         for (tip, expiry) in [
             (3_500_000u64, 0u32),
             (3_500_000, 99_999_999),
             (5, 3_500_041),
         ] {
-            check_built(&MAINNET, tip, clock_at(&MAINNET, tip), NU6_3, expiry)
+            check_built(&ONE_ROW, tip, clock_at(&ONE_ROW, tip), NU6_3, expiry)
                 .unwrap_or_else(|e| panic!("{tip}: {e}"));
         }
+    }
+
+    // The real table, three rows: NU8 at 3,685,000 behind NU7 (ordinary expiry 120 blocks, K at 25 s = 72).
+    #[test]
+    fn on_mainnet_the_hold_starts_192_blocks_before_nu8_and_ends_when_the_next_block_is_nu8() {
+        let edge = NU8_A - 120 - u64::from(k_blocks(25));
+        assert_eq!(edge, 3_684_808);
+        assert_eq!(hold_before_build(&MAINNET, edge - 1), None);
+        assert_eq!(hold_before_build(&MAINNET, edge), Some(Refusal::Hold));
+        assert_eq!(hold_before_build(&MAINNET, NU8_A - 2), Some(Refusal::Hold));
+        // At tip A-1 the next block IS the activation: built under NU8, nothing is held.
+        assert_eq!(hold_before_build(&MAINNET, NU8_A - 1), None);
+        // NU7's own hold is where it was (NU7 at 3,543,405, behind NU6.3: 40 + 24 blocks).
+        assert_eq!(hold_before_build(&MAINNET, 3_543_405 - 1), None);
+        assert_eq!(
+            hold_before_build(&MAINNET, 3_543_405 - 40 - 24),
+            Some(Refusal::Hold)
+        );
+    }
+
+    #[test]
+    fn on_mainnet_the_built_branch_must_be_the_row_of_the_next_block_at_nu8() {
+        let check = |tip: u64, branch: u32, expiry: u32| {
+            check_built(&MAINNET, tip, clock_at(&MAINNET, tip), branch, expiry)
+        };
+        let nu7 = konclave_seal::epochs::NU7;
+        // At A-1 (the next block is the activation) and at A only an NU8 transaction passes.
+        for tip in [NU8_A - 1, NU8_A] {
+            let expiry = (tip + 120) as u32;
+            check(tip, NU8, expiry).unwrap_or_else(|e| panic!("{tip}: {e}"));
+            let e = check(tip, nu7, expiry).unwrap_err();
+            assert_eq!(refusal_of(&e), Some(Refusal::NotUpdated), "tip {tip}");
+        }
+        // One block earlier the next block is still NU7: NU7 passes, NU8 is not yet the branch.
+        let tip = NU8_A - 2;
+        check(tip, nu7, (NU8_A - 1) as u32).unwrap();
+        let e = check(tip, NU8, (tip + 120) as u32).unwrap_err();
+        assert_eq!(refusal_of(&e), Some(Refusal::NotUpdated));
+        // A crossing (long expiry) built under NU7 near the activation is held; under NU8 nothing
+        // follows, so it is not.
+        let e = check(tip, nu7, 4_000_000).unwrap_err();
+        assert_eq!(refusal_of(&e), Some(Refusal::CrossingHold));
+        check(NU8_A - 1, NU8, 4_000_000).unwrap();
     }
 
     #[test]
@@ -595,11 +647,11 @@ mod tests {
     fn the_cap_is_on_only_when_the_table_and_the_engine_agree() {
         assert!(
             matches!(check_cap(&MAINNET, None), Cap::Off(_)),
-            "no row: no A"
+            "the engine does not confirm this table"
         );
         assert!(
             matches!(check_cap(&MAINNET, Some(A)), Cap::Off(_)),
-            "no row: no A"
+            "the engine does not confirm this table"
         );
         assert!(
             matches!(check_cap(&WITH_NEXT, None), Cap::Off(_)),
