@@ -46,4 +46,13 @@ describe('the errors a member reads around the upgrade', () => {
     expect(en['error.coordinatorNotUpdated']).toMatch(/72 hours/)
     expect(ptBR['error.coordinatorNotUpdated']).toMatch(/72 horas/)
   })
+
+  it('tie the end of the pause to the coordinator being updated, not to the upgrade block', () => {
+    // Past the upgrade block, a coordinator still on the old crates refuses every build (not_updated):
+    // "you will be asked to sign again after the upgrade" would be false until it is updated.
+    expect(en['error.upgradeHold']).not.toMatch(/after the upgrade/)
+    expect(ptBR['error.upgradeHold']).not.toMatch(/depois da atualização/)
+    expect(en['error.upgradeHold']).toMatch(/once the coordinator is updated/)
+    expect(ptBR['error.upgradeHold']).toMatch(/quando o coordenador for atualizado/)
+  })
 })
