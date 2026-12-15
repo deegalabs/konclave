@@ -65,8 +65,10 @@ pub struct Epoch {
 pub struct Anchor {
     pub height: u32,
     pub unix: i64,
-    /// The consensus branch that block was MEASURED on (read from its header, not from the table):
-    /// what lets the table say an upgrade happened (`Table::anchor_agrees`).
+    /// The consensus branch that block was MEASURED on: the branch id in the header of a v5/v6
+    /// transaction in it (its coinbase), read from the chain when the anchor is cut, never copied from
+    /// the table's row. What lets the table say an upgrade happened (`Table::anchor_agrees`), which
+    /// catches a wrong value but not a copied one: whoever moves the anchor reads it from the block.
     pub branch_id: u32,
 }
 
@@ -838,6 +840,20 @@ mod tests {
             ..MAINNET
         };
         assert!(!AHEAD.anchor_agrees());
+        // An anchor below the first row, and an empty table, back nothing.
+        const BELOW: Table = Table {
+            anchor: Anchor {
+                height: 1,
+                ..MAINNET.anchor
+            },
+            ..MAINNET
+        };
+        assert!(!BELOW.anchor_agrees());
+        const EMPTY: Table = Table {
+            epochs: &[],
+            ..MAINNET
+        };
+        assert!(!EMPTY.anchor_agrees());
     }
 
     #[test]
