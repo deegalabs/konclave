@@ -6243,7 +6243,7 @@ pub mod pczt_bridge {
         // anchor (PRE_NU7): they pin what a device did around block 3,543,405 before the anchor moved
         // there. What this build does on the real table is pinned after them.
         const A_MAIN: u32 = 3_543_405;
-        /// NU8 on mainnet: the height proposed in zips#1569 (ZIP 280), the last row of the table.
+        /// NU8 on mainnet: the height ZIP 280 sets, the last row of the table.
         const NU8_MAIN_HEIGHT: u32 = 3_685_000;
         const NU7_MAIN: u32 = 0x7719_0ad9;
         /// The clock at which block A_MAIN is estimated on mainnet (75 s a block from the anchor).
@@ -6321,9 +6321,9 @@ pub mod pczt_bridge {
         }
 
         // ---- NU8 (ZIP 280): a new consensus branch, 0x42E13092. ZIP 280 also brings v7 (ZIP 248); the row
-        // keeps v6, the format librustzcash suggests for Nu8 (transaction/mod.rs). Mainnet's height is not
-        // final (zips#1569 proposes 3,685,000, which is the mainnet row), so the straddling tests run on mainnet's
-        // rows plus a made-up NU8 row at a nearer height, defined here only.
+        // keeps v6, the format librustzcash suggests for Nu8 (transaction/mod.rs). Mainnet's height is
+        // 3,685,000 (ZIP 280), the mainnet row; the straddling tests run on mainnet's rows plus a made-up NU8
+        // row at a nearer height, defined here only.
         const NU8_TEST_HEIGHT: u32 = A_MAIN + 200_000;
         const WITH_NU8: NetworkRules = NetworkRules {
             epochs: &[

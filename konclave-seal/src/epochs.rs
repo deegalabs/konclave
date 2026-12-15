@@ -8,8 +8,8 @@
 //! coordinator's send record and its build hold, and the signer. The two sides differ only in the
 //! height they feed in (the device its clock's window, the coordinator the chain tip).
 //!
-//! The mainnet table has three rows, NU6.3, NU7 and NU8 (NU8 at the height proposed in zips#1569, not
-//! yet final). A row is added the day an upgrade's activation height is decided; a branch with no
+//! The mainnet table has three rows, NU6.3, NU7 and NU8 (NU8 at its ZIP 280 height, which
+//! `zcash_protocol` 0.12.0 carries). A row is added the day an upgrade's activation height is decided; a branch with no
 //! later row has no cap, and its rule reduces to what the device and the coordinator did before (`expiry + REORG_MARGIN`).
 //!
 //! Test tables (with a later row) are defined by the tests that need them, never here.
@@ -184,9 +184,9 @@ pub struct FeeEra {
 /// id proposed earlier (0x77190AD8) is retired.
 pub const NU7: u32 = 0x7719_0ad9;
 
-/// The consensus branch of NU8 (ZIP 280): a row of MAINNET at the height proposed in zips#1569
-/// (3,685,000), which is NOT yet a ZIP-final or crate-published height. Until it is, the coordinator
-/// (which reads `zcash_protocol`) and the device (which reads this table) disagree about it.
+/// The consensus branch of NU8 (ZIP 280): a row of MAINNET at the height ZIP 280 sets
+/// (3,685,000), the one `zcash_protocol` 0.12.0 carries. The coordinator reads it from the crate and
+/// the device from this table; orchestrator/tests/chain_crates_drift.rs holds the two together.
 pub const NU8: u32 = 0x42e1_3092;
 
 /// Mainnet. NU6.3 activated at block 3,428,143. NU7 (#638) activated at block 3,543,405
@@ -215,9 +215,8 @@ pub const MAINNET: Table = Table {
             spacing_s: 25,
             expiry_delta: 120,
         },
-        // NU8 (ZIP 280, branch 0x42E13092), at the height PROPOSED in zips#1569 and not yet merged: the
-        // device and the coordinator must be rebuilt if it moves, and no `zcash_protocol` release carries
-        // it yet (MainNetwork gives NU8 no height), see orchestrator/tests/chain_crates_drift.rs. The
+        // NU8 (ZIP 280, branch 0x42E13092), at the height ZIP 280 sets, the one `zcash_protocol` 0.12.0
+        // carries; orchestrator/tests/chain_crates_drift.rs fails if the two ever differ. The
         // format is v6 with the same group id (ZIP 280: v5 and v6 stay valid; `TxVersion::suggested_for_branch`
         // gives v6, ZIP 248 says use the oldest valid one), blocks stay 25 s, and the ordinary expiry is
         // `default_tx_expiry_delta(Nu8)` = `NU7_DEFAULT_TX_EXPIRY_DELTA` = 120 (librustzcash 5cb957bc).
@@ -1010,9 +1009,9 @@ mod tests {
         assert!(MAINNET.header_may_be_mined(NU7, hi + 120, lo, hi));
     }
 
-    // NU8 (ZIP 280) on mainnet. The height is the one PROPOSED in zips#1569 (3,685,000), not yet merged
-    // and not in any `zcash_protocol` release: the day it changes, this literal and the row change
-    // together and the drift test in the orchestrator names the crate that must agree.
+    // NU8 (ZIP 280) on mainnet. The height is the one ZIP 280 sets (3,685,000), also in `zcash_protocol`
+    // 0.12.0: an oracle written out here, so a change to the row fails this test, and the drift test in
+    // the orchestrator fails if the crate and the row disagree.
     const NU8_HEIGHT: u32 = 3_685_000;
 
     #[test]

@@ -402,7 +402,7 @@ mod tests {
     use super::*;
     use konclave_seal::epochs::MAINNET;
 
-    /// NU8's mainnet height, an oracle written out here (the zips#1569 proposal): the real table.
+    /// NU8's mainnet height, an oracle written out here (ZIP 280): the real table.
     const NU8_A: u64 = 3_685_000;
     const NU8: u32 = konclave_seal::epochs::NU8;
 
