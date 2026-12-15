@@ -7,7 +7,7 @@ import { useNavigate, useOutletContext } from 'react-router-dom'
 import type { VaultLockContext } from '../Layout'
 import { Secret, Soon } from '../components'
 import { PageHeader } from '../page'
-import { proposalName, titleProblem, PAYROLL_TITLE_MAX } from '../proposal-name'
+import { payrollName, proposalName, titleProblem, PAYROLL_TITLE_MAX } from '../proposal-name'
 import { amountAmbiguous, amountTyped, fmtZec, fmtZecExact, typedAmountZat, zatToZec } from '../format'
 import { estimatorOf, useFeeEstimate } from '../fee-estimate'
 import { costZat } from '../proposal-cost'
@@ -394,7 +394,12 @@ export default function NewPayroll() {
   const moneyVars = { free: fmtZecExact((balanceZat ?? 0) / 1e8), reserved: fmtZecExact((reservedZat ?? 0) / 1e8), held: String(openHolding) }
   const anyBadTouched = rows.some((r) => rowTouched(r) && rowIssue(r, isOwn) !== null)
   const unvouched = unvouchedCount(rows, benefs)
+  // The payroll's name (#296, #1212): one string for the card and the save, checked as it is typed.
+  const name = payrollName(t('payroll.docPrefix'), competencia, description)
+  const nameIssue = name ? titleProblem(name) : null
+  const nameMsg = nameIssue === 'long' ? t('payroll.errTitleTooLong', { max: PAYROLL_TITLE_MAX }) : nameIssue === 'chars' ? t('payroll.errTitleChars') : null
   const blockMsg = (() => {
+    if (nameMsg) return nameMsg
     // A flagged line disables the button too; say so here, where the button points, instead of
     // leaving a greyed button and a red line to find above it.
     if (anyBadTouched) return t('payroll.errFixRows')
@@ -408,7 +413,7 @@ export default function NewPayroll() {
     const k = blockMessageKey(block)
     return k ? t(k, moneyVars) : null
   })()
-  const canSubmit = !!proposer && count > 0 && !anyBadTouched && unvouched === 0 && !busy && block === null
+  const canSubmit = !!proposer && count > 0 && !anyBadTouched && unvouched === 0 && !busy && block === null && !nameIssue
 
   async function submit() {
     setError(null)
@@ -416,9 +421,7 @@ export default function NewPayroll() {
     if (anyBadTouched) { setError(t('payroll.errFixRows')); return }
     if (unvouched > 0) { setError(t('payroll.blockUnvouched', { n: unvouched })); return }
     // The payroll's name (#296): on the web it travels as its own `title`, bounded by the coordinator.
-    const desc = competencia.trim()
-      ? `${t('payroll.docPrefix')} · ${competencia.trim()}${description.trim() ? ` · ${description.trim()}` : ''}`
-      : (description.trim() || undefined)
+    const desc = name
     const titleIssue = desc ? titleProblem(desc) : null
     if (titleIssue === 'long') { setError(t('payroll.errTitleTooLong', { max: PAYROLL_TITLE_MAX })); return }
     if (titleIssue === 'chars') { setError(t('payroll.errTitleChars')); return }
@@ -597,7 +600,7 @@ export default function NewPayroll() {
         <div className={'payroll-foot' + (overBalance ? ' over' : '')}>
           <div className="plf-doc">
             <span className="pv-tag">◆ {t('payroll.reviewTag')}</span>
-            <span className="plf-title"><b>{competencia ? `${t('payroll.docPrefix')} · ${competencia}` : t('payroll.docPrefix')}</b></span>
+            <span className="plf-title"><b>{name ?? t('payroll.docPrefix')}</b></span>
             <span className="plf-sub"><b>{count}</b> {t('payroll.pvPaymentsSuffix')}</span>
           </div>
 
