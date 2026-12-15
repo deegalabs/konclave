@@ -39,6 +39,7 @@ fn testnet_rules(expiry: u32) -> NetworkRules {
         anchor: Anchor {
             height: expiry - 130,
             unix: ANCHOR_UNIX,
+            branch_id: NU7_BRANCH,
         },
         seen_through: u32::MAX,
     }

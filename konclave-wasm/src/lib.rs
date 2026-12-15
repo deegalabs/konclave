@@ -3645,8 +3645,9 @@ pub mod pczt_bridge {
     }
 
     /// Whether a transaction of `branch` expiring at `expiry` may still be mined, by this device's
-    /// clock: the last height it can be in a block (its expiry, or the block before the next upgrade)
-    /// plus the reorg margin is not below the window's floor. The one test `approval_decision` and
+    /// clock: the last height it can be in a block (its expiry, or the block before the next upgrade
+    /// this build has seen activate, `seen_through`) plus the reorg margin is not below the window's
+    /// floor. The one test `approval_decision` and
     /// `lapses_at` both read, so what the screen says and what the device decides cannot drift; the
     /// rule itself is `epochs`', the coordinator's `settle` reads the same one with the chain tip.
     fn still_counted(rules: &NetworkRules, expiry: u32, branch: u32, now_unix: i64) -> bool {
@@ -5607,6 +5608,7 @@ pub mod pczt_bridge {
         const NU63_ANCHOR: konclave_seal::epochs::Anchor = konclave_seal::epochs::Anchor {
             height: 3_428_143,
             unix: T_ANCHOR,
+            branch_id: konclave_seal::epochs::NU6_3,
         };
         /// Mainnet's two rows with the NU6.3 anchor: what the device read from the NU7 row's arrival
         /// until the anchor moved. The tests of the rules at dates before NU7 read it, because the real
@@ -5849,6 +5851,7 @@ pub mod pczt_bridge {
             let anchor = konclave_seal::epochs::Anchor {
                 height: expiry - 41,
                 unix: T_ANCHOR,
+                branch_id: *p.global().consensus_branch_id(),
             };
             (
                 NetworkRules {
@@ -6167,6 +6170,7 @@ pub mod pczt_bridge {
             anchor: konclave_seal::epochs::Anchor {
                 height: 3_428_143,
                 unix: T_ANCHOR,
+                branch_id: konclave_seal::epochs::NU6_3,
             },
             seen_through: u32::MAX,
         };

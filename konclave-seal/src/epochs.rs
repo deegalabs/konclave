@@ -65,6 +65,9 @@ pub struct Epoch {
 pub struct Anchor {
     pub height: u32,
     pub unix: i64,
+    /// The consensus branch that block was MEASURED on (read from its header, not from the table):
+    /// what lets the table say an upgrade happened (`Table::anchor_agrees`).
+    pub branch_id: u32,
 }
 
 /// A network's rows, sorted by height, and its anchor.
@@ -75,12 +78,12 @@ pub struct Table {
     /// branch, and every reader of `epochs` takes a new row for an upgrade (D1).
     pub fees: &'static [FeeEra],
     pub anchor: Anchor,
-    /// The latest activation height this build has SEEN on chain: a measured block at or past it (the
-    /// anchor, for mainnet). A later row is scheduled, not seen: it still drives what refuses (the build
+    /// The latest activation height this build has SEEN on chain: the anchor, a block measured on that
+    /// upgrade's branch, is at or past it (`anchor_agrees`). A later row is scheduled, not seen: it still drives what refuses (the build
     /// hold, the branch check, the header check), but it never ends an earlier transaction's life
     /// (`minable_until`, `capped_by_next`), because whether it activated is not known to this build,
     /// and calling a transaction dead on a schedule would let a second one be signed while the first
-    /// can still be mined. Moving it past a row takes a measured block past that row as the anchor.
+    /// can still be mined. Moving it past a row takes an anchor block measured on that row's branch.
     pub seen_through: u32,
 }
 
@@ -257,14 +260,15 @@ pub const MAINNET: Table = Table {
     anchor: Anchor {
         height: 3_543_405,
         unix: 1_793_932_442,
+        branch_id: NU7,
     },
     // NU7, the anchor's own block. NU8 is scheduled, not seen.
     seen_through: 3_543_405,
 };
 
 const _: () = assert!(
-    MAINNET.seen_through <= MAINNET.anchor.height,
-    "an upgrade is seen only through a measured block at or past it"
+    MAINNET.anchor_agrees(),
+    "an upgrade is seen only through an anchor block measured on its branch"
 );
 
 const _: () = assert!(
@@ -389,6 +393,30 @@ impl Table {
     pub fn next_activation_after(&self, branch_id: u32) -> Option<u32> {
         let i = self.epochs.iter().position(|e| e.branch_id == branch_id)?;
         self.epochs.get(i + 1).map(|e| e.activation_height)
+    }
+
+    /// Whether the table's anchor backs what it says it has seen: the anchor block's measured branch is
+    /// the branch of the row the table puts that height in, and `seen_through` is no later than that
+    /// row's activation (nor the anchor). If an upgrade is postponed past its row's height and a build
+    /// re-anchors on a real block past that height, the block's branch is the old one and this fails,
+    /// so a scheduled row cannot become a seen one on a block that did not run it.
+    pub const fn anchor_agrees(&self) -> bool {
+        let mut i = 0;
+        let mut row: Option<&Epoch> = None;
+        while i < self.epochs.len() {
+            if self.epochs[i].activation_height <= self.anchor.height {
+                row = Some(&self.epochs[i]);
+            }
+            i += 1;
+        }
+        match row {
+            Some(r) => {
+                r.branch_id == self.anchor.branch_id
+                    && self.seen_through <= r.activation_height
+                    && self.seen_through <= self.anchor.height
+            }
+            None => false,
+        }
     }
 
     /// The height at which the row after `branch_id`'s activates, if this build has seen it activate
@@ -737,6 +765,7 @@ mod tests {
     const NU63_ANCHOR: Anchor = Anchor {
         height: 3_428_143,
         unix: 1_785_247_643,
+        branch_id: NU63,
     };
 
     /// A table WITH a later row, for the rules that only act across an upgrade, anchored before it.
@@ -778,6 +807,38 @@ mod tests {
         anchor: NU63_ANCHOR,
         seen_through: u32::MAX,
     };
+
+    #[test]
+    fn an_upgrade_is_seen_only_through_an_anchor_block_measured_on_its_branch() {
+        assert!(MAINNET.anchor_agrees());
+        // NU8 postponed past the row's height, and a later release re-anchored on a real block above
+        // 3,685,000 that is still NU7 while the row says NU8: refused.
+        const STALE_ROW: Table = Table {
+            anchor: Anchor {
+                height: 3_690_000,
+                unix: 1_797_700_000,
+                branch_id: NU7,
+            },
+            seen_through: 3_685_000,
+            ..MAINNET
+        };
+        assert!(!STALE_ROW.anchor_agrees());
+        // The same block measured on NU8 agrees.
+        const SEEN_NU8: Table = Table {
+            anchor: Anchor {
+                branch_id: NU8,
+                ..STALE_ROW.anchor
+            },
+            ..STALE_ROW
+        };
+        assert!(SEEN_NU8.anchor_agrees());
+        // Seen beyond the anchor's own row: refused.
+        const AHEAD: Table = Table {
+            seen_through: 3_685_000,
+            ..MAINNET
+        };
+        assert!(!AHEAD.anchor_agrees());
+    }
 
     #[test]
     fn mainnet_schedules_nu8_for_the_hold_but_does_not_let_it_end_an_nu7_transaction() {
@@ -1087,7 +1148,7 @@ mod tests {
     }
 
     #[test]
-    fn a_transaction_committed_to_nu7_is_refused_by_the_device_from_the_activation() {
+    fn an_nu7_header_is_refused_from_nu8_and_its_life_ends_there_once_nu8_is_seen() {
         // NU8 is scheduled, not seen: an NU7 transaction lives to its own expiry for the sign-twice
         // guard and the coordinator's settle, so nothing is called dead on a schedule.
         assert_eq!(MAINNET.minable_until(NU7, 0), Some(u32::MAX));
@@ -1289,6 +1350,7 @@ mod tests {
             anchor: Anchor {
                 height: 2_201_000,
                 unix: 2_000_000_000,
+                branch_id: NU7,
             },
             seen_through: u32::MAX,
         };

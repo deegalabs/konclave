@@ -374,6 +374,7 @@ pub(crate) mod test_table {
         anchor: Anchor {
             height: 3_428_143,
             unix: 1_785_247_643,
+            branch_id: NU6_3,
         },
         fees: konclave_seal::epochs::MAINNET.fees,
         seen_through: u32::MAX,

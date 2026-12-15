@@ -1520,6 +1520,7 @@ mod tests {
         anchor: konclave_seal::epochs::Anchor {
             height: 3_428_143,
             unix: 1_785_247_643,
+            branch_id: konclave_seal::epochs::NU6_3,
         },
         seen_through: u32::MAX,
     };
