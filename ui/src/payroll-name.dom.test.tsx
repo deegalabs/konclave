@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
+import { ptBR as pt } from './i18n/pt-BR'
 import { PAYROLL_TITLE_MAX, payrollName } from './proposal-name'
 const en = (k: string): string => dict[k] ?? k
 
@@ -85,5 +86,23 @@ describe('New payroll: the card shows the name that is saved (#1212)', () => {
     expect(document.getElementById('payroll-block')!.textContent).toContain(msg)
     expect(submit().getAttribute('aria-describedby')).toContain('payroll-block')
     expect(createPayroll).not.toHaveBeenCalled()
+  })
+
+  it('a refused character is said as it is typed, closes Send, and describes the button', async () => {
+    mount()
+    await fill('April 2026', 'Bonus‮')
+    await waitFor(() => expect(submit().disabled).toBe(true))
+    expect(document.getElementById('payroll-block')!.textContent).toContain(en('payroll.errTitleChars'))
+    expect(submit().getAttribute('aria-describedby')).toContain('payroll-block')
+    expect(createPayroll).not.toHaveBeenCalled()
+  })
+
+  it('with no period and no description the card says what the desk and the ledger say', async () => {
+    localStorage.setItem('konclave.locale', 'pt-BR')
+    mount()
+    await screen.findAllByRole('combobox')
+    // pt-BR is where the two words differ: "Folha" (payroll.docPrefix) against "Folha de pagamento"
+    // (kind.payroll), which is what `proposalName` gives a payroll with no name.
+    expect(cardTitle()).toBe(pt['kind.payroll'])
   })
 })
