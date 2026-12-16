@@ -47,6 +47,7 @@ export const PROBLEM_KEY: Record<BackupProblem, string> = {
   'scan-floor-above-creation': 'bcheck.problem.scan-floor-above-creation',
   'scan-floor-unchecked': 'bcheck.problem.scan-floor-unchecked',
   'people-left-out': 'bcheck.problem.people-left-out',
+  'read-secret-different': 'bcheck.problem.read-secret-different',
 }
 
 export const VERDICT_KEY: Record<BackupVerdict, string> = {
