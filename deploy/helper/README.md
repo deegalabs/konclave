@@ -61,8 +61,8 @@ target directories, and on 2026-09-21 that put a July engine back in production.
 ```sh
 # Our binaries, from the commit being deployed (run in this repo, on a clean tree).
 REV=$(git rev-parse --short HEAD)
-CARGO_TARGET_DIR=~/ktarget-$REV cargo build --release --manifest-path helper-server/Cargo.toml
-CARGO_TARGET_DIR=~/ktarget-$REV cargo build --release --manifest-path konclave-signer/Cargo.toml
+CARGO_TARGET_DIR=~/ktarget-$REV cargo build --release --locked --manifest-path helper-server/Cargo.toml
+CARGO_TARGET_DIR=~/ktarget-$REV cargo build --release --locked --manifest-path konclave-signer/Cargo.toml
 
 # Start from an empty bin/: `mkdir -p` alone keeps whatever an earlier assembly left there, which
 # is how a July zcash-devtool can ride along unnoticed. Keep nothing else in the context either:
@@ -71,9 +71,9 @@ rm -rf ~/konclave-helper-deploy/bin && mkdir -p ~/konclave-helper-deploy/bin
 cp ~/ktarget-$REV/release/helper-server   ~/konclave-helper-deploy/bin/
 cp ~/ktarget-$REV/release/konclave-signer ~/konclave-helper-deploy/bin/
 
-# The two external tools that ship are the ones engine/versions.lock records under
-# [[deploy_binary]] (zcash-devtool) and [[binary]] (zcash-sign); the [source.*] sections say where
-# they come from, not which file ships. If no file on this host has that sha256, rebuild it from the
+# The two external tools that ship are the ones engine/versions.lock records: from v0.27.2 the
+# zcash-devtool is the NU8 build under [source.zcash-devtool-nu8] (built_sha256), NOT the NU7 one
+# still under [[deploy_binary]] until this deploy is recorded; zcash-sign is the one under [[binary]]. If no file on this host has that sha256, rebuild it from the
 # recorded source; do not ship a near match.
 cp <zcash-devtool with the recorded sha256> ~/konclave-helper-deploy/bin/zcash-devtool
 cp <zcash-sign with the recorded sha256>    ~/konclave-helper-deploy/bin/zcash-sign
@@ -91,12 +91,17 @@ cp deploy/helper/Dockerfile ~/konclave-helper-deploy/Dockerfile
 EOF
 )
 sha256sum ~/konclave-helper-deploy/bin/{helper-server,konclave-signer}
-strings ~/konclave-helper-deploy/bin/konclave-signer | grep -oE 'checkouts/librustzcash-[0-9a-f]+/[0-9a-f]+' | sort -u
+# Our two binaries: this fails unless each links the librustzcash rev this release pins and no other.
+for b in helper-server konclave-signer; do
+  test "$(strings ~/konclave-helper-deploy/bin/$b | grep -oE 'checkouts/librustzcash-[0-9a-f]+/[0-9a-f]+' | sort -u)" \
+    = "checkouts/librustzcash-c2c6180a1a11d4fa/39f3495" || { echo "$b: not the pinned librustzcash"; false; }
+done
 ```
 
 From v0.27.2 the Zcash crates come from git, pinned by `Cargo.toml` `[patch.crates-io]` (librustzcash
-`39f34953…`, the NU8 backport), so the `strings` line must print one path, ending in `/39f3495`,
-the short rev cargo names its checkout after. Any other rev is not the engine this release pins. (Until
+`39f34953…`, the NU8 backport), so each binary must name exactly one checkout, ending in `/39f3495`,
+the short rev cargo names its checkout after (`c2c6180a1a11d4fa` is cargo's name for the upstream URL).
+A binary built on v0.27.1 names none and fails the check. Any other rev is not the engine this release pins. (Until
 v0.27.1 the crates came from crates.io and a path under `checkouts/` meant the July engine; that
 check no longer applies.) After the deploy, record the four sha256 with the date and the commit
 in `engine/versions.lock`, in the same pull request that deployed them: replace the values under
