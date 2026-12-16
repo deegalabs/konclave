@@ -185,6 +185,16 @@ pub enum BodyRefusal {
     LengthRequired,
 }
 
+/// The one translation from a failed read to the answer, used by both servers and the bridge.
+impl From<BodyError> for BodyRefusal {
+    fn from(e: BodyError) -> Self {
+        match e {
+            BodyError::TooSlow => Self::TooSlow,
+            BodyError::Io(_) => Self::Unreadable,
+        }
+    }
+}
+
 impl BodyRefusal {
     pub fn status(&self) -> u16 {
         match self {
@@ -208,7 +218,9 @@ impl BodyRefusal {
 }
 
 /// The body of a request, read under every limit in this module and [`crate::body_read_cap`]:
-/// the one function both servers and the bridge call, so the rule exists once.
+/// the one function both servers call, so the rule exists once. The bridge reads through
+/// [`read_body`] itself (it accepts a chunked body and answers it `413`) and shares the refusal
+/// through `From<BodyError>`.
 ///
 /// `declared` is the Content-Length, `headers` the request's (name, value) pairs. A body over the
 /// byte ceiling is handled as empty, as before. A body tiny_http has not already buffered takes
@@ -252,10 +264,7 @@ pub fn read_request_body<'h>(
     } else {
         None
     };
-    read_body(reader, limit, BODY_DEADLINE).map_err(|e| match e {
-        BodyError::TooSlow => BodyRefusal::TooSlow,
-        BodyError::Io(_) => BodyRefusal::Unreadable,
-    })
+    read_body(reader, limit, BODY_DEADLINE).map_err(BodyRefusal::from)
 }
 
 /// How many bodies each address is sending right now.

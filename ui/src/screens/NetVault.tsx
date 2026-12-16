@@ -3,7 +3,7 @@ import { CodeFirst } from './CodeFirst'
 import { ensureWasm } from '../wasm-ready'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { proposalsReadable, type HostedState, type NetPhase } from '../net-proposals'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { setSelectedVault, getSelectedVault, shortAddr } from '../api'
 import CopyButton from '../CopyButton'
 import { copyText } from '../clipboard'
@@ -244,7 +244,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
     ;(ownPin ? ownInputRef.current : newPinRef.current)?.focus()
   }, [ownPin])
   // The code the members compare before anything secret is sent, and the names it was computed over.
-  const [code, setCode] = useState<{ code: string; names: string[]; mySeat: number; vaultName: string } | null>(null)
+  const [code, setCode] = useState<{ code: string; names: string[]; quorum: number; total: number; mySeat: number; vaultName: string } | null>(null)
   // After round 3: the members who have not yet proven they finished, and whether it is taking long.
   const [waiting, setWaiting] = useState<string[]>([])
   const [slowFinish, setSlowFinish] = useState(false)
@@ -748,7 +748,8 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         cer.onCode = (c, names) => {
           // People take time to read a code to each other: the watchdog waits for them.
           if (ceremonyTimerRef.current) clearTimeout(ceremonyTimerRef.current)
-          setCode({ code: c, names, mySeat: cer.mySeat, vaultName: cer.config?.vn ?? '' })
+          // The rule shown beside the code is the config the code was computed over, kept with it (#1282).
+          setCode({ code: c, names, quorum: cer.config?.t ?? 0, total: cer.config?.n ?? 0, mySeat: cer.mySeat, vaultName: cer.config?.vn ?? '' })
           setPhase('confirm')
         }
         ceremonyRef.current = cer
@@ -1600,7 +1601,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
           </>
         )}
         {phase === 'confirm' && code && (
-          <CodeCheck code={code.code} names={code.names} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
+          <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
         )}
         {phase === 'dkg' && (
           <div className="cv-loading" role="status">
@@ -1652,6 +1653,11 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             <button type="button" className="cv-linkbtn" onClick={openDashboard}>
               {tt('net.backup.savedOpen')}
             </button>
+            {backupTaken && (
+              <p className="net-tip">
+                <Link to="/docs/first-day" onClick={() => { if (groupVk) setSelectedVault(groupVk) }}>{tt('net.backup.firstDay')}</Link>
+              </p>
+            )}
           </>
         )}
         {phase === 'done' && !(saveState === 'saved' && backup) && (
@@ -1719,7 +1725,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         </>
       )}
       {phase === 'confirm' && code && (
-        <CodeCheck code={code.code} names={code.names} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
+        <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
       )}
       {phase === 'dkg' && <h1 className="net-h1">{tt('net.creating.title')}</h1>}
       {phase === 'done' && <h1 className="net-h1">{tt('net.done.title')}</h1>}

@@ -1,0 +1,1 @@
+- The in-app docs have a page, in English and Portuguese, that says what you can check about Konclave today (the mainnet transactions, the web app the site serves, the tools it builds on, what a device checks before it signs), what is still open, and what we do not claim. The trust and first-day pages link to it.

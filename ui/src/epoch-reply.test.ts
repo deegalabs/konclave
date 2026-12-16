@@ -56,6 +56,7 @@ describe('an upgrade refusal is decided by its reason', () => {
     for (const text of [
       'this payment needs a new signature: the network upgraded before it was mined',
       'the network is upgrading; this payment can be sent once the upgrade block is mined',
+      'the network is upgrading; payments are paused and resume once the coordinator is updated for it',
     ]) {
       answer = { status: 409, body: { error: text } }
       const end = readReply(await send())

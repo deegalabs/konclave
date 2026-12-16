@@ -311,7 +311,7 @@ not promise what we do not deliver.
   lost seat, or changing the members or the quorum of an existing vault (#154). *(Now shipped, no
   longer roadmap: the browser broadcast; on-device share persistence with sign-after-restore; and
   the installable desktop binary - Tauri, first released as **v0.2.0** on 2026-08-03, now
-  **v0.20.0**, a pre-release that is not code-signed or notarized and not yet validated on real
+  **v0.27.0**, a pre-release that is not code-signed or notarized and not yet validated on real
   per-platform hardware, so the website does not offer the download yet; see
   [ADR-0004](docs/adr/0004-local-http-bridge.md).)*
 
@@ -393,7 +393,7 @@ konclave/
 A working, mainnet-proven prototype. The core runs through the UI for **payment and payroll**:
 propose → validate (continuous) → approve/refuse (real quorum, with expiry) → **sign (FROST with the
 shares of `t` members, sealed at rest)** → account (ledger + itemized CSV). A desktop app also
-ships, on **Tauri**, since v0.2.0 (now v0.26.0, a pre-release; Windows, Linux and Apple Silicon
+ships, on **Tauri**, since v0.2.0 (now v0.27.0, a pre-release; Windows, Linux and Apple Silicon
 macOS installers, none of them code-signed or notarized; open: embedding the orchestrator and the OS
 keychain (#212), live per-platform hardware validation and signed installers (#606), so the website
 does not offer the download yet). CI gates the whole repo on every push
@@ -418,12 +418,12 @@ made with an AI assistant are welcome on the same terms:
 
 ## Documentation
 
-- **[docs/FIRST_DAY.md](docs/FIRST_DAY.md): your first day with a vault**, for a group that has just created one: backups, putting ZEC in, signing together, and what to do if something stops working
+- **[docs/FIRST_DAY.md](docs/FIRST_DAY.md): your first day with a vault**, for a group that has just created one: backups, putting ZEC in, signing together, and what to do if something stops working; in the app, in English and Portuguese, at [/docs/first-day](https://konclave-demo.vercel.app/#/docs/first-day)
 - **[docs/GUIDE.md](docs/GUIDE.md): the complete guide** - use cases, domain model, state machine, sequence diagrams, step-by-step, process explanations, and tips
 - [DEPLOY.md](DEPLOY.md): hosting and CI · [docs/archive/zechub-3.0-submission.md](docs/archive/zechub-3.0-submission.md): the ZecHub Hackathon 3.0 submission page, archived in its last state
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the three layers · [docs/ROADMAP.md](docs/ROADMAP.md): build plan
 - [docs/DIAGRAMS.md](docs/DIAGRAMS.md): system flow in Mermaid · [docs/VERTICAL_SLICE.md](docs/VERTICAL_SLICE.md): the first mainnet transaction
-- [docs/WHAT_IS_PROVEN.md](docs/WHAT_IS_PROVEN.md): what you can check, what is open, and what we do not claim, on one page
+- [docs/WHAT_IS_PROVEN.md](docs/WHAT_IS_PROVEN.md): what you can check, what is open, and what we do not claim, on one page; in the app, in English and Portuguese, at [/docs/what-you-can-check](https://konclave-demo.vercel.app/#/docs/what-you-can-check)
 - [SECURITY.md](SECURITY.md): posture and reporting · [CLAUDE.md](CLAUDE.md): project memory and context
 
 ## License

@@ -21,15 +21,19 @@ export type ReadStateProps = {
   holds?: ReactNode
   /** The compact form: a line above rows the screen still shows from its last good read. */
   compact?: boolean
+  /** The reason, in the screen's words, instead of the generic read failure (a failure that retrying cannot mend). */
+  reason?: ReactNode
+  /** Retry as a quiet button, when the screen's own action is the one that matters. */
+  ghost?: boolean
 }
 
-export default function ReadState({ title, failure, onRetry, busy = false, attempt = 0, holds, compact = false }: ReadStateProps) {
+export default function ReadState({ title, failure, onRetry, busy = false, attempt = 0, holds, compact = false, reason, ghost = false }: ReadStateProps) {
   const t = useT()
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => { if (attempt > 0 && !compact) ref.current?.focus() }, [attempt, compact])
   const who = failure ? t(`read.who.${failure.source}`) : ''
-  const why = failure ? t(`read.${failure.reason}`, { who }) : t('read.unknown')
-  const button = <button className="btn ok sm-btn mt-sm" onClick={onRetry} disabled={busy}>{busy ? t('read.retrying') : t('read.retry')}</button>
+  const why = reason ?? (failure ? t(`read.${failure.reason}`, { who }) : t('read.unknown'))
+  const button = <button className={`btn ${ghost ? 'ghost' : 'ok'} sm-btn mt-sm`} onClick={onRetry} disabled={busy}>{busy ? t('read.retrying') : t('read.retry')}</button>
   if (compact) {
     return (
       <div className="hint warn read-state compact" role="status">

@@ -225,6 +225,210 @@ export const SECTIONS: Section[] = [
       },
     ],
   },
+  // The first-day guide, in both languages: docs/FIRST_DAY.md is its English source in the repository,
+  // and this section says the same thing (#1040, #1085). A claim changed there is changed here.
+  {
+    id: 'first-day',
+    nav: { 'pt-BR': 'Seu primeiro dia', en: 'Your first day' },
+    title: { 'pt-BR': 'Seu primeiro dia com um cofre', en: 'Your first day with a vault' },
+    lead: {
+      'pt-BR':
+        'Para um grupo que acabou de criar um cofre, e para quem vai cuidar dele: o que fazer no primeiro dia, como o dinheiro entra, como um pagamento sai e o que fazer se algo parar de funcionar.',
+      en:
+        'For a group that has just created a vault, and for the treasurer who will run it: what to do on day one, how money comes in, how a payment goes out, and what to do if something stops working.',
+    },
+    blocks: [
+      {
+        k: 'note',
+        t: {
+          'pt-BR':
+            'Comece pequeno: o Konclave roda na rede principal da Zcash, com ZEC de verdade. Ele não passou por auditoria independente, e, até a #567 ser resolvida, um pagamento que o grupo assina é tão seguro quanto o nosso coordenador hospedado. Não guarde valores significativos nele ainda. [O que dá para conferir, e o que está em aberto](#/docs/what-you-can-check).',
+          en:
+            'Start small: Konclave runs on the Zcash main network, with real ZEC. It has not been independently audited, and until #567 is fixed a payment the group signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet. [What you can check, and what is open](#/docs/what-you-can-check).',
+        },
+      },
+      { k: 'h', t: { 'pt-BR': '1. Antes de colocar dinheiro', en: '1. Before you put money in' } },
+      { k: 'p', t: { 'pt-BR': 'Faça estas cinco coisas enquanto todos que criaram o cofre ainda estão juntos.', en: 'Do these five things while everyone who created the vault is still together.' } },
+      {
+        k: 'ul',
+        items: [
+          {
+            'pt-BR':
+              '**Compare a impressão.** Todo membro deve ver o mesmo código curto. Se o código de alguém for diferente, essa pessoa não está neste cofre. O código confirma que vocês estão no mesmo cofre, não quem é cada membro: confira também com cada pessoa que ela entrou, e que o cofre tem tantos membros quanto pessoas. O código fica de novo em **Ajustes**.',
+            en:
+              '**Compare the fingerprint.** Every member should see the same short code. If one person’s code differs, that person is not in this vault. The code confirms you are all in the same vault, not who each member is, so also check with each person that they joined, and that the vault has as many members as there are people. You can find the code again in **Settings**.',
+          },
+          {
+            'pt-BR':
+              '**Compare o código de leitura.** Antes de mostrar o endereço do cofre, o app mostra um **Código de leitura** em cinco grupos (na última tela da criação, no cartão do cofre e em Ajustes). Leiam os cinco grupos com os outros membros fora do app, por exemplo numa chamada. Se forem diferentes, não coloquem dinheiro neste cofre. Quando baterem, toquem em **Comparamos. Mostrar o endereço**.',
+            en:
+              '**Compare the viewing code.** Before it shows the vault’s address, the app shows a **Viewing code** in five groups (on the last creation screen, on the vault card and in Settings). Read all five groups with the other members, outside the app, for example on a call. If they differ, do not fund this vault. When they match, press **We compared it. Show the address**.',
+          },
+          {
+            'pt-BR':
+              '**Cada membro baixa o próprio backup.** Em Ajustes, exporte o arquivo de backup e guarde a frase-senha que o abre. Ninguém recupera uma frase-senha esquecida, nem nós. Nunca entregue o seu arquivo e a frase-senha a ninguém, nem a quem diga trabalhar no Konclave. Esse arquivo é a única cópia reserva da sua parte da chave: nada mais devolve o seu assento se o aparelho se perder ([Recuperação](#/docs/recovery)). **Nunca juntem os backups de todos num lugar só.** Quem reúne backups suficientes, com as frases-senha, para chegar ao número de aprovações do cofre consegue mover o dinheiro sozinho, que é justamente o que um cofre coletivo existe para impedir.',
+            en:
+              '**Each member downloads their own backup.** In Settings, export the backup file and keep the passphrase that opens it. Nobody can recover a forgotten passphrase, not even us. Never give your backup file and its passphrase to anyone, including someone who says they work on Konclave. That file is the only spare copy of your part of the key: nothing else restores your seat if your device is lost ([Recovery](#/docs/recovery)). **Never collect everyone’s backup in one place.** Whoever gathers enough backups, with their passphrases, to reach the vault’s number of approvals can move the funds alone, which is the one thing a shared vault exists to prevent.',
+          },
+          {
+            'pt-BR':
+              '**Confira se o cofre diz Privado.** A lista de cofres mostra o selo **Privado** ou **Aberto**. Um backup feito num cofre Privado leva o que é preciso para ver o dinheiro do cofre de novo (o endereço, a chave de visualização e o bloco de onde escanear), se o nosso coordenador respondeu quando o backup foi feito. Se o app disser que a sua cópia "restaura o seu assento, mas falta a chave de visualização do cofre", faça de novo em Ajustes quando o cofre mostrar o saldo. Um backup feito num cofre Aberto devolve o seu assento, não o cofre. Se o seu cofre diz Aberto, não coloque dinheiro nele: crie um novo (#406).',
+            en:
+              '**Check that the vault says Private.** The vault list shows a **Private** or **Open** badge. A backup made on a Private vault carries what is needed to see the vault’s money again (its address, its viewing key and the block to scan from), if our coordinator answered when the backup was made. If the app says your copy "restores your seat but is missing the vault’s viewing key", make it again from Settings once the vault shows its balance. A backup made on an Open vault brings back your seat, not the vault. If your vault says Open, do not fund it: create a new one (#406).',
+          },
+          {
+            'pt-BR':
+              '**Anotem quem ocupa cada assento.** Cada membro assina com o próprio aparelho, e ninguém assina por outro. Saibam quem são os membros e como falar com eles, porque um pagamento precisa de vários deles ao mesmo tempo (seção 3).',
+            en:
+              '**Write down who holds which seat.** Each member signs with their own device, and no one can sign for someone else. Know who the members are and how to reach them, because a payment needs enough of them at the same time (section 3).',
+          },
+        ],
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR':
+            'Se alguém do grupo se sente à vontade com um terminal, dá para conferir que um backup está completo sem o Konclave: `node scripts/open-export.mjs <arquivo>` (precisa do Node.js e de uma cópia desse arquivo de script) pede a frase-senha e diz se a chave de visualização e o bloco de escaneamento estão dentro.',
+          en:
+            'If someone in the group is comfortable with a terminal, they can check that a backup is complete without Konclave: `node scripts/open-export.mjs <file>` (it needs Node.js and a copy of that one script file) asks for the passphrase and says whether the viewing key and the scan block are inside.',
+        },
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR':
+            '**Sobre o número de aprovações.** Um cofre novo pede 2 aprovações de 3 membros por padrão. Se o seu grupo escolheu tantas aprovações quanto membros (por exemplo 2 de 2), todo pagamento precisa de todos, e um membro que perde o aparelho sem backup trava o dinheiro para sempre. O app avisa disso na criação do cofre. Hoje não há como substituir um assento perdido nem mudar os membros de um cofre que já existe (#154).',
+          en:
+            '**About the number of approvals.** A new vault asks for 2 approvals out of 3 members by default. If your group chose as many approvals as members (for example 2 of 2), every payment needs every member, so one member who loses their device and has no backup locks the funds for good. The app warns about it when the vault is created. Today there is no way to replace a lost seat or change the members of an existing vault (#154).',
+        },
+      },
+      { k: 'h', t: { 'pt-BR': '2. Colocando ZEC', en: '2. Putting ZEC in' } },
+      {
+        k: 'ul',
+        items: [
+          {
+            'pt-BR': 'Abra **Receber**. Se o app mostrar antes um **Código de leitura**, compare como na seção 1. Depois a tela mostra o endereço do cofre (começa com `u1`), um QR code e um link de pagamento.',
+            en: 'Open **Add funds**. If the app first shows a **Viewing code**, compare it as in section 1. Then the screen shows the vault’s address (it starts with `u1`), a QR code and a payment link.',
+          },
+          {
+            'pt-BR': 'Envie ZEC para esse endereço de qualquer carteira Zcash. Receber não precisa de aprovação nem de assinatura.',
+            en: 'Send ZEC to that address from any Zcash wallet. Receiving needs no approval and no signature.',
+          },
+          {
+            'pt-BR': 'O endereço é blindado: valores e partes ficam cifrados na rede. O dinheiro novo chega blindado, e o saldo aparece depois que o cofre sincroniza.',
+            en: 'The address is shielded: amounts and parties are encrypted on the chain. New funds arrive shielded, and the balance appears after the vault syncs.',
+          },
+          {
+            'pt-BR': 'Confira a lista **Histórico do cofre** na mesma tela. Um depósito aparece como "recebido", primeiro "pendente" e depois com o número do bloco; pode levar alguns minutos para aparecer. Ele pode ser gasto alguns blocos depois de minerado.',
+            en: 'Check the **Vault history** list on the same screen. A deposit shows as "received", first as "pending" and then with its block number; it can take a few minutes to appear. It can be spent a few blocks after it is mined.',
+          },
+        ],
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR':
+            'Tenha em mente quem lê os livros do cofre: os membros e também o nosso coordenador hospedado, que guarda a chave de visualização do cofre e vê o saldo, os pagamentos, os valores, os memos e os nomes dos membros. Num cofre Privado, estranhos e a rede não veem; quem tem o link do cofre ainda vê os endereços, quantos membros ele tem e quantos precisam aprovar. Num cofre Aberto, quem tem o link lê os livros pelo nosso coordenador.',
+          en:
+            'Keep in mind who can read the vault’s books: the members, and also our hosted coordinator, which holds the vault’s viewing key and can see the balance, the payments, the amounts, the memos and the members’ names. On a Private vault, outsiders and the chain cannot; anyone with the vault’s link still sees its addresses, how many members it has and how many must approve. On an Open vault, anyone with the link can read its books through our coordinator.',
+        },
+      },
+      { k: 'h', t: { 'pt-BR': '3. Pagando juntos', en: '3. Paying together' } },
+      { k: 'p', t: { 'pt-BR': 'Um pagamento passa por quatro etapas, e o dinheiro só se move na última.', en: 'A payment goes through four steps, and money moves only at the last one.' } },
+      {
+        k: 'ul',
+        items: [
+          {
+            'pt-BR': '**Propor.** Um membro informa o valor e o destinatário (uma pessoa salva ou um endereço colado). O endereço e o saldo são conferidos antes de a proposta existir.',
+            en: '**Propose.** A member enters the amount and the recipient (a saved person or a pasted address). The address and the balance are checked before the proposal exists.',
+          },
+          {
+            'pt-BR': '**Aprovar.** Os membros aprovam ou recusam. Nada se move até chegar o número de aprovações do cofre. Uma proposta que espera demais expira (72 horas) e não pode mais ser enviada.',
+            en: '**Approve.** Members approve or refuse. Nothing moves until the vault’s number of approvals is reached. A proposal that waits too long expires (72 hours) and can no longer be sent.',
+          },
+          {
+            'pt-BR': '**Assinar.** Depois de aprovado, os membros abrem o pagamento e tocam em **Assinar com minha parte**. O pagamento sai quando tantos membros quanto o número de aprovações do cofre assinaram. Qualquer membro pode assinar, inclusive quem não aprovou.',
+            en: '**Sign.** Once approved, members open the payment and press **Sign with my share**. The payment goes out when as many members as the vault’s number of approvals have signed. Any member can sign, including one who did not approve it.',
+          },
+          {
+            'pt-BR': '**Enviado.** Sai uma transação blindada, com uma prévia e uma confirmação explícita antes. Um clique nunca move dinheiro.',
+            en: '**Sent.** One shielded transaction goes out, with a preview and an explicit confirmation first. One click never moves money.',
+          },
+        ],
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR':
+            'Cada pagamento paga uma pequena taxa da rede. O app mostra uma estimativa antes de você aprovar e de novo quando você confirma a assinatura. Depois que a assinatura começa, o painel de assinatura mostra a taxa exata, lida da transação.',
+          en:
+            'Each payment pays a small network fee. The app shows an estimate before you approve and again when you confirm signing. Once signing starts, the signing panel shows the exact fee, read from the transaction.',
+        },
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR':
+            '**Combinem uma hora para assinar.** As assinaturas levam segundos quando os membros que assinam estão online, e o envio inteiro leva alguns minutos, a maior parte montando a transação. Então os membros que vão assinar devem estar com o app aberto ao mesmo tempo. Uma chamada curta ou uma mensagem ("assinando o aluguel agora") basta.',
+          en:
+            '**Agree on a time to sign.** The signatures take seconds once the members who sign are online, and the whole send takes a few minutes, most of it building the transaction. So the members who will sign should have the app open at the same time. A short call or a message ("signing the rent now") is enough.',
+        },
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR':
+            '**Folha de pagamento.** Várias pessoas podem ser pagas numa transação, aprovada uma vez. Na web, por enquanto, são umas 4 a 5 linhas por folha, menos quando o saldo do cofre é feito de muitos depósitos pequenos (#821).',
+          en:
+            '**Payroll.** Several people can be paid in one transaction, approved once. On the web this is about 4 to 5 lines per payroll for now, fewer when the vault’s balance is made of many small deposits (#821).',
+        },
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR': '**Teste primeiro.** Antes de colocar mais, envie um pagamento pequeno, por exemplo para a carteira de um dos membros: proponha, aprove, assine e confira que chegou.',
+          en: '**Test first.** Before you put in more, send a small payment, for example to one member’s own wallet: propose it, approve it, sign it, and check that it arrives.',
+        },
+      },
+      { k: 'h', t: { 'pt-BR': '4. Se algo der errado', en: '4. If something goes wrong' } },
+      {
+        k: 'p',
+        t: {
+          'pt-BR':
+            '**Um membro perde o aparelho.** Num aparelho novo, abra o Konclave, importe o arquivo de backup e digite a frase-senha dele. O membro recupera o assento e pode aprovar e assinar de novo, desde que o cofre ainda exista no nosso coordenador ([Restaurar](#/docs/restore)). Sem o backup, esse assento se perde. Num cofre em que nem todo membro precisa assinar (por exemplo 2 de 3), os outros continuam aprovando e assinando enquanto isso.',
+          en:
+            '**A member loses their device.** On a new device, open Konclave, import the backup file and enter its passphrase. The member gets their seat back and can approve and sign again, as long as the vault still exists on our coordinator ([Restore](#/docs/restore)). Without the backup, that seat is gone. In a vault where not every member must sign (for example 2 of 3), the others can keep approving and signing meanwhile.',
+        },
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR':
+            '**O nosso coordenador para de responder.** O dinheiro fica na rede e a chave de cada membro fica no próprio aparelho: nenhum dos dois depende do coordenador. O que depende dele é o uso do dia a dia. Ele lê o saldo e os livros do cofre, recebe as propostas e os votos, e monta e envia cada pagamento, então enquanto ele está fora o grupo espera. As propostas ficam guardadas no disco do coordenador, não na memória dele.',
+          en:
+            '**Our coordinator stops answering.** The money stays on the chain and each member’s key stays on their own device: neither depends on the coordinator. What depends on it is everyday use. It reads the vault’s balance and books, receives the proposals and votes, and builds and sends each payment, so while it is down the group waits. The proposals are kept on the coordinator’s disk, not in its memory.',
+        },
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR':
+            '**Todo serviço do Konclave some de vez.** Em resumo: a sua chave continua sua, e com os backups de um cofre Privado o grupo ainda consegue ver o dinheiro, com uma ferramenta técnica (conferida contra o código, ainda não ensaiada), mas hoje não consegue enviar sem um coordenador, porque falta construir uma ferramenta (#613). O passo a passo está no [guia "If every service disappears" (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/IF_EVERY_SERVICE_DISAPPEARS.md).',
+          en:
+            '**Every Konclave service is gone for good.** In short: your key stays yours, and with the backups of a Private vault the group can still see its money, with a technical tool (checked against the code, not yet rehearsed), but today it cannot send without a coordinator, because one tool is not built yet (#613). The steps are in the ["If every service disappears" guide](https://github.com/deegalabs/konclave/blob/main/docs/IF_EVERY_SERVICE_DISAPPEARS.md).',
+        },
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR':
+            'Para ir além: [Backup](#/docs/backup), [Recuperação](#/docs/recovery), [Segurança](#/docs/security) e o [guia completo (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/GUIDE.md), com cada caso de uso passo a passo.',
+          en:
+            'To read more: [Backup](#/docs/backup), [Recovery](#/docs/recovery), [Security](#/docs/security) and the [complete guide](https://github.com/deegalabs/konclave/blob/main/docs/GUIDE.md), every use case step by step.',
+        },
+      },
+    ],
+  },
   {
     id: 'use-cases',
     nav: { 'pt-BR': 'Casos de uso', en: 'Use cases' },
@@ -472,6 +676,103 @@ export const SECTIONS: Section[] = [
         },
       },
       { k: 'img', src: 'diagrams/trust-boundary.svg', alt: { 'pt-BR': 'Fronteira de confiança: o que fica no dispositivo, o que o relay vê, o que a rede vê', en: 'Trust boundary: what stays on the device, what the relay sees, what the chain sees' } },
+      {
+        k: 'p',
+        t: {
+          'pt-BR': 'Numa página só: [o que dá para conferir, o que está em aberto e o que não afirmamos](#/docs/what-you-can-check).',
+          en: 'On one page: [what you can check, what is open, and what we do not claim](#/docs/what-you-can-check).',
+        },
+      },
+    ],
+  },
+  // What you can check, what is open, and what we do not claim, in both languages: docs/WHAT_IS_PROVEN.md
+  // is its English source in the repository, and this section says the same thing (#1041). A claim
+  // changed there is changed here, no softer: the open limits keep the README's and SECURITY.md's words.
+  {
+    id: 'what-you-can-check',
+    nav: { 'pt-BR': 'O que dá para conferir', en: 'What you can check' },
+    title: { 'pt-BR': 'O que dá para conferir, o que está em aberto e o que não afirmamos', en: 'What you can check, what is open, and what we do not claim' },
+    lead: {
+      'pt-BR':
+        'Para quem cuida do dinheiro e está decidindo se usa o Konclave. Uma página, três listas. Ela repete o README, o SECURITY.md, o PROOF.md e o CLAIMS.md; onde eles dizem mais, valem eles.',
+      en:
+        'For a treasurer deciding whether to use Konclave. One page, three lists. It repeats the README, SECURITY.md, PROOF.md and CLAIMS.md; where they say more, they win.',
+    },
+    blocks: [
+      { k: 'h', t: { 'pt-BR': 'O que dá para conferir hoje', en: 'What you can check today' } },
+      {
+        k: 'ul',
+        items: [
+          {
+            'pt-BR': `**As transações na rede principal são reais.** A tela [/proof](#/proof) e o [PROOF.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md) listam as ${PROOF_COUNT} transações do Konclave na rede principal da Zcash, cada uma a primeira vez que o Konclave provou uma capacidade na rede de verdade. Rode \`node scripts/verify-proof.mjs\` (Node 18 ou mais novo, sem instalar nada): ele pergunta a exploradores de blocos públicos se cada uma existe e foi minerada, e só termina com \`0\` se todas foram ([PROOF.md, How to run (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#how-to-run)).`,
+            en: `**The mainnet transactions are real.** The [/proof](#/proof) page and [PROOF.md](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md) list Konclave's ${PROOF_COUNT} Zcash mainnet transactions, each the first time Konclave proved one capability on the live network. Run \`node scripts/verify-proof.mjs\` (Node 18 or newer, no install): it asks public block explorers whether each one exists and is mined, and exits \`0\` only if every one is ([PROOF.md, How to run](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#how-to-run)).`,
+          },
+          {
+            'pt-BR': '**O que a cadeia não mostra.** Na cadeia, uma assinatura FROST não se distingue da assinatura de uma pessoa só, então a cadeia não prova que um quórum assinou. O que atesta isso está escrito no [PROOF.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#what-on-chain-verification-cannot-prove-alone).',
+            en: '**What the chain cannot show.** A FROST signature is indistinguishable on chain from one person’s signature, so the chain cannot prove that a quorum signed. What attests it instead is written down in [PROOF.md](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#what-on-chain-verification-cannot-prove-alone).',
+          },
+          {
+            'pt-BR': '**O app web que o site serve.** Cada versão publica um `web-manifest.json`, então quem tem o Node 22 ou mais novo consegue conferir, de fora do app, que o app web servido pelo site é aquela versão, arquivo por arquivo: `node scripts/verify-web.mjs` ([VERIFY-WEB.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/VERIFY-WEB.md)). Isso é detecção, para quem roda a verificação, naquele momento: não impede um servidor comprometido e não prova o que outro membro recebeu ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+            en: '**The web app the site serves.** Each release publishes a `web-manifest.json`, so anyone with Node 22 or later can check from outside the app that the web app the site serves is that release, file by file: `node scripts/verify-web.mjs` ([VERIFY-WEB.md](https://github.com/deegalabs/konclave/blob/main/docs/VERIFY-WEB.md)). That is detection, for whoever runs it, at that moment: it does not stop a compromised host and does not prove what another member received ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+          },
+          {
+            'pt-BR': '**As ferramentas em que nos apoiamos.** O Konclave não reimplementa criptografia. Ele se apoia nas [frost-tools](https://github.com/ZcashFoundation/frost-tools) da Zcash Foundation (`frostd`, `frost-client`, `zcash-sign`) e na biblioteca de referência [`frost`](https://github.com/ZcashFoundation/frost), e no [zcash-devtool](https://github.com/zcash/zcash-devtool) e na [librustzcash](https://github.com/zcash/librustzcash) ([README (em inglês)](https://github.com/deegalabs/konclave/blob/main/README.md#built-on-zcashs-open-source-tools)).',
+            en: '**The tools we build on.** Konclave does not reimplement cryptography. It stands on the Zcash Foundation’s [frost-tools](https://github.com/ZcashFoundation/frost-tools) (`frostd`, `frost-client`, `zcash-sign`) and the reference [`frost`](https://github.com/ZcashFoundation/frost) crate, and on [zcash-devtool](https://github.com/zcash/zcash-devtool) and [librustzcash](https://github.com/zcash/librustzcash) ([README](https://github.com/deegalabs/konclave/blob/main/README.md#built-on-zcashs-open-source-tools)).',
+          },
+          {
+            'pt-BR': '**O que o aparelho de um membro confere antes de assinar.** Um aparelho só assina a mensagem que ele mesmo tira da sua cópia da transação, nas duas rodadas da assinatura, então outro membro não consegue trocar a transação por baixo dele. Ele lê o pagamento na transação, confere com o pagamento aprovado, memos incluídos, e recusa uma taxa que não seja exatamente a da ZIP 317 para as ações dela, a um valor por ação que o aparelho aceita. O coordenador ainda escolhe quais notas um pagamento gasta e como o troco é dividido, então pode fazer um pagamento pagar mais taxa do que precisa, dentro dessa regra; o excedente vai para a rede ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations), "Changing what a payment pays"). Isso protege contra um membro, não contra o coordenador, que é quem monta a transação: até a #567 ser resolvida, um pagamento que o quórum assina é tão seguro quanto o nosso coordenador hospedado.',
+            en: '**What a member’s device checks before it signs.** A device signs only the message it derives from its own copy of the transaction, in both signing rounds, so another member cannot swap the transaction under it. It reads the payment from the transaction, checks it against the approved payment, memos included, and refuses a fee that is not exactly ZIP 317’s fee for its actions at a rate the device accepts. The coordinator still chooses which notes a payment spends and how its change is split, so it can make a payment pay more fee than it needs, within that rule; the extra goes to the network ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations), "Changing what a payment pays"). That guards against a member, not against the coordinator, which builds the transaction to begin with: until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator.',
+          },
+        ],
+      },
+      { k: 'h', t: { 'pt-BR': 'Em aberto e acompanhado', en: 'Open and tracked' } },
+      {
+        k: 'note',
+        t: {
+          'pt-BR': 'O README diz com estas palavras: "O Konclave não passou por auditoria independente e, até a #567 ser resolvida, um pagamento que o quórum assina é tão seguro quanto o nosso coordenador hospedado. Não guarde valores significativos nele ainda." (No original, em inglês: "Konclave has not been independently audited, and until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet.")',
+          en: 'The README says it in these words: "Konclave has not been independently audited, and until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet."',
+        },
+      },
+      {
+        k: 'ul',
+        items: [
+          {
+            'pt-BR': '**Nenhuma auditoria independente.** O Konclave não passou por auditoria independente. A auditoria parcial do FROST feita pela Zcash Foundation deixa de fora o FROST rerandomizado, a variante que a Zcash usa ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+            en: '**No independent audit.** Konclave has not been independently audited. The Zcash Foundation’s partial audit of FROST excludes rerandomized FROST, the variant Zcash uses ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+          },
+          {
+            'pt-BR': '**Uma aprovação ainda não está presa ao conteúdo exato que ela aprova (#567).** Até a #567 ser resolvida, um pagamento que o quórum assina é tão seguro quanto o nosso coordenador hospedado. O que está em aberto: "uma aprovação ainda não está presa ao conteúdo exato da proposta, e o pagamento aprovado com que o aparelho compara é buscado no coordenador na hora de assinar" ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). O plano, no título da issue (título original em inglês): "Prender cada aprovação ao conteúdo que ela aprova, e fazer o aparelho conferir isso antes de assinar". O escopo, desde o comentário de 16/10/2026: cada voto assina o conteúdo da proposta, e o aparelho confere esse conteúdo antes de assinar.',
+            en: '**An approval is not yet tied to the exact content it approves (#567).** Until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator. What is open: "an approval is not yet tied to the exact content of the proposal, and the approved payment a device compares with is fetched from the coordinator when it signs" ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). The plan, in the issue’s title: "Bind each approval to the content it approves, and have the device check it before signing". Its scope, since the 2026-10-16 comment: every vote signs the proposal’s content, and the device checks that content before it signs.',
+          },
+          {
+            'pt-BR': '**O nosso coordenador hospedado lê os livros do cofre: valores, destinatários e memos (#516).** "O coordenador guarda a chave de visualização de cada cofre e lê os seus livros" ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). O plano, no título da issue (título original em inglês): "Provar no aparelho: tirar a chave de visualização do servidor e medir quanto custa". A situação, nas palavras da issue (em inglês no original): em aberto, "com a metade barata agora medida, e não mais estimada".',
+            en: '**Our hosted coordinator reads the vault’s books: amounts, recipients and memos (#516).** "The coordinator holds each vault’s viewing key and reads its books" ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). The plan, in the issue’s title: "Prove on the device: remove the viewing key from the server, and measure what it costs". Its status, in the issue’s words: open, "with the cheap half now measured rather than estimated".',
+          },
+          {
+            'pt-BR': '**O nosso servidor web poderia servir um app modificado.** "Todo membro que usa o app web o carrega do nosso servidor web, então um servidor comprometido poderia servir a todos eles um app modificado de uma vez, e o quórum não impediria isso." A conferência acima detecta isso para quem a roda; um app instalado ainda não recusa uma atualização que não seja uma versão publicada (#605), e os instaladores de mesa não têm assinatura de código (#606) ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+            en: '**Our web host could serve a modified app.** "Every member using the web app loads it from our web host, so a compromised host could serve all of them a modified app at once, and the threshold would not stop that." The check above detects it for whoever runs it; an installed app does not yet refuse an update that is not a release (#605), and the desktop installers are not code-signed (#606) ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+          },
+          {
+            'pt-BR': '**Todo o resto.** O [SECURITY.md, Known limitations (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations) lista os outros itens em aberto por tipo de ataque, cada um com a sua issue.',
+            en: '**Everything else.** [SECURITY.md, Known limitations](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations) lists the other open items by kind of attack, each with its issue.',
+          },
+        ],
+      },
+      { k: 'h', t: { 'pt-BR': 'O que não afirmamos', en: 'What we do not claim' } },
+      {
+        k: 'ul',
+        items: [
+          { 'pt-BR': '**Uma auditoria independente.** Nenhuma foi feita.', en: '**An independent audit.** None has been done.' },
+          {
+            'pt-BR': '**Que o Konclave está pronto para valores significativos.** O README diz: "Não guarde valores significativos nele ainda."',
+            en: '**That Konclave is ready for significant funds.** The README says: "Do not keep significant funds in it yet."',
+          },
+          {
+            'pt-BR': '**Qualquer função que não foi entregue.** Um item do roadmap, uma função planejada ou uma issue aberta não é uma afirmação. O [CLAIMS.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/CLAIMS.md#status-labels-use-them-everywhere) tem os rótulos que toda capacidade anunciada carrega: `proven on-chain`, `dry-run`, `by test` ou `roadmap`.',
+            en: '**Any feature that is not shipped.** A roadmap item, a planned feature or an open issue is not a claim. [CLAIMS.md](https://github.com/deegalabs/konclave/blob/main/docs/CLAIMS.md#status-labels-use-them-everywhere) has the labels every stated capability carries: `proven on-chain`, `dry-run`, `by test` or `roadmap`.',
+          },
+        ],
+      },
     ],
   },
   {

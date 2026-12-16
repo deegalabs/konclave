@@ -34,7 +34,7 @@ import {
 import { fmtZecExact, zatToZec, parseZecToZat } from './format'
 import type { FailureCode } from './background-session'
 import { listVaults, updateVaultMeta, recordChangeReceiver, vaultIsFinished } from './storage'
-import { readLocal, updateLocal, REFUSE } from './vault-local'
+import { readLocal, updateLocal, discardUnreadable, REFUSE } from './vault-local'
 import { getUnlockedShare, setUnlockedShare } from './session'
 import { signGovernanceWrite, type WriteProof } from './device-key'
 import { ensureWasm } from './wasm-ready'
@@ -1052,16 +1052,37 @@ export function withoutPerson(cur: unknown, id: string): unknown {
   return cur === undefined ? [] : Array.isArray(cur) ? (cur as Beneficiary[]).filter((b) => b.id !== id) : REFUSE
 }
 
-export async function getBeneficiaries(shown: string | null): Promise<Beneficiary[] | null> {
+/** The saved people and, when there are none to show, why: 'locked' (the vault is not unlocked here),
+ *  'unreadable' (what this device keeps does not open) or 'failed' (the read itself failed). The one read
+ *  the screens decide from; `getBeneficiaries` is this, without the reason. */
+export type PeopleRead = { list: Beneficiary[] } | { unavailable: 'locked' | 'unreadable' | 'failed' }
+export async function readPeople(shown: string | null): Promise<PeopleRead> {
   if (NET) {
     const id = shown
-    if (!id) return []
+    if (!id) return { list: [] }
     const r = await readLocal(id, 'benef')
     // Locked or unreadable is "unavailable", never an empty list a caller could add to and overwrite.
-    return r.s === 'absent' ? [] : r.s === 'ok' && Array.isArray(r.value) ? (r.value as Beneficiary[]) : null
+    if (r.s === 'absent') return { list: [] }
+    if (r.s === 'ok' && Array.isArray(r.value)) return { list: r.value as Beneficiary[] }
+    return { unavailable: r.s === 'locked' ? 'locked' : 'unreadable' }
   }
   const r = await getJson<{ beneficiaries: Beneficiary[] }>(shown ? vaultQuery('/api/beneficiaries', shown) : '/api/beneficiaries')
-  return r?.beneficiaries ?? null
+  return r?.beneficiaries ? { list: r.beneficiaries } : { unavailable: 'failed' }
+}
+export async function getBeneficiaries(shown: string | null): Promise<Beneficiary[] | null> {
+  const r = await readPeople(shown)
+  return 'list' in r ? r.list : null
+}
+/** Let go of the saved people this device keeps but cannot open, at the member's word, for the vault the
+ *  screen showed. Never removes a list that opens (vault-local decides, on the same read): a copy set
+ *  aside that is a list goes back in place instead, and the answer says `restored`. */
+export async function discardUnreadablePeople(shown: string | null): Promise<{ ok: true; discarded: boolean; restored?: boolean } | { ok: false; error: string }> {
+  const sv = shownVault(shown)
+  if (!sv.ok) return refusedVault(sv) as { ok: false; error: string }
+  if (!NET) return { ok: false, error: 'storage failed' }
+  const r = await discardUnreadable(sv.id, 'benef')
+  if (r === 'restored') return { ok: true, discarded: false, restored: true }
+  return r === 'discarded' || r === 'nothing' ? { ok: true, discarded: r === 'discarded' } : { ok: false, error: r === 'locked' ? 'storage locked' : 'storage failed' }
 }
 
 export async function addBeneficiary(
