@@ -56,6 +56,21 @@ explicitly accepted.
 
 ## [Unreleased]
 
+## [0.27.1] 2026-12-15
+
+> **Services deployed when this was cut (2026-12-15):** coordinator `f063376f`, relay `245cfd461bec2828`.
+> The web app is this release's own commit. The two services are deployed by hand and may be
+> older than it - recording what they were ANSWERING is the point, not what they should have been.
+
+
+### Changed
+
+- **The mainnet upgrade table has the NU8 row (ZIP 280: block 3,685,000, branch 0x42E13092).** The coordinator and the app read it to pause payments around the upgrade and to refuse a transaction made for the old rules past it; see `ui/CHANGELOG.md` and `helper-server/CHANGELOG.md` for what members see. The pinned Zcash crates do not know NU8 yet. The row is scheduled, not seen: until a release whose reference block was measured on NU8, it pauses payments and drives the transaction checks but does not shorten how long an earlier transaction counts as able to be mined, so the app keeps warning before a payment is signed again until that transaction's own expiry.
+
+### Known limits
+
+- The desktop app's local bridge builds a payment with no pause around the upgrade and no check of the upgrade it is built for; a payment it makes past the NU8 block is refused by the network, nothing moves.
+
 ## [0.27.0] 2026-12-14
 
 > **Services deployed when this was cut (2026-12-14):** coordinator `1d51a21b`, relay `e5a3e83ea511b6d5`.

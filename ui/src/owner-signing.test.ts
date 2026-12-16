@@ -29,9 +29,9 @@ const ALIVE = 4_000_000_000
 const DEAD = 1
 // NU6.3's consensus branch id: an oracle written out here, not read from the code under test.
 const NU63 = 0x37a5165b
-// NU7 is the last row of the table: nothing follows it, so a record under it ends at its own expiry.
-// A record that stays alive for ever is under NU7; under NU6.3 it would end at the upgrade (#638).
-const NU7 = 0x77190ad9
+// NU8 is the last row of the table: nothing follows it, so a record under it ends at its own expiry.
+// A record that stays alive for ever is under NU8; under NU7 or NU6.3 it would end at the upgrade (#638).
+const NU8 = 0x42e13092
 
 // The owner's side of signing on this device: one click covers one transaction, and what this device
 // signed outlives a reload, a closed panel and a withdrawal, so a second transaction for the same
@@ -52,7 +52,7 @@ describe('the owner signing on this device', () => {
     const o = new OwnerSigning(store)
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
-    await o.record(A, ALIVE, NU7)
+    await o.record(A, ALIVE, NU8)
     // The send went nowhere, every device withdrew, and the page reloaded: a new click...
     o.withdraw()
     const reloaded = new OwnerSigning(store)
@@ -68,13 +68,13 @@ describe('the owner signing on this device', () => {
     const o = new OwnerSigning(store)
     o.give('p1', Date.now())
     await o.claim('v1', 'p1', A, ALIVE)
-    await o.record(A, ALIVE, NU7)
+    await o.record(A, ALIVE, NU8)
     // B is refused and shown; the owner signs again having seen B.
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', B, ALIVE)).toBe('second')
     o.give('p1', Date.now(), { again: true })
     expect(await o.claim('v1', 'p1', B, ALIVE)).toBe('ok')
-    await o.record(B, ALIVE, NU7)
+    await o.record(B, ALIVE, NU8)
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', 'ef'.repeat(32), ALIVE)).toBe('second')
   })
@@ -83,7 +83,7 @@ describe('the owner signing on this device', () => {
     const o = new OwnerSigning(memory())
     o.give('p1', Date.now())
     await o.claim('v1', 'p1', A, ALIVE)
-    await o.record(A, ALIVE, NU7)
+    await o.record(A, ALIVE, NU8)
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', B, ALIVE)).toBe('second')
     o.give('p1', Date.now(), { again: true })
@@ -95,7 +95,7 @@ describe('the owner signing on this device', () => {
     const o = new OwnerSigning(memory())
     o.give('p1', Date.now())
     await o.claim('v1', 'p1', A, ALIVE)
-    await o.record(A, ALIVE, NU7)
+    await o.record(A, ALIVE, NU8)
     expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
   })
 
@@ -118,17 +118,17 @@ describe('the owner signing on this device', () => {
     const o = new OwnerSigning(flaky)
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
-    await expect(o.record(A, ALIVE, NU7)).rejects.toThrow('blocked')
+    await expect(o.record(A, ALIVE, NU8)).rejects.toThrow('blocked')
     // The storage comes back inside the owner's window, and the next spend of the same transaction
     // asks for a share: the click that failed to keep its record covers nothing more.
     blocked = false
-    await expect(o.record(A, ALIVE, NU7)).rejects.toThrow('[withdrawn]')
+    await expect(o.record(A, ALIVE, NU8)).rejects.toThrow('[withdrawn]')
     expect(o.allows('p1')).toBe(false)
     expect(readSigned(flaky, 'v1', 'p1')).toEqual([])
     // A new click by its owner is what covers it again.
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
-    await o.record(A, ALIVE, NU7)
+    await o.record(A, ALIVE, NU8)
     expect(readSigned(flaky, 'v1', 'p1')).toHaveLength(1)
   })
 
@@ -137,7 +137,7 @@ describe('the owner signing on this device', () => {
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
     o.withdraw()
-    await expect(o.record(A, ALIVE, NU7)).rejects.toThrow('[withdrawn]')
+    await expect(o.record(A, ALIVE, NU8)).rejects.toThrow('[withdrawn]')
   })
 
   it('a share asked for after the window of the signature closed is not recorded', async () => {
@@ -147,7 +147,7 @@ describe('the owner signing on this device', () => {
     expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
     // The device slept; the screen's timer never ran; the package arrives late.
     now += ARM_TTL_MS + 1
-    await expect(o.record(A, ALIVE, NU7)).rejects.toThrow('[withdrawn]')
+    await expect(o.record(A, ALIVE, NU8)).rejects.toThrow('[withdrawn]')
   })
 
   it('a signature given for another payment between the claim and the share lets nothing leave for the first', async () => {
@@ -156,7 +156,7 @@ describe('the owner signing on this device', () => {
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
     o.give('p2', Date.now())
-    await expect(o.record(A, ALIVE, NU7)).rejects.toThrow('[withdrawn]')
+    await expect(o.record(A, ALIVE, NU8)).rejects.toThrow('[withdrawn]')
     expect(readSigned(store, 'v1', 'p1')).toEqual([])
     expect(readSigned(store, 'v1', 'p2')).toEqual([])
   })
@@ -166,9 +166,9 @@ describe('the owner signing on this device', () => {
     const o = new OwnerSigning(store)
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
-    await expect(o.record(B, ALIVE, NU7)).rejects.toThrow('[withdrawn]')
+    await expect(o.record(B, ALIVE, NU8)).rejects.toThrow('[withdrawn]')
     // The screen moved to another payment meanwhile: the record still belongs to the claimed one.
-    await o.record(A, ALIVE, NU7)
+    await o.record(A, ALIVE, NU8)
     expect(readSigned(store, 'v1', 'p1').length).toBe(1)
     expect(readSigned(store, 'v1', 'p2')).toEqual([])
   })
@@ -203,7 +203,7 @@ describe('the owner signing on this device', () => {
     expect(await o.claim('v1', 'p1', B, ALIVE)).toBe('lapsed')
     o.give('p1', Date.now(), { again: true })
     expect(await o.claim('v1', 'p1', B, ALIVE)).toBe('ok')
-    await o.record(B, ALIVE, NU7)
+    await o.record(B, ALIVE, NU8)
     // The answer was spent on B.
     o.give('p1', Date.now(), { again: true })
     expect(await o.claim('v1', 'p1', 'ef'.repeat(32), ALIVE)).toBe('second')
@@ -217,7 +217,7 @@ describe('the owner signing on this device', () => {
     const o = new OwnerSigning(store)
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', A, ALIVE, 'K')).toBe('ok')
-    await o.record(A, ALIVE, NU7)
+    await o.record(A, ALIVE, NU8)
     o.give('p2', Date.now())
     expect(await o.claim('v1', 'p2', B, ALIVE, 'K')).toBe('second')
     o.give('p3', Date.now())
@@ -255,7 +255,7 @@ describe('the owner signing on this device', () => {
     const o = new OwnerSigning(store)
     o.give('p1', Date.now())
     await o.claim('v1', 'p1', A, ALIVE, 'K')
-    await o.record(A, ALIVE, NU7)
+    await o.record(A, ALIVE, NU8)
     o.give('p2', Date.now())
     expect(await o.claim('v1', 'p2', B, ALIVE, 'K')).toBe('second')
     expect(o.lastSecond?.sameOutputs).toBe(true)
