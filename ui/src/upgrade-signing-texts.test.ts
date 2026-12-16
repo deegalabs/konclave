@@ -26,7 +26,7 @@ const afterVote = (s: string, word: RegExp) => s.slice(s.search(word))
 
 describe('the upgrade refusals say the vote stands and what the member does again', () => {
   it.each(KEYS)('%s, in English', (k) => {
-    const s = en[k]
+    const s = en[k] ?? ''
     expect(s, `${k} lost its English text`).toBeTruthy()
     expect(s, `${k} still says only that the approval stands`).not.toMatch(/approvals? (stands?|stay valid)/i)
     expect(s, `${k} must say the vote stands`).toMatch(/\bvote\b/i)
@@ -34,7 +34,7 @@ describe('the upgrade refusals say the vote stands and what the member does agai
   })
 
   it.each(KEYS)('%s, in Portuguese', (k) => {
-    const s = ptBR[k]
+    const s = ptBR[k] ?? ''
     expect(s, `${k} lost its Portuguese text`).toBeTruthy()
     expect(s, `${k} still says only that the approval stands`).not.toMatch(/aprova[çc][ãa]o (continua|valem)|aprova[çc][õo]es (continuam|valem)/i)
     expect(s, `${k} must say the vote stands`).toMatch(/\bvoto\b/i)
