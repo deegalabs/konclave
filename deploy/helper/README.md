@@ -92,10 +92,13 @@ EOF
 )
 sha256sum ~/konclave-helper-deploy/bin/{helper-server,konclave-signer}
 # Our two binaries: this fails unless each links the librustzcash rev this release pins and no other.
+# Do not run `railway up` unless this prints "rev ok".
+bad=0
 for b in helper-server konclave-signer; do
   test "$(strings ~/konclave-helper-deploy/bin/$b | grep -oE 'checkouts/librustzcash-[0-9a-f]+/[0-9a-f]+' | sort -u)" \
-    = "checkouts/librustzcash-c2c6180a1a11d4fa/39f3495" || { echo "$b: not the pinned librustzcash"; false; }
+    = "checkouts/librustzcash-c2c6180a1a11d4fa/39f3495" || { echo "$b: not the pinned librustzcash"; bad=1; }
 done
+test "$bad" = 0 && echo "rev ok"
 ```
 
 From v0.27.2 the Zcash crates come from git, pinned by `Cargo.toml` `[patch.crates-io]` (librustzcash
