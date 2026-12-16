@@ -15,6 +15,7 @@ import { StorageError, failureOf, isWrongPassphrase } from './storage-errors'
 // which unlock.ts imports, can read a failure the same way without an import cycle.
 export { failureOf, isWrongPassphrase }
 import { setUnlockedShare, getUnlockedShare } from './session'
+import { stillHere } from './vault-local'
 import { noteSeatRefused, noteSeatRegistered } from './seat-registration'
 import { registerThisDevice } from './device-registration'
 import { adoptVaultReceivers } from './vault-receivers'
@@ -75,7 +76,9 @@ export async function unlockWith(
   if (!pass) return { ok: false, wrong: true }
   try {
     if (src === 'net') {
+      const here = stillHere(id)
       const share = await deps.loadVault(id, pass)
+      if (!here()) return { ok: false, wrong: false }
       deps.setUnlockedShare(id, share)
       deps.markVaultUnlocked(id)
       // The seat's write key registers HERE, and nowhere else. This is the one moment the device

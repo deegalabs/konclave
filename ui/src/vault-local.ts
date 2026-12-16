@@ -140,6 +140,11 @@ export async function stillInClear(id: string): Promise<VaultKeyName[]> {
  *  data back. */
 const removals = new Map<string, number>()
 const removalsOf = (id: string): number => removals.get(id) ?? 0
+/** A check taken now: true while `id` has not been removed from this device since. */
+export function stillHere(id: string): () => boolean {
+  const at = removalsOf(id)
+  return () => removalsOf(id) === at
+}
 /** `id` was removed from this device: what is still queued for it does not land, and its key leaves the
  *  session. Called from `remove-vault.ts` only, before it clears the storage. */
 export function vaultLocalForgotten(id: string): void {
@@ -147,8 +152,8 @@ export function vaultLocalForgotten(id: string): void {
   vaultLocalLocked(id)
 }
 /** How many times `id` was locked in this page. A change that seals with the session's key lands only
- *  while it is unchanged. Counted, not read from the key itself: S set again without a lock (a rename, a
- *  registration) posts a new key for the same S, and a change queued then still lands. */
+ *  while it is unchanged. Counted, not read from the key itself: S set again without a lock (a second
+ *  unlock) posts a new key for the same S, and a change queued then still lands. */
 const locks = new Map<string, number>()
 const locksOf = (id: string): number => locks.get(id) ?? 0
 /** S left the session for `id`. */
