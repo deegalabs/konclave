@@ -302,10 +302,12 @@ key and quorum of one (#590, #589), the branch tie (#1181) and the light-client 
   refuses after the upgrade. The coordinator, `konclave-signer` and `zcash-devtool` now build on the
   backport of NU8 to the same crate versions (zcash/librustzcash PR 3676, taken from git and pinned by
   its full commit, since no crates.io release carries it), so from the upgrade block a payment is built
-  for NU8 and the pause ends. The pause before the upgrade is unchanged, and a coordinator still on
+  for NU8 and the pause ends. The pause before the upgrade is unchanged in when it applies; its
+  refusal text now says payments are paused until just before the upgrade block. A coordinator still on
   the old engine past the upgrade keeps answering `not_updated`, so nothing built for the old rules is
   signed. A proposal approved during the pause keeps its votes until it expires (72 hours); it is
-  sent again from the proposal, and its members are asked to sign again. Takes effect when the
+  sent again from the proposal, and since the refusal withdrew the signatures given, a quorum of
+  members signs it again; the last signature sends it. Takes effect when the
   coordinator is redeployed from v0.27.2 with the engine recorded in `engine/versions.lock`.
 
 - **A coordinator that lost its request workers now stops with a failure code, so the platform can restart it.** A
