@@ -83,19 +83,22 @@ sha256sum ~/konclave-helper-deploy/Dockerfile deploy/helper/Dockerfile
 cp deploy/helper/Dockerfile ~/konclave-helper-deploy/Dockerfile
 
 # Before `railway up`: COMPARE, do not just print. This fails unless both engine tools are the
-# recorded builds (today zcash-devtool 5df38d2c… and zcash-sign 27f58e7c…, full values in the lock).
+# recorded builds (from v0.27.2 the NU8 zcash-devtool 24a301b4… under [source.zcash-devtool-nu8], and
+# zcash-sign 27f58e7c…, full values in the lock).
 (cd ~/konclave-helper-deploy/bin && sha256sum -c - <<'EOF'
-5df38d2cd1aa857ab6fc83d7b57769da389c47c015d8971562ed071b9f743c08  zcash-devtool
+24a301b4a0e74e33f379a172afba119b48930d0682eaa639fe98f97e133f5311  zcash-devtool
 27f58e7ceb6aa0405cc3d6e0947f999c21d1157206401b24fb71faddb02be5f1  zcash-sign
 EOF
 )
 sha256sum ~/konclave-helper-deploy/bin/{helper-server,konclave-signer}
-strings ~/konclave-helper-deploy/bin/konclave-signer | grep -oE 'pczt-[0-9.]+|zcash_client_backend-[0-9.]+' | sort -u
+strings ~/konclave-helper-deploy/bin/konclave-signer | grep -oE 'checkouts/librustzcash-[0-9a-f]+/[0-9a-f]+' | sort -u
 ```
 
-The `strings` line must name the line `engine/versions.lock` pins (today `pczt-0.9.3` and
-`zcash_client_backend-0.24.0`). A signer built on a git rev prints paths under `checkouts/` instead,
-and that is the July engine. After the deploy, record the four sha256 with the date and the commit
+From v0.27.2 the Zcash crates come from git, pinned by `Cargo.toml` `[patch.crates-io]` (librustzcash
+`39f34953…`, the NU8 backport), so the `strings` line must print one path, ending in `/39f3495`,
+the short rev cargo names its checkout after. Any other rev is not the engine this release pins. (Until
+v0.27.1 the crates came from crates.io and a path under `checkouts/` meant the July engine; that
+check no longer applies.) After the deploy, record the four sha256 with the date and the commit
 in `engine/versions.lock`, in the same pull request that deployed them: replace the values under
 `[deploy_build]` and its `[[deploy_binary]]` entries, and keep the previous ones as a comment block
 (a second `[deploy_build]` table would make the file invalid TOML). Then check the container:

@@ -171,6 +171,39 @@ built_bytes  = 103881728
 # migrated wallet without error on that one-note wallet: a rollback is not proven to fail on such a wallet,
 # and it is not proven safe on one with Sapling or transparent history, so the wallet copy stays the rollback.
 
+# THE NU8 DEVTOOL (recorded 2026-12-16, BEFORE any deploy of it; v0.27.2). The devtool above makes
+# NU7 transactions past NU8 (ZIP 280, mainnet 3,685,000), which the network refuses. This build is the
+# NU7 devtool's recipe (same upstream rev, same stable-crates patch) plus two changes: the 14 Zcash
+# crates come from zcash/librustzcash at 39f34953b88c54302d71ee3a1aae5140a28f3bdd (PR 3676, NU8 on the
+# zcash_client_backend 0.25 line), the same rev and crates as the Konclave workspace's
+# [patch.crates-io], at the same version numbers; and `nu8: None` beside `nu7: None` in the four
+# regtest network literals of `inspect keys` and `inspect keys/view` (the struct gained the field). No
+# edit in `pczt create`, `pczt prove`, `pczt send` or the `wallet` tree. The lock also moves arti 0.43
+# to 0.44 (about 50 Tor crates), which comes from the PR's base branch, not from NU8.
+# The patch is the whole difference from 0b3436bb (it includes the stable-crates patch), so it applies
+# alone: export 0b3436bb, `patch -p1` the patch, copy the lockfile over `Cargo.lock`, `cargo build
+# --release --locked --bin zcash-devtool`. Checked 2026-12-16: the patch applied to a fresh checkout of
+# 0b3436bb plus the lockfile equals the build tree file by file.
+# Git sources in the lock: exactly the 14 crates at that rev, nothing else.
+# A mirror of the rev: github.com/deegalabs/librustzcash, tag
+# konclave-nu8-lrz3676-39f34953b88c54302d71ee3a1aae5140a28f3bdd (commit tree 845ea988d15c66ab1cafb2920cb8513522f5bc06,
+# the same as upstream's).
+# NOT shown yet: a mainnet wallet syncing and scanning notes past the activation (the block has not
+# been mined when this is written); the wallet migrations are those of zcash_client_sqlite 0.23.0 at
+# that rev, to be checked on a copy before staging.
+[source.zcash-devtool-nu8]
+repo         = "https://github.com/zcash/zcash-devtool"
+rev          = "0b3436bb8d235c67cd36b800cb45a7b1b489c415"
+patch        = "engine/patches/zcash-devtool-0b3436bb-nu8-lrz3676.patch"
+patch_sha256 = "0ef941a2c276960da8a9c00f6f6c891f3a37607c16db61d9b71685d41dbf0c0a"
+lockfile        = "engine/patches/zcash-devtool-0b3436bb-nu8-lrz3676.Cargo.lock"
+lockfile_sha256 = "a1f6fdda73e14a0b98d8b7ef0afc8a0c280d1d11a3c90fc0e6688966f5f740a0"
+librustzcash_rev  = "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+librustzcash_tree = "845ea988d15c66ab1cafb2920cb8513522f5bc06"
+status       = "built 2026-12-16 from the recorded inputs, rustc 1.99.0, own target directory; not deployed"
+built_sha256 = "24a301b4a0e74e33f379a172afba119b48930d0682eaa639fe98f97e133f5311"
+built_bytes  = 104009384
+
 # Binaries produced from the frost-tools source above (sha256 of THIS build; see NOTE).
 # Rebuilt on the build host 2026-08-22 at frost-tools 06c0dbdbb1ba; the sha256 below are the real
 # values of that build (not bit-reproducible across machines; see NOTE):
