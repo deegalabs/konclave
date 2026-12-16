@@ -42,6 +42,20 @@ fn record(lock: &str, section: &str, key: &str) -> String {
         .unwrap_or_else(|| panic!("[{section}] has no {key}"))
 }
 
+/// The `source` of each `[[package]]` named `name` in a Cargo.lock (empty string for a path crate).
+fn sources_of(lock: &str, name: &str) -> Vec<String> {
+    lock.split("[[package]]")
+        .filter(|p| p.lines().any(|l| l == format!("name = \"{name}\"")))
+        .map(|p| {
+            p.lines()
+                .find_map(|l| l.strip_prefix("source = \""))
+                .unwrap_or("")
+                .trim_end_matches('"')
+                .to_string()
+        })
+        .collect()
+}
+
 #[test]
 fn the_workspace_and_the_engine_devtool_take_the_zcash_crates_from_the_recorded_rev() {
     let versions = read("engine/versions.lock");
@@ -69,13 +83,26 @@ fn the_workspace_and_the_engine_devtool_take_the_zcash_crates_from_the_recorded_
         "the devtool's git sources are the recorded rev and nothing else"
     );
 
+    // The set of git sources alone would pass with one crate back on crates.io: check per crate.
     let manifest = read("Cargo.toml");
     let pinned: Vec<&str> = manifest
         .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
         .filter(|l| l.contains("github.com/zcash/librustzcash"))
         .collect();
     assert_eq!(pinned.len(), 14, "the 14 patched crates");
+    let devtool_lock = read(&record(&versions, "source.zcash-devtool-nu8", "lockfile"));
+    let workspace_lock = read("Cargo.lock");
+    let source = format!("git+https://github.com/zcash/librustzcash?rev={rev}#{rev}");
     for l in pinned {
         assert!(l.contains(&format!("rev = \"{rev}\"")), "{l}");
+        let name = l.split_whitespace().next().unwrap();
+        for (which, lock) in [("workspace", &workspace_lock), ("devtool", &devtool_lock)] {
+            assert_eq!(
+                sources_of(lock, name),
+                vec![source.clone()],
+                "{which}: {name} resolves once, from the recorded rev"
+            );
+        }
     }
 }
