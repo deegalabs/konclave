@@ -40,8 +40,9 @@ They were not moved: rewriting history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
-Production runs commit f063376f (v0.27.0) since 2026-12-14 at about 23:30 UTC, so every entry in this
-section is live from then at the latest.
+Production runs commit 0fe26198 (v0.27.1) since 2026-12-15 at about 23:59 UTC, and ran f063376f
+(v0.27.0) from 2026-12-14 at about 23:30 UTC: the NU8 entry is live from 0fe26198, every other entry in
+this section from f063376f at the latest.
 
 ### Security
 
