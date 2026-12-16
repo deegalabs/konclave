@@ -26,7 +26,10 @@ fn from_the_activation_the_linked_builder_makes_an_nu8_transaction_the_coordinat
     for target in [NU8_A, NU8_A + 1, NU8_A + 100_000] {
         let tip = u64::from(target - 1);
         let (branch, expiry) = built_for(target);
-        assert_eq!(branch, NU8, "next block {target}: the linked crates build NU8");
+        assert_eq!(
+            branch, NU8,
+            "next block {target}: the linked crates build NU8"
+        );
         check_built(&MAINNET, tip, 0, branch, expiry)
             .unwrap_or_else(|e| panic!("next block {target}: an NU8 build passes: {e}"));
     }
@@ -39,7 +42,11 @@ fn from_the_activation_an_nu7_build_is_still_refused_as_not_updated() {
     for target in [NU8_A, NU8_A + 1, NU8_A + 100_000] {
         let tip = u64::from(target - 1);
         let e = check_built(&MAINNET, tip, 0, NU7, target + 120).unwrap_err();
-        assert_eq!(refusal_of(&e), Some(Refusal::NotUpdated), "next block {target}");
+        assert_eq!(
+            refusal_of(&e),
+            Some(Refusal::NotUpdated),
+            "next block {target}"
+        );
     }
 }
 

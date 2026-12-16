@@ -1,9 +1,9 @@
 //! The transaction the coordinator's builder makes under NU8, read by the device (B2).
 //!
-//! `vectors/nu8_builder.pczt` is what `konclave-signer`'s `propose_and_build` produced on a network
-//! with NU8 active (test `the_nu8_transaction_the_builder_makes_has_the_branch_version_and_expiry_the_device_reads`
-//! in konclave-signer/src/main.rs rewrites it and `nu8_builder.json` when `KONCLAVE_WRITE_NU8_FIXTURE`
-//! names a directory). The json holds the sighash the SIGNER computed for it. Here the device reads the
+//! `vectors/nu8_builder.pczt` is what `konclave-signer`'s `propose_and_build` produced on a regtest
+//! network with NU8 active, on the NU8 prep line (librustzcash 255ec988, 2026-12-13); the signer built on
+//! this release's crates (librustzcash 39f34953) computes the same sighash for it. The generator test
+//! lives on that prep line, not here. The json holds the sighash the SIGNER computed. Here the device reads the
 //! same bytes with a table that has an NU8 row, and must arrive at the same sighash; with a table that
 //! stops at NU7 it must refuse. Public data only (a throwaway test wallet's own payment, unproven).
 //!
@@ -93,14 +93,25 @@ fn varint(mut v: usize) -> Vec<u8> {
 }
 
 fn rules(epochs: &'static [Epoch], expiry: u32) -> NetworkRules {
+    // The made-up clock: the block 130 before the expiry, so +250 s is the target (expiry - 120). The
+    // anchor is measured on the branch its own table puts that block in, and every row counts as seen,
+    // as in the NU7 testnet vector: this file pins what the device reads, not when an upgrade is seen.
+    let height = expiry - 130;
+    let branch_id = epochs
+        .iter()
+        .rev()
+        .find(|e| e.activation_height <= height)
+        .expect("the anchor is inside the made-up table")
+        .branch_id;
     NetworkRules {
         epochs,
         fees: konclave_seal::epochs::MAINNET.fees,
-        // The made-up clock: the block 130 before the expiry, so +250 s is the target (expiry - 120).
         anchor: Anchor {
-            height: expiry - 130,
+            height,
             unix: ANCHOR_UNIX,
+            branch_id,
         },
+        seen_through: u32::MAX,
     }
 }
 
