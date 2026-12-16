@@ -26,8 +26,10 @@ ciphersuite = "redpallas"                                         # pass `-C red
 # line, plus zcash_protocol 0.10.6 (its only change from 0.10.5 is experimental NuTachyon items behind
 # `--cfg zcash_unstable="nutachyon"`, absent from a default build).
 #
-# The linked (not invoked) librustzcash / orchard crate set, as `Cargo.lock` pins it since the move
-# to the stable NU7 line (#744, 2026-10-30), the same line [deploy_build] below records as deployed:
+# Since v0.27.2 the librustzcash crates of this set come from git at the rev under
+# [source.zcash-devtool-nu8], at the same version numbers (the NU8 backport, PR 3676); orchard stays on
+# crates.io. The linked (not invoked) librustzcash / orchard crate set, as `Cargo.lock` pins it since
+# the move to the stable NU7 line (#744, 2026-10-30), the same line [deploy_build] below records as deployed:
 #       pczt 0.10.0 · zcash_client_backend 0.25.0 · zcash_primitives 0.31.0 ·
 #       zcash_client_sqlite 0.23.0 · zcash_protocol 0.11.0 · zcash_keys 0.17.0 · zcash_address
 #       0.14.0 · zip321 0.10.0 · zcash_transparent 0.11.0 · zcash_pool_migration 0.2.0

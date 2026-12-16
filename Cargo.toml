@@ -14,17 +14,20 @@ members = [
 # exactly the lock CI tests. Build it with `--manifest-path relay-server/Cargo.toml`.
 exclude = ["relay-server", "vendor/tiny_http-0.12.0"]
 
-# NO [patch.crates-io] for the Zcash crates. Every librustzcash / orchard crate comes straight from crates.io at a
-# RELEASED version - there are zero git sources in Cargo.lock. Keep it that way: a git rev is a
-# moving, unaudited target on a money path, and the released line carries everything the earlier
-# pins were reaching for (#120, re-cut of #259).
+# The Zcash crates. From #120 (re-cut of #259) to v0.27.1 every librustzcash / orchard crate came
+# straight from crates.io at a RELEASED version, with zero git sources in Cargo.lock: a git rev is a
+# moving, unaudited target on a money path. v0.27.2 makes ONE exception, decided by the maintainer for
+# NU8 (2026-12-16): no crates.io release of this line carries NU8, so the 14 librustzcash crates come
+# from git at one full commit id (the [patch.crates-io] entries below), and nothing else may. The rev
+# is held in three places that a test keeps equal (orchestrator/tests/engine_rev_matches.rs):
+# these entries, the git pins in scripts/signing-crates.deny.json, and engine/versions.lock
+# [source.zcash-devtool-nu8], which the deployed zcash-devtool is built from. Return to crates.io
+# when a release of the line carries NU8.
 #
-# ADR-0002 (byte-compat with the reference devtool) is SATISFIED BY, not weakened by, this move:
-# the zcash-devtool we run is built on the same published releases as this workspace (orchard 0.16.0,
-# pczt 0.10.0, zcash_client_backend 0.25.0, zcash_primitives 0.31.0), so producer and consumer share
-# the same crate artifacts instead of merely pointing at the same git rev. The recorded patch that
-# moves the devtool to this line (engine/patches) arrives in a follow-up change; until that devtool
-# is deployed, producer and consumer are on different lines and must not be mixed.
+# ADR-0002 (byte-compat with the reference devtool) holds the same way it did on crates.io: the
+# zcash-devtool we run is built against the same rev (orchard 0.16.0 from crates.io; pczt 0.10.0,
+# zcash_client_backend 0.25.0, zcash_primitives 0.31.0 from the rev), so producer and consumer share
+# the same crate sources. The recorded patch that moves the devtool there is in engine/patches.
 #
 # Two things the old patch table existed for, and where they went:
 #   - orchard `unstable-frost` (RedPallas spend-auth extraction for konclave-signer/konclave-wasm):
@@ -43,7 +46,8 @@ exclude = ["relay-server", "vendor/tiny_http-0.12.0"]
 [patch.crates-io]
 tiny_http = { path = "vendor/tiny_http-0.12.0" }
 # NU8 (ZIP 280, mainnet block 3,685,000): the backport of NU8 to the zcash_client_backend 0.25 line,
-# zcash/librustzcash PR 3676, merged into its branch michal/zcb-0.25.0-arti-0.44 at the rev below. No
+# zcash/librustzcash PR 3676. The rev below is the PR's head commit; its merge into the branch
+# michal/zcb-0.25.0-arti-0.44 (bfb6f9e) has the same tree, and the pin names the head. No
 # crates.io release carries it, so these crates come from git, pinned by the full rev: the crate versions
 # are the same as crates.io's, and the rev is what tells the two apart. Move every line together, with
 # the git pins in scripts/signing-crates.deny.json and the rev the engine's zcash-devtool is built from.

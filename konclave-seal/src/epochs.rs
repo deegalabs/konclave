@@ -232,8 +232,9 @@ pub const MAINNET: Table = Table {
             spacing_s: 25,
             expiry_delta: 120,
         },
-        // NU8 (ZIP 280, branch 0x42E13092), at the height ZIP 280 sets; the pinned crates do not carry
-        // it yet (see `NU8`), so this row is what pauses payments around the upgrade. The
+        // NU8 (ZIP 280, branch 0x42E13092), at the height ZIP 280 sets; the crates carry it since
+        // v0.27.2 (the NU8 backport, see `NU8`), and this row is what pauses payments in the blocks
+        // just before the upgrade. The
         // format is v6 with the same group id (ZIP 280: v5 and v6 stay valid; `TxVersion::suggested_for_branch`
         // gives v6, ZIP 248 says use the oldest valid one), blocks stay 25 s, and the ordinary expiry is
         // `default_tx_expiry_delta(Nu8)` = `NU7_DEFAULT_TX_EXPIRY_DELTA` = 120 (librustzcash's NU8 line).
