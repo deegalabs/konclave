@@ -250,7 +250,8 @@ fn mined_txid<'a>(a: &'a Attempt, mined: &[String]) -> Option<&'a str> {
 /// the cost of guessing wrong is a second payment.
 ///
 /// With the epoch cap on (the boot check showed the table's next-upgrade height is the engine's) a
-/// transaction is also dead once it is past the block before that upgrade by the margin, and that
+/// transaction is also dead once it is past the block before that upgrade by the margin, if the
+/// table has seen that upgrade activate (`seen_through`; a scheduled one ends nothing), and that
 /// verdict needs a SCANNED height, not the tip: the wallet reports the tip it knows, and a scan
 /// behind it could still have the transaction mined in a block it has not read. Until the engine
 /// exposes a scanned height it is the tip less [`SCAN_MARGIN`].
@@ -2053,6 +2054,31 @@ mod tests {
         assert_eq!(
             load_attempt(&dir, VAULT, "p1").unwrap().unwrap().branch_id,
             Some(NU7)
+        );
+    }
+
+    /// On mainnet's own table, even with the cap on, a scheduled upgrade the build has not seen does not
+    /// end an NU7 attempt: it stays possible until its own expiry, so its proposal is not resent.
+    #[test]
+    fn on_mainnet_a_scheduled_upgrade_does_not_settle_an_nu7_attempt_as_dead() {
+        const NU8_HEIGHT: u32 = 3_685_000;
+        const CROSSING_EXPIRY: u32 = 3_836_160;
+        for tip in [NU8_HEIGHT + 100, NU8_HEIGHT + 10_000, CROSSING_EXPIRY] {
+            assert_eq!(
+                settle_with(
+                    &on(NU7, CROSSING_EXPIRY),
+                    &view(u64::from(tip), &[]),
+                    &MAINNET,
+                    true
+                ),
+                Settlement::StillPossible,
+                "tip {tip}"
+            );
+        }
+        let past = u64::from(CROSSING_EXPIRY) + u64::from(REORG_MARGIN) + 1;
+        assert_eq!(
+            settle_with(&on(NU7, CROSSING_EXPIRY), &view(past, &[]), &MAINNET, true),
+            Settlement::Dead { by_epoch: false }
         );
     }
 

@@ -2242,6 +2242,41 @@ pub fn serve(cfg: Config, port: u16) -> std::io::Result<()> {
     konclave_http::run_in_place("konclave serve", || serve_on(&server, &cfg, &session_token))
 }
 
+/// The body of a bridge request, or the answer to give instead. A protocol upgrade is refused
+/// before anything is read (`400`); an announced or actual body over [`konclave_http::MAX_BODY`] is
+/// `413`; a body that stops arriving is `408`; and a connection that fails while the body is read
+/// is `400`, never an empty body handed to the handler as if the request had none.
+fn bridge_body(
+    reader: &mut dyn std::io::Read,
+    announced: Option<usize>,
+    upgrade: bool,
+) -> Result<Vec<u8>, Response> {
+    use konclave_http::body::BodyRefusal;
+    use konclave_http::MAX_BODY;
+    let refuse = |r: BodyRefusal| {
+        Response::text(
+            r.status(),
+            "application/json; charset=utf-8",
+            r.json().as_bytes().to_vec(),
+        )
+    };
+    let too_large = || Response::json(413, &serde_json::json!({ "error": "payload too large" }));
+    if upgrade {
+        return Err(Response::json(
+            400,
+            &serde_json::json!({ "error": "upgrade not supported" }),
+        ));
+    }
+    if announced.is_some_and(|n| n as u64 > MAX_BODY) {
+        return Err(too_large());
+    }
+    match konclave_http::body::read_body(reader, MAX_BODY + 1, konclave_http::body::BODY_DEADLINE) {
+        Ok(body) if body.len() as u64 > MAX_BODY => Err(too_large()),
+        Ok(body) => Ok(body),
+        Err(e) => Err(refuse(BodyRefusal::from(e))),
+    }
+}
+
 /// The bridge's request loop, apart from binding, so a test can drive it on a port of its own.
 fn serve_on(server: &tiny_http::Server, cfg: &Config, session_token: &str) {
     for mut req in server.incoming_requests() {
@@ -2258,53 +2293,19 @@ fn serve_on(server: &tiny_http::Server, cfg: &Config, session_token: &str) {
                 token = Some(h.value.as_str().to_string());
             }
         }
-        // Bounded body: the handler never receives more than 2 MiB (the shared ceiling of
-        // konclave-http), generous for a payroll. Over → 413, whether the request announces its
-        // length or not: an announced length over the limit is refused before this loop reads it,
-        // and any other body is read through a reader that stops one byte past the limit, so a
-        // chunked body is held to it too (#1088).
-        use konclave_http::MAX_BODY;
-        // A protocol upgrade hands the reader the raw connection, and the bridge has no use for
-        // one: refused before anything is read.
+        // Bounded body (#1088): the handler never receives more than 2 MiB, whether the request
+        // announces its length or not. A protocol upgrade hands the reader the raw connection,
+        // and the bridge has no use for one. Both are decided in `bridge_body`.
         let upgrade = req.headers().iter().any(|h| {
             h.field.equiv("Connection") && h.value.as_str().to_ascii_lowercase().contains("upgrade")
         });
-        let mut too_large = req.body_length().is_some_and(|n| n as u64 > MAX_BODY);
-        let mut body = Vec::new();
-        let mut too_slow = false;
-        if !too_large && !upgrade {
-            match konclave_http::body::read_body(
-                req.as_reader(),
-                MAX_BODY + 1,
-                konclave_http::body::BODY_DEADLINE,
-            ) {
-                Ok(read) => body = read,
-                Err(konclave_http::body::BodyError::TooSlow) => too_slow = true,
-                Err(konclave_http::body::BodyError::Io(_)) => {}
+        let announced = req.body_length();
+        let resp = match bridge_body(req.as_reader(), announced, upgrade) {
+            Err(mut refused) => {
+                no_store_for_api(&url, &mut refused);
+                refused
             }
-            too_large = body.len() as u64 > MAX_BODY;
-        }
-        let resp = if too_slow {
-            let mut refused = Response::json(
-                408,
-                &serde_json::json!({ "error": "the request body took too long to arrive" }),
-            );
-            no_store_for_api(&url, &mut refused);
-            refused
-        } else if upgrade {
-            let mut refused = Response::json(
-                400,
-                &serde_json::json!({ "error": "upgrade not supported" }),
-            );
-            no_store_for_api(&url, &mut refused);
-            refused
-        } else if too_large {
-            let mut refused =
-                Response::json(413, &serde_json::json!({ "error": "payload too large" }));
-            no_store_for_api(&url, &mut refused);
-            refused
-        } else {
-            handle_secured(
+            Ok(body) => handle_secured(
                 cfg,
                 session_token,
                 &method,
@@ -2313,7 +2314,7 @@ fn serve_on(server: &tiny_http::Server, cfg: &Config, session_token: &str) {
                 host.as_deref(),
                 origin.as_deref(),
                 token.as_deref(),
-            )
+            ),
         };
         let header =
             tiny_http::Header::from_bytes(&b"Content-Type"[..], resp.content_type.as_bytes())
@@ -2529,6 +2530,60 @@ mod tests {
         assert!(n > 0 && got.starts_with(b"HTTP/1.1 "), "no answer");
         assert!(t.elapsed() < Duration::from_secs(3));
         drop(stalled);
+    }
+
+    /// A connection that fails while its body is read gets `400`, and the handler never runs on
+    /// the empty body it would otherwise have been given.
+    #[test]
+    fn a_body_the_connection_fails_to_deliver_is_refused_not_read_as_empty() {
+        struct Broken;
+        impl std::io::Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::ConnectionReset.into())
+            }
+        }
+        let refused =
+            bridge_body(&mut Broken, Some(64), false).expect_err("a failed read is refused");
+        assert_eq!(refused.status, 400);
+        assert_eq!(
+            refused.body,
+            konclave_http::body::BodyRefusal::Unreadable
+                .json()
+                .as_bytes()
+        );
+        // A body that stops arriving keeps its 408, with the same bytes as before.
+        struct Stalled;
+        impl std::io::Read for Stalled {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::TimedOut.into())
+            }
+        }
+        let slow =
+            bridge_body(&mut Stalled, Some(64), false).expect_err("a stalled body is refused");
+        assert_eq!(slow.status, 408);
+        assert_eq!(slow.content_type, "application/json; charset=utf-8");
+        assert_eq!(
+            slow.body,
+            br#"{"error":"the request body took too long to arrive"}"#.to_vec()
+        );
+        // The other answers keep their codes.
+        assert_eq!(
+            bridge_body(&mut &b"{}"[..], Some(2), false).ok(),
+            Some(b"{}".to_vec())
+        );
+        assert_eq!(
+            bridge_body(&mut &b""[..], None, true)
+                .err()
+                .map(|r| r.status),
+            Some(400)
+        );
+        let over = konclave_http::MAX_BODY as usize + 1;
+        assert_eq!(
+            bridge_body(&mut &b""[..], Some(over), false)
+                .err()
+                .map(|r| r.status),
+            Some(413)
+        );
     }
 
     /// A bridge that receives no connection for longer than the socket timeout still answers the

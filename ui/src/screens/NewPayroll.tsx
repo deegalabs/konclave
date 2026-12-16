@@ -193,6 +193,18 @@ export default function NewPayroll() {
   // A protected vault's draft is in memory only: the mark says it is kept for this session, not "on this device".
   const [kept, setKept] = useState(false)
   const [pastFolhas, setPastFolhas] = useState<Proposal[]>([])
+  // A ledger read that failed (#1215): said where the previous payrolls would be, with a retry, so a
+  // vault with past payrolls does not look like one with none.
+  const [pastFailed, setPastFailed] = useState(false)
+  const [pastRetrying, setPastRetrying] = useState(false)
+  const takeLedger = (led: Proposal[] | null) => {
+    if (led) setPastFolhas(led.filter((x) => x.kind === 'payroll'))
+    setPastFailed(!led)
+  }
+  const retryPast = () => {
+    setPastRetrying(true)
+    void getLedger().catch(() => null).then((led) => { takeLedger(led); setPastRetrying(false) })
+  }
   const [copiedFrom, setCopiedFrom] = useState<string | null>(null)
   const [pendingFrom, setPendingFrom] = useState<Proposal | null>(null)
   const competenceRef = useRef<HTMLInputElement>(null)
@@ -291,12 +303,13 @@ export default function NewPayroll() {
     let on = true
     void (async () => {
       if (await health()) {
-        const [bs, led, got] = await Promise.all([getBeneficiaries(draftVault), getLedger(), getVault()])
+        // The ledger may fail on its own; the registry and the vault still load (#1215).
+        const [bs, led, got] = await Promise.all([getBeneficiaries(draftVault), getLedger().catch(() => null), getVault()])
         const v = pinnedAnswer(draftVault, got)
         if (!on) return
         void getProposals().then((ps) => { if (on) setOpenProps(ps) })
         if (bs) setBenefs(bs)
-        if (led) setPastFolhas(led.filter((x) => x.kind === 'payroll'))
+        takeLedger(led)
         if (v) {
           setVaultName(v.name)
           setVaultRef({ id: v.id, roster_differs: v.roster_differs, own_members: v.own_members })
@@ -669,6 +682,12 @@ export default function NewPayroll() {
             bar over the total bought no privacy and cost you the ability to check your own
             arithmetic. The list below is the vault's history, not your draft, so it stays veiled -
             the rule is about what the figure IS, not which screen it happens to be on. */}
+        {pastFailed && pastFolhas.length === 0 && (
+          <div className="hint mt" role="status">
+            {t('payroll.pastFailed')}{' '}
+            <button type="button" className="linkbtn" onClick={retryPast} disabled={pastRetrying}>{pastRetrying ? t('read.retrying') : t('read.retry')}</button>
+          </div>
+        )}
         {pastFolhas.length > 0 && (
           <div className="past-folhas mt">
             <span className="klab">{t('payroll.pastPayrolls')}</span>

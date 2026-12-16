@@ -831,6 +831,9 @@ export const ptBR: Record<string, string> = {
   'ceremony.receiveAddress': 'Endereço para receber ZEC',
   'ceremony.orchardOnlyWarn': 'Receba apenas em endereço blindado (u1…).',
   'ceremony.groupKey': 'Chave do grupo',
+  'ceremony.quorumHelp': 'Cada pagamento vai precisar da aprovação de {t} destas {n} pessoas. É essa a regra que vocês combinaram?',
+  'ceremony.quorumHelpAll': 'Cada pagamento vai precisar da aprovação de todas as {n} pessoas, sem margem de recuperação. É essa a regra que vocês combinaram?',
+  'set.viewingCodeQuorum': 'Este código não cobre o quórum: confirme-o também com os outros.',
   'ceremony.fpHelp': 'Compare este código com os demais **agora**: todo mundo que entrou deve ver a mesma impressão, idêntica. Se a de alguém for diferente, essa pessoa não está neste cofre. O código confirma que vocês estão no mesmo cofre, não quem é cada membro: confirme também com cada pessoa que ela entrou, e que o cofre tem tantos membros quanto pessoas. Você reencontra o código nos Ajustes.',
   'ceremony.members': 'Membros',
   'ceremony.confirmSavedWord': 'Confirme que guardou a palavra',
@@ -965,6 +968,7 @@ export const ptBR: Record<string, string> = {
   'payroll.draftSavedTitle': 'Rascunho salvo neste dispositivo',
   'payroll.draftKeptTitle': 'Rascunho mantido enquanto o cofre está destravado; recarregar a página apaga',
   'payroll.draftSaved': 'rascunho salvo',
+  'payroll.pastFailed': 'Não foi possível ler as folhas anteriores.',
   'payroll.pastPayrolls': 'Folhas anteriores',
   'payroll.startFromThis': 'Nova folha a partir desta',
   'payroll.copiedFrom': 'Linhas copiadas de "{doc}". Confira cada endereço e valor; competência e aprovações começam do zero.',
@@ -1164,14 +1168,16 @@ export const ptBR: Record<string, string> = {
   'signing.againTitle': 'Assinar este pagamento de novo?',
   'signing.againBody': 'Este aparelho já assinou uma tentativa anterior deste pagamento. Se aquela tentativa sair, assinar de novo pode pagá-lo duas vezes: {amt} ZEC uma segunda vez. Faça isso só se o livro não mostrar o pagamento como enviado.',
   'signing.againUntil': 'Até por volta de {when}, este aparelho trata a tentativa anterior como capaz de chegar à rede (a própria rede desiste dela antes). Esperar até lá é o caminho seguro. Depois disso, este aparelho ainda pergunta antes de assinar este pagamento de novo.',
-  // RASCUNHO (#638), para o mantenedor aprovar antes do merge. Uma atualizacao da rede esta por tras de cada
-  // um dos proximos textos; nenhum aparece ate a linha da atualizacao entrar na versao.
+  // Uma atualizacao da rede esta por tras de cada um dos proximos textos. upgradeHold, upgradeHoldCrossing
+  // e coordinatorNotUpdated estao aprovados (2026-12-15); os outros sao RASCUNHO (#638), para o mantenedor
+  // aprovar. signing.againUntilEpoch depende de uma atualizacao que a versao viu ativar (a linha do NU8 e so agendada); needsNewSignature e fundsHeldUntil
+  // dependem do teto por epoca do coordenador, desligado ate o motor informar a proxima atualizacao.
   'signing.againUntilEpoch': 'Uma transação anterior deste pagamento só pode ser minerada até o bloco {block} (por volta de {when}). Se ela for minerada antes, assinar de novo paga este pagamento duas vezes. Esperar até lá é o caminho seguro.',
   'signing.againNoTime': 'Este aparelho não sabe dizer quando a tentativa anterior deixa de poder chegar à rede. Confira o livro antes de assinar de novo.',
   'error.needsNewSignature': 'Este pagamento precisa de uma nova assinatura: a rede foi atualizada antes de a tentativa anterior ser minerada. Seu voto continua valendo; você vai precisar assinar de novo.',
   'error.fundsHeldUntil': 'Este pagamento precisa de uma nova assinatura, e a rede mantém os fundos reservados até o bloco {height}. Ele pode ser enviado de novo depois disso.',
-  'error.upgradeHold': 'A rede vai ser atualizada em breve, e os pagamentos ficam em pausa em torno do bloco da atualização. Nada foi montado. Seu voto continua valendo; você vai precisar assinar de novo depois da atualização.',
-  'error.upgradeHoldCrossing': 'Este pagamento move fundos entre pools e poderia ficar preso na rede durante a atualização. Envie depois da atualização; nada foi montado.',
+  'error.upgradeHold': 'A rede vai ser atualizada em breve, e os pagamentos ficam em pausa em torno do bloco da atualização. Nada foi montado. Seu voto continua valendo; você vai precisar assinar de novo quando o coordenador estiver pronto para a nova versão da rede.',
+  'error.upgradeHoldCrossing': 'Este pagamento move fundos entre pools e poderia ficar preso na rede durante a atualização. Envie depois da atualização; nada foi assinado nem enviado.',
   'error.coordinatorNotUpdated': 'O coordenador ainda não foi atualizado para a atualização da rede. Nada foi assinado nem enviado. Seu voto continua valendo até a proposta expirar (72 horas); você vai precisar assinar de novo quando o pagamento puder ser montado.',
   'signing.againChecked': 'Conferi o livro: este pagamento não aparece como enviado.',
   'signing.againLapsedBody': 'Este aparelho já assinou uma tentativa anterior deste pagamento. Pelo relógio do aparelho, ela não pode mais sair depois do bloco {block}, mas o aparelho não sabe dizer se ela saiu antes disso. Se saiu, assinar de novo paga {amt} ZEC uma segunda vez.',
@@ -1537,7 +1543,7 @@ export const ptBR: Record<string, string> = {
   'receive.noVault': 'Nenhum cofre neste dispositivo.',
   'receive.historyTitle': 'Histórico do cofre',
   'receive.historyEmpty': 'Nada chegou ainda. Um depósito pode levar alguns minutos para aparecer; esta lista confere de novo sozinha.',
-  'receive.historyNote': 'Toda transação que este cofre fez ou recebeu desde a criação. Abra uma para ver os valores no explorador de blocos.',
+  'receive.historyNote': 'Toda transação que este cofre fez ou recebeu desde a criação. Abra uma para vê-la no explorador de blocos: ele mostra que a transação existe e em que bloco está, mas, num pagamento blindado, não os valores.',
   'receive.historyChecking': 'Consultando a rede…',
   'receive.historyChecked': 'Conferido às {time}',
   'receive.historyRetry': 'Não deu para conferir, tentando de novo…',

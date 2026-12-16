@@ -4,6 +4,7 @@
 // place.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { copyText } from '../clipboard'
+import { useT } from '../i18n'
 import encodeQR from '@paulmillr/qr'
 import { formatInvite, formatRoomPin, spokenRoomPin, inviteLink, MIN_PIN_LENGTH } from '../net'
 
@@ -178,15 +179,19 @@ export function confirmReady(checked: boolean[], mySeat: number): boolean {
 /** The code every member compares with every other before anything secret is sent. Confirm only
  *  unlocks once each other listed person is checked; a difference, a stranger or a missing person
  *  is a stop, not a retry. */
-export function CodeCheck({ code, names, vaultName, mySeat, onConfirm, onMismatch, pe }: {
+export function CodeCheck({ code, names, quorum, total, vaultName, mySeat, onConfirm, onMismatch, pe }: {
   code: string
   names: string[]
+  /** The ceremony's own t and n, which the code covers: read here, before anyone confirms (#1282). */
+  quorum: number
+  total: number
   vaultName?: string
   mySeat: number
   onConfirm: () => void
   onMismatch: () => void
   pe: Pe
 }) {
+  const tr = useT()
   const heading = useFocusOnMount<HTMLHeadingElement>()
   const [checked, setChecked] = useState<boolean[]>(() => names.map(() => false))
   const ready = confirmReady(checked, mySeat)
@@ -201,6 +206,7 @@ export function CodeCheck({ code, names, vaultName, mySeat, onConfirm, onMismatc
       <p className="cv-headcount">{pe(
         `${names.length} pessoas estão neste cofre: ${who}. É exatamente quem deveria estar aqui?`,
         `${names.length} people are in this vault: ${who}. Is that exactly who should be here?`)}</p>
+      <p className="cv-headcount"><strong>{tr('vaults.quorumOf', { t: quorum, n: total })}.</strong> {tr(quorum === total ? 'ceremony.quorumHelpAll' : 'ceremony.quorumHelp', { t: quorum, n: total })}</p>
       <CodeText code={code} label={pe('Código do cofre', 'Vault code')} className="cv-code-big" />
       <p className="cv-lead">{pe(
         'Ligue para cada pessoa da lista. Peça que ela leia o código dela primeiro; não leia o seu antes. Marque o nome só se todos os caracteres baterem. Se você não conhece um nome, não consegue falar com alguém, ou falta alguém que deveria estar, pare: nada foi enviado ainda.',
@@ -240,7 +246,7 @@ export function CodeCheck({ code, names, vaultName, mySeat, onConfirm, onMismatc
           {pe('Todos leram o mesmo código: criar o cofre', 'Everyone read the same code: create the vault')}
         </button>
         <button type="button" className="cv-stop" onClick={onMismatch}>
-          {pe('Um código é diferente ou alguém falta: parar', 'A code differs or someone is missing: stop')}
+          {pe('Um código é diferente, falta alguém ou a regra está errada: parar', 'A code differs, someone is missing or the rule is wrong: stop')}
         </button>
       </div>
     </div>
