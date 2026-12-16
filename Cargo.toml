@@ -40,10 +40,11 @@ exclude = ["relay-server", "vendor/tiny_http-0.12.0"]
 # Version pins live per-member (konclave-signer, konclave-wasm, orchestrator). Bump them together,
 # and keep engine/versions.lock in sync.
 
-# The one patch: the HTTP server under the coordinator and the bridge, vendored at its released
+# Two patches. First, the HTTP server under the coordinator and the bridge, vendored at its released
 # version (the first commit of vendor/tiny_http-0.12.0 is the unchanged crate) with one change on
-# top, so the diff is the whole of it. The relay workspace carries the same entry. A path, never a
-# git rev. Drop it when an upstream release carries the change.
+# top, so the diff is the whole of it. The relay workspace carries the same entry. It is a path, not
+# a git rev. Drop it when an upstream release carries the change. Second, the NU8 table below, the
+# only git sources in this workspace, each pinned by its full rev.
 [patch.crates-io]
 tiny_http = { path = "vendor/tiny_http-0.12.0" }
 # NU8 (ZIP 280, mainnet block 3,685,000): the backport of NU8 to the zcash_client_backend 0.25 line,
