@@ -375,6 +375,93 @@ describe('what is set aside, and what a seal is made of', () => {
   })
 })
 
+describe('what counts as sealed', () => {
+  const aside = `konclave.unreadable.benef.${ID}`
+  const b64 = (x: Uint8Array) => btoa(String.fromCharCode(...x))
+  const shaped = (extra: Record<string, unknown> = {}, ivLen = 12) => JSON.stringify({ v: 1, iv: b64(new Uint8Array(ivLen).fill(7)), ct: b64(new Uint8Array(40).fill(9)), ...extra })
+
+  it('(11) a value with more than v, iv and ct is not taken as sealed: the unlock does not leave it in the clear', async () => {
+    const raw = shaped({ book: JSON.parse(PLAIN) as unknown })
+    localStorage.setItem(k(), raw)
+    setReadSecret(ID, S)
+    await until(() => localStorage.getItem(k()) === null)
+    expect(localStorage.getItem(aside)).not.toContain('Marisol')
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(raw)
+  })
+
+  it.each([11, 13, 16])('(11) an iv of %i bytes is not taken as sealed', async (ivLen) => {
+    const m = await import('./vault-local')
+    const raw = shaped({}, ivLen)
+    localStorage.setItem(k(), raw)
+    m.vaultLocalUnlocked(ID, S)
+    await until(() => localStorage.getItem(k()) === null)
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(raw)
+  })
+
+  it('(11) a ct too short to hold the tag is not taken as sealed', async () => {
+    const m = await import('./vault-local')
+    const raw = JSON.stringify({ v: 1, iv: b64(new Uint8Array(12).fill(7)), ct: 'Marisol Quintana u1abc' })
+    localStorage.setItem(k(), raw)
+    m.vaultLocalUnlocked(ID, S)
+    await until(() => localStorage.getItem(k()) === null)
+    expect(localStorage.getItem(aside)).not.toContain('Marisol')
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(raw)
+  })
+
+  const iv12 = b64(new Uint8Array(12).fill(7))
+  const ct40 = b64(new Uint8Array(40).fill(9))
+  it.each([
+    ['v as a string', { v: '1', iv: iv12, ct: ct40 }],
+    ['v as true', { v: true, iv: iv12, ct: ct40 }],
+    ['iv as a list', { v: 1, iv: [iv12], ct: ct40 }],
+    ['ct as a list', { v: 1, iv: iv12, ct: [ct40] }],
+    ['ct not base64', { v: 1, iv: iv12, ct: ct40.replace(/.$/, '_') + '-_-_' }],
+  ])('(11) %s is not taken as sealed', async (_label, shape) => {
+    const m = await import('./vault-local')
+    const raw = JSON.stringify(shape)
+    localStorage.setItem(k(), raw)
+    m.vaultLocalUnlocked(ID, S)
+    await until(() => localStorage.getItem(k()) === null)
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(raw)
+  })
+
+  it('(11) a sealed empty value, the shortest one there is, is still taken as sealed', async () => {
+    const m = await import('./vault-local')
+    const e = await handSeal(ID, NAME, '')
+    expect(atob((JSON.parse(e) as { ct: string }).ct).length).toBe(16)
+    localStorage.setItem(aside, e)
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.stillInClear(ID)).toEqual([])
+    expect(localStorage.getItem(aside)).toBe(e)
+  })
+
+  it('(11) a sealed value that opens is still read: the shape check does not refuse a good one', async () => {
+    const m = await import('./vault-local')
+    localStorage.setItem(k(), await handSeal(ID, NAME, PLAIN))
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.readLocal(ID, NAME)).toEqual({ s: 'ok', value: JSON.parse(PLAIN) as unknown })
+  })
+
+  it('(12) a backup copy kept aside is sealed under its S unless it opens under it', async () => {
+    const m = await import('./vault-local')
+    const raw = shaped({ book: JSON.parse(PLAIN) as unknown })
+    await m.keepAside(S, ID, NAME, raw)
+    expect(localStorage.getItem(aside)).not.toContain('Marisol')
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(raw)
+    localStorage.removeItem(aside)
+    const foreign = shaped()
+    await m.keepAside(S, ID, NAME, foreign)
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(foreign)
+  })
+
+  it('(12) a backup copy that opens under its S is kept as it is', async () => {
+    const m = await import('./vault-local')
+    const good = await handSeal(ID, NAME, 'not the book')
+    await m.keepAside(S, ID, NAME, good)
+    expect(localStorage.getItem(aside)).toBe(good)
+  })
+})
+
 describe('the sealing helper', () => {
   const ASIDE = `konclave.unreadable.benef.${ID}`
   it('(11) a value whose aside slot is taken is not reported after the pass', async () => {

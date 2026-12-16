@@ -59,9 +59,13 @@ const bufOf = (b: Uint8Array): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byt
 const getRaw = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }
 
 type Envelope = { v: 1; iv: string; ct: string }
+/** A v1 envelope is exactly `{v, iv, ct}`, with an iv of 12 bytes and a ct in base64 that holds at least
+ *  the 16-byte tag: anything else is not sealed, and is treated as a value in the clear. */
 function asEnvelope(o: unknown): Envelope | null {
   const e = o as Partial<Envelope> | null
-  return e && typeof e === 'object' && !Array.isArray(e) && e.v === 1 && typeof e.iv === 'string' && typeof e.ct === 'string' ? (e as Envelope) : null
+  if (!e || typeof e !== 'object' || Array.isArray(e) || Object.keys(e).length !== 3) return null
+  if (e.v !== 1 || typeof e.iv !== 'string' || typeof e.ct !== 'string') return null
+  try { return unb64(e.iv).length === 12 && unb64(e.ct).length >= 16 ? (e as Envelope) : null } catch { return null }
 }
 function envelopeOf(raw: string): Envelope | null {
   try { return asEnvelope(JSON.parse(raw)) } catch { return null }
@@ -382,14 +386,23 @@ export async function asideBookGiven(s: Uint8Array | undefined, id: string, name
   try { return await asideBook(s ? await deriveLocalKey(s) : null, id, name, raw) }
   catch { return null } // an S the key cannot be derived from opens nothing
 }
+/** True when `raw` is an envelope that opens under `key` for this vault and name. */
+async function opensUnder(key: CryptoKey, id: string, name: VaultKeyName, raw: string): Promise<boolean> {
+  const e = envelopeOf(raw)
+  if (!e) return false
+  try { await open(key, id, name, e); return true } catch { return false }
+}
 /** Keep a copy that came from a backup, aside, where an unreadable one of this device would go. With
- *  the backup's S (a protected vault) a copy that is not an envelope is sealed under it first, so it is
+ *  the backup's S (a protected vault) a copy that does not open under it is sealed under it first, so it is
  *  not kept in the clear; when that cannot be done it is not kept here (the backup file still holds it). */
 export async function keepAside(s: Uint8Array | undefined, id: string, name: VaultKeyName, raw: string): Promise<void> {
   const q = unreadableKey(name, id)
   try {
     let value: string | null = raw
-    if (s && !envelopeOf(raw)) value = await sealed(await deriveLocalKey(s), id, name, raw)
+    if (s) {
+      const key = await deriveLocalKey(s)
+      if (!(await opensUnder(key, id, name, raw))) value = await sealed(key, id, name, raw)
+    }
     if (value !== null && localStorage.getItem(q) === null) localStorage.setItem(q, value)
   } catch { /* storage blocked, or an S the key cannot be derived from */ }
 }
