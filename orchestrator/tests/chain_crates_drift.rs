@@ -20,6 +20,18 @@ const NET: Network = Network::MainNetwork;
 #[test]
 fn every_mainnet_row_matches_the_chain_crates() {
     for row in MAINNET.epochs {
+        // The NU8 row is ahead of the pinned crate (zcash_protocol 0.11.0 has no NU8) on purpose: it
+        // pauses payments before the upgrade and refuses an NU7 build after it. That row alone is
+        // exempt, by branch id; the change that moves to a crate carrying NU8 removes these lines.
+        if row.branch_id == konclave_seal::epochs::NU8 {
+            assert!(
+                !UPGRADES_IN_ORDER
+                    .iter()
+                    .any(|nu| u32::from(nu.branch_id()) == row.branch_id),
+                "the crate now knows NU8: remove this exemption so its height is checked"
+            );
+            continue;
+        }
         let nu = UPGRADES_IN_ORDER
             .iter()
             .copied()

@@ -801,7 +801,7 @@ fn live_gate<'a>(tip: &'a dyn Fn() -> Result<u64, ToolError>) -> EpochGate<'a> {
 }
 
 /// [`net_prepare_send_with`] against a given epoch gate, so the hold and the branch check can be
-/// driven with a table that has a later upgrade, which mainnet's does not yet.
+/// driven with a test table of its own.
 pub fn net_prepare_send_gated<T: Transport>(
     sc: &SendConfig,
     plan: &SpendPlan,
@@ -1520,7 +1520,9 @@ mod tests {
         anchor: konclave_seal::epochs::Anchor {
             height: 3_428_143,
             unix: 1_785_247_643,
+            branch_id: konclave_seal::epochs::NU6_3,
         },
+        seen_through: u32::MAX,
     };
 
     /// The clock of every test of the send path that is not about the clock: that table's anchor

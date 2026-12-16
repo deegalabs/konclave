@@ -3645,8 +3645,9 @@ pub mod pczt_bridge {
     }
 
     /// Whether a transaction of `branch` expiring at `expiry` may still be mined, by this device's
-    /// clock: the last height it can be in a block (its expiry, or the block before the next upgrade)
-    /// plus the reorg margin is not below the window's floor. The one test `approval_decision` and
+    /// clock: the last height it can be in a block (its expiry, or the block before the next upgrade
+    /// this build has seen activate, `seen_through`) plus the reorg margin is not below the window's
+    /// floor. The one test `approval_decision` and
     /// `lapses_at` both read, so what the screen says and what the device decides cannot drift; the
     /// rule itself is `epochs`', the coordinator's `settle` reads the same one with the chain tip.
     fn still_counted(rules: &NetworkRules, expiry: u32, branch: u32, now_unix: i64) -> bool {
@@ -5607,6 +5608,7 @@ pub mod pczt_bridge {
         const NU63_ANCHOR: konclave_seal::epochs::Anchor = konclave_seal::epochs::Anchor {
             height: 3_428_143,
             unix: T_ANCHOR,
+            branch_id: konclave_seal::epochs::NU6_3,
         };
         /// Mainnet's two rows with the NU6.3 anchor: what the device read from the NU7 row's arrival
         /// until the anchor moved. The tests of the rules at dates before NU7 read it, because the real
@@ -5615,6 +5617,7 @@ pub mod pczt_bridge {
             epochs: MAINNET.epochs,
             fees: MAINNET.fees,
             anchor: NU63_ANCHOR,
+            seen_through: MAINNET.seen_through,
         };
         /// What the device read before NU7's row existed: the NU6.3 row alone, with the NU6.3 anchor.
         /// The tests that pin the behaviour that did not change (the pinned window, the turning point of
@@ -5624,6 +5627,7 @@ pub mod pczt_bridge {
             epochs: &[MAINNET.epochs[0]],
             fees: MAINNET.fees,
             anchor: NU63_ANCHOR,
+            seen_through: u32::MAX,
         };
         /// A record entry of an NU6.3 transaction, as every record written so far is.
         fn signed(sighash: &str, expiry: u32) -> SignedTx {
@@ -5847,12 +5851,14 @@ pub mod pczt_bridge {
             let anchor = konclave_seal::epochs::Anchor {
                 height: expiry - 41,
                 unix: T_ANCHOR,
+                branch_id: *p.global().consensus_branch_id(),
             };
             (
                 NetworkRules {
                     epochs: e,
                     fees: PRE_NU7.fees,
                     anchor,
+                    seen_through: u32::MAX,
                 },
                 T_ANCHOR,
             )
@@ -6164,7 +6170,9 @@ pub mod pczt_bridge {
             anchor: konclave_seal::epochs::Anchor {
                 height: 3_428_143,
                 unix: T_ANCHOR,
+                branch_id: konclave_seal::epochs::NU6_3,
             },
+            seen_through: u32::MAX,
         };
         /// The clock at which block A_TEST is estimated.
         fn t_a() -> i64 {
@@ -6243,6 +6251,8 @@ pub mod pczt_bridge {
         // anchor (PRE_NU7): they pin what a device did around block 3,543,405 before the anchor moved
         // there. What this build does on the real table is pinned after them.
         const A_MAIN: u32 = 3_543_405;
+        /// NU8 on mainnet: the height ZIP 280 sets, the last row of the table.
+        const NU8_MAIN_HEIGHT: u32 = 3_685_000;
         const NU7_MAIN: u32 = 0x7719_0ad9;
         /// The clock at which block A_MAIN is estimated on mainnet (75 s a block from the anchor).
         const T_A_MAIN: i64 = T_ANCHOR + 75 * (A_MAIN as i64 - 3_428_143);
@@ -6250,7 +6260,7 @@ pub mod pczt_bridge {
         #[test]
         fn the_app_is_told_the_height_of_the_last_upgrade_in_the_table() {
             // The dashboard's notice reads it through WASM, so the app carries no height of its own.
-            assert_eq!(latest_upgrade_height(&MAINNET), A_MAIN);
+            assert_eq!(latest_upgrade_height(&MAINNET), NU8_MAIN_HEIGHT);
             assert_eq!(latest_upgrade_height(&ONE_ROW), 3_428_143);
         }
 
@@ -6319,8 +6329,9 @@ pub mod pczt_bridge {
         }
 
         // ---- NU8 (ZIP 280): a new consensus branch, 0x42E13092. ZIP 280 also brings v7 (ZIP 248); the row
-        // keeps v6, the format librustzcash suggests for Nu8 (transaction/mod.rs). Mainnet's height is not
-        // decided, so these run on mainnet's rows plus a made-up NU8 row, defined here only.
+        // keeps v6, the format librustzcash suggests for Nu8 (transaction/mod.rs). Mainnet's height is
+        // 3,685,000 (ZIP 280), the mainnet row; the straddling tests run on mainnet's rows plus a made-up NU8
+        // row at a nearer height, defined here only.
         const NU8_TEST_HEIGHT: u32 = A_MAIN + 200_000;
         const WITH_NU8: NetworkRules = NetworkRules {
             epochs: &[
@@ -6337,24 +6348,86 @@ pub mod pczt_bridge {
             ],
             fees: MAINNET.fees,
             anchor: MAINNET.anchor,
+            seen_through: u32::MAX,
         };
         /// The clock at which NU8_TEST_HEIGHT is estimated: 25 s a block from MAINNET's anchor (the NU7 block).
         const T_NU8: i64 =
             MAINNET.anchor.unix + 25 * (NU8_TEST_HEIGHT - MAINNET.anchor.height) as i64;
 
         #[test]
-        fn nu8_is_branch_0x42e13092_and_no_mainnet_row_yet() {
-            assert_eq!(konclave_seal::epochs::NU8, 0x42E1_3092, "ZIP 280");
-            assert!(MAINNET
-                .epoch_by_branch(konclave_seal::epochs::NU8)
-                .is_none());
-            // This build's mainnet table refuses an NU8 transaction at any clock: no height, no row.
-            for now in [T_A_MAIN + 3 * 86_400, T_NU8, T_NU8 + 3 * 86_400] {
-                let b = MAINNET.height_bounds(now);
-                let e = check_header(&MAINNET, &hdr(konclave_seal::epochs::NU8, b.est + 100), now)
-                    .unwrap_err();
-                assert!(e.starts_with("[network]"), "{e}");
+        fn nu8_is_branch_0x42e13092_and_a_mainnet_row_at_its_zip_280_height() {
+            let nu8 = konclave_seal::epochs::NU8;
+            assert_eq!(nu8, 0x42E1_3092, "ZIP 280");
+            assert_eq!(
+                MAINNET.epoch_by_branch(nu8).map(|e| e.activation_height),
+                Some(NU8_MAIN_HEIGHT)
+            );
+            // The clock at which the estimate reaches the activation, from the NU7 anchor at 25 s.
+            let t_act =
+                MAINNET.anchor.unix + 25 * i64::from(NU8_MAIN_HEIGHT - MAINNET.anchor.height);
+            // Three days before, the window is nowhere near it: NU7 is taken, NU8 refused.
+            let before = t_act - 3 * 86_400;
+            let b = MAINNET.height_bounds(before);
+            assert!(b.top < NU8_MAIN_HEIGHT);
+            check_header(&MAINNET, &hdr(NU7_MAIN, b.est + 100), before).unwrap();
+            let e = check_header(&MAINNET, &hdr(nu8, b.est + 100), before).unwrap_err();
+            assert!(e.starts_with("[network]"), "{e}");
+            // At the activation the window straddles it: both are taken.
+            let b = MAINNET.height_bounds(t_act);
+            assert!(b.lo < NU8_MAIN_HEIGHT && b.top > NU8_MAIN_HEIGHT);
+            check_header(&MAINNET, &hdr(nu8, NU8_MAIN_HEIGHT + 100), t_act).unwrap();
+            check_header(&MAINNET, &hdr(NU7_MAIN, NU8_MAIN_HEIGHT - 20), t_act).unwrap();
+            // Three days after, the floor is past it: a transaction committed to NU7 is refused (it can
+            // no longer be mined), one committed to NU8 is accepted.
+            let after = t_act + 3 * 86_400;
+            let b = MAINNET.height_bounds(after);
+            assert!(b.lo > NU8_MAIN_HEIGHT);
+            check_header(&MAINNET, &hdr(nu8, b.est + 100), after).unwrap();
+            let e = check_header(&MAINNET, &hdr(NU7_MAIN, b.est + 100), after).unwrap_err();
+            assert!(e.starts_with("[network]"), "{e}");
+        }
+
+        #[test]
+        fn a_scheduled_upgrade_does_not_end_an_earlier_attempt_in_the_sign_twice_guard() {
+            // An NU7 crossing this device signed before NU8, with the long ZIP 318 expiry. NU8 is a row
+            // of the table but no measured block of this build is past it: whether it activated is not
+            // known here, so the attempt stays counted until its own expiry and a new transaction for
+            // the same approval is a second one, which warns, however late the clock is.
+            const CROSSING_EXPIRY: u32 = 3_836_160;
+            let first = SignedTx {
+                sighash: "aa".repeat(32),
+                expiry: CROSSING_EXPIRY,
+                branch: NU7_MAIN,
+            };
+            let t_act =
+                MAINNET.anchor.unix + 25 * i64::from(NU8_MAIN_HEIGHT - MAINNET.anchor.height);
+            for now in [t_act, t_act + 86_400, t_act + 3 * 86_400] {
+                match approval_decision(
+                    &MAINNET,
+                    std::slice::from_ref(&first),
+                    &"bb".repeat(32),
+                    now,
+                ) {
+                    ApprovalDecision::Second {
+                        first_expiry,
+                        by_epoch,
+                        until_height,
+                        ..
+                    } => {
+                        assert_eq!(first_expiry, CROSSING_EXPIRY);
+                        assert!(!by_epoch, "a scheduled upgrade ends nothing");
+                        assert_eq!(until_height, None);
+                    }
+                    other => panic!("at {now}: {other:?}, the earlier attempt must still count"),
+                }
             }
+            // The screen's time is the attempt's own expiry, not the upgrade.
+            let at = lapses_at(&MAINNET, CROSSING_EXPIRY, NU7_MAIN).expect("a time");
+            assert!(MAINNET.height_bounds(at).lo > CROSSING_EXPIRY);
+            // The header check still reads the scheduled row: an NU7 header is refused three days after.
+            let after = t_act + 3 * 86_400;
+            let b = MAINNET.height_bounds(after);
+            assert!(check_header(&MAINNET, &hdr(NU7_MAIN, b.est + 100), after).is_err());
         }
 
         #[test]
@@ -6827,6 +6900,7 @@ pub mod pczt_bridge {
                     accepts: &[1_000],
                 }],
                 anchor: MAINNET.anchor,
+                seen_through: MAINNET.seen_through,
             };
             let e = read_payment_with(
                 &NEW_ONLY,
@@ -6855,6 +6929,7 @@ pub mod pczt_bridge {
                     },
                 ],
                 anchor: MAINNET.anchor,
+                seen_through: MAINNET.seen_through,
             };
             let e = read_payment_with(
                 &LATER_ERA,
