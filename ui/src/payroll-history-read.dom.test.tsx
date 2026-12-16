@@ -44,6 +44,7 @@ describe('New payroll says when the previous payrolls could not be read (#1215)'
       mount()
       await waitFor(() => expect(failedLine()).not.toBeNull())
       expect(retry()).not.toBeNull()
+      expect(document.querySelector('.ctx')?.textContent).toContain('Caixa')
       // The rest of the screen still works: a line can be added.
       const before = (await screen.findAllByRole('combobox')).length
       fireEvent.click(screen.getByRole('button', { name: en('payroll.addRow') }))
