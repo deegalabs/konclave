@@ -36,11 +36,12 @@ trustPolicyExclude:
 # Transitive dependencies held at a version with a published fix, where the package that pulls them
 # in has not moved yet. Remove a line once its parent's own range reaches the fixed version.
 overrides:
-  # exceljs@4.4.0 asks for ^0.10.11; the fix for GHSA-2756-j7rr-9464 is only in 0.12.5. Reached only by
-  # exceljs's Node build (the ledger tests read a workbook back); the browser loads exceljs's own
-  # prebuilt bundle.
+  # exceljs@4.4.0 asks for ^0.10.11; the fix for GHSA-2756-j7rr-9464 is only in 0.12.5. Loaded only by
+  # exceljs's Node build, for its streaming reader, which nothing here calls (the ledger tests read a
+  # workbook back through JSZip); the browser loads exceljs's own prebuilt bundle, which holds none.
   "unzipper@<0.12.5": "0.12.5"
-  # Through @modelcontextprotocol/sdk and foreground-child.
-  "cross-spawn@>=7 <7.1.1": "7.1.1"
+  # Through @modelcontextprotocol/sdk and foreground-child. 7.1.1 has the fix; 7.1.2 also fixes a
+  # Windows regression of 7.1.1 with batch files found on the PATH.
+  "cross-spawn@>=7 <7.1.2": "7.1.2"
   # Through the babel build tooling (vite-plugin-pwa).
   "semver@>=6 <6.3.2": "6.3.2"

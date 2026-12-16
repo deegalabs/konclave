@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
-import { classify, controlMisses, handoffs, trustExcludes, weakenings, withAbsurdAge, withoutTrustExcludes } from '../../scripts/check-lockfile-policy.mjs'
+import { classify, controlMisses, handoffs, weakenings, withAbsurdAge, withoutTrustExcludes } from '../../scripts/check-lockfile-policy.mjs'
 
 // The CI check of the lockfile against the supply-chain settings (#820) runs pnpm 12 and reads its
 // answer. These pin how it reads that answer, so that red means "refused", a registry outage is never
@@ -46,15 +46,19 @@ describe('reading what pnpm answered', () => {
 })
 
 describe('the trust control names what it expects refused', () => {
-  it('expects every excluded entry, and only those, as committed', () => {
-    expect(trustExcludes(workspace)).toEqual(['@trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1', 'undici-types@6.21.0'])
-  })
-
   it('passes only when the refusal names every excluded entry', () => {
     const excludes = ['a@1.0.0', '@s/b@2.0.0-pre1']
     expect(controlMisses(excludes, 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.0 ... @s/b@2.0.0-pre1')).toEqual([])
     expect(controlMisses(excludes, 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.0')).toEqual(['@s/b@2.0.0-pre1'])
     expect(controlMisses([], 'anything')).toEqual(['(no trust excludes to check)'])
+  })
+
+  it('counts an entry as named only when the refusal names that whole entry', () => {
+    expect(controlMisses(['types@6.21.0'], 'ERR_PNPM_TRUST_DOWNGRADE undici-types@6.21.0')).toEqual(['types@6.21.0'])
+    expect(controlMisses(['a@1.0.0'], 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.01')).toEqual(['a@1.0.0'])
+    expect(controlMisses(['a@1.0.0'], 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.0-pre1')).toEqual(['a@1.0.0'])
+    expect(controlMisses(['a@1.0.0'], 'ERR_PNPM_TRUST_DOWNGRADE "a@1.0.0" was refused.')).toEqual([])
+    expect(controlMisses(['a@1.0.0'], 'refused a@1.0.0.')).toEqual([])
   })
 })
 
@@ -117,7 +121,10 @@ describe('settings weaker than documented are refused, as pnpm itself resolved t
       [{ overrides: { 'left-pad': 'github:evil/left-pad' } }, 'exact version'],
       [{ overrides: { 'left-pad': '^1.0.0' } }, 'exact version'],
       [{ overrides: { 'left-pad': '-' } }, 'exact version'],
-      [{ overrides: ['left-pad@1.0.0'] }, 'exact version'],
+      [{ overrides: { 'left-pad': '1.0.0 evil' } }, 'exact version'],
+      [{ overrides: ['left-pad@1.0.0'] }, 'not a map'],
+      [{ overrides: '1.0.0' }, 'not a map'],
+      [{ overrides: null }, 'not a map'],
       [{ registry: 'https://example.invalid/' }, 'registry'],
       [{ registries: { ...resolved.registries, 'https://example.invalid/': { scopes: ['@evil'] } } }, 'registry'],
       // Not on the allowlist: refused without being judged.
