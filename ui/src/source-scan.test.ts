@@ -148,6 +148,8 @@ describe('stripComments', () => {
       'dkg-relay.test.ts': 'the WASM binary',
       'public-text-610.test.ts': 'documentation and the in-app copy, read as text',
       'seat-record-handover.test.ts': 'docs/RECOVERY.md, read as text',
+      'backup-check.test.ts': 'a backup fixture (scripts/fixtures), read as text',
+      'backup-check-seat.test.ts': 'the backup fixture and the published test vault (creation-crossing.json), read as text',
       'first-day.test.ts': 'docs/FIRST_DAY.md, read as text',
       'what-you-can-check.test.ts': 'docs/WHAT_IS_PROVEN.md and README.md, read as text',
       'who-sends.test.ts': 'the WASM binary',

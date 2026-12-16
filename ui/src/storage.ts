@@ -900,7 +900,7 @@ export function parseVaultExport(raw: string): VaultExport {
  */
 /** What both export formats decode to before re-persisting: metadata + the raw share bytes + the
  *  optional #388 secret S + the optional beneficiaries. */
-interface DecodedImport {
+export interface DecodedImport {
   id: string
   name?: string
   governance?: Governance
@@ -1161,6 +1161,38 @@ export async function changePassphrase(id: string, oldPassphrase: string, newPas
   if (!wrote) throw storageError('no-vault', 'No saved vault with that id on this device')
 }
 
+/** The one reading of an export bundle (v1 or v2), shared by the import and the backup check: the
+ *  decoder follows the registry's version, and an open version with no decoder here is refused. */
+async function decodeExport(bundle: VaultExport, passphrase: string): Promise<DecodedImport> {
+  assertExportOpens(bundle?.version)
+  if (bundle.version === 2) return decodeV2(bundle, passphrase)
+  if (bundle.version === 1) return decodeV1(bundle as VaultExportV1, passphrase)
+  throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
+}
+
+/** A backup file opened and read, with what the file says about its own sealing. */
+export interface DecodedVaultExport extends DecodedImport {
+  version: 1 | 2
+  /** The PBKDF2 count the file was sealed with: 210,000 for a file written before #435. */
+  kdfIters: number
+  /** Sealed at a lower count than this app seals at today: a new backup is stronger. */
+  belowCurrentCount: boolean
+}
+
+/**
+ * Open a backup file with its passphrase and read it, writing nothing (#584). The same reading an
+ * import makes, so a check and an import cannot disagree about a file.
+ */
+export async function decodeVaultExport(raw: string, passphrase: string): Promise<DecodedVaultExport> {
+  if (!passphrase) throw storageError('passphrase-required', 'A passphrase is required to open the backup')
+  await ensureWasm()
+  const bundle = parseVaultExport(raw)
+  const d = await decodeExport(bundle, passphrase)
+  const iters = bundle.version === 2 ? bundle.kdfIters : (bundle as VaultExportV1).vault.kdfIters
+  const kdfIters = kdfItersOf(iters)
+  return { ...d, version: bundle.version, kdfIters, belowCurrentCount: kdfIters < PBKDF2_ITERS }
+}
+
 export async function importVault(
   bundle: VaultExport,
   passphrase: string,
@@ -1173,11 +1205,7 @@ export async function importVault(
   await ensureWasm()
   assertExportOpens(bundle?.version)
 
-  // The decoder follows the registry's version; an open version with no decoder here is refused.
-  let d: DecodedImport
-  if (bundle.version === 2) d = await decodeV2(bundle, passphrase)
-  else if (bundle.version === 1) d = await decodeV1(bundle as VaultExportV1, passphrase)
-  else throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
+  const d = await decodeExport(bundle, passphrase)
 
   // Never silently clobber a different vault already on this device.
   const existing = (await listVaults()).find((s) => s.id === d.id)
@@ -1341,12 +1369,19 @@ function importedCreatedAt(value: unknown): number {
  */
 function boundedFloor(id: string, birthday: number | undefined, createdAt: number): { floor?: number; unchecked?: true } {
   if (birthday === undefined) return {}
-  const ceiling = floorCeiling(createdAt)
-  if (ceiling < 0) {
+  if (floorVerdict(birthday, createdAt) === 'unchecked') {
     console.warn(`vault ${id.slice(0, 8)}: no usable creation time, its scan floor is not bounded`)
     return { floor: birthday, unchecked: true }
   }
-  return { floor: Math.min(birthday, ceiling) }
+  return { floor: Math.min(birthday, floorCeiling(createdAt)) }
+}
+
+/** The same rule as a verdict on a floor a file already carries (#584's check): `ok` is what a backup
+ *  built here would carry as it is, `above` one it would lower, `unchecked` one it would carry and not
+ *  call complete. The wasm must be ready. */
+export function floorVerdict(birthday: number, createdAt: number): 'ok' | 'above' | 'unchecked' {
+  const ceiling = floorCeiling(createdAt)
+  return ceiling < 0 ? 'unchecked' : birthday > ceiling ? 'above' : 'ok'
 }
 
 /** The receivers of a protocol-3 vault, from `adoptVaultReceivers` alone. */
