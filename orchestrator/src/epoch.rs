@@ -14,8 +14,9 @@
 //!   transaction dead because of an upgrade at all.
 //!
 //! On mainnet's table the latest row is NU8 (A = 3,685,000, ZIP 280), after NU7 (3,543,405). The pinned
-//! crates do not know NU8, so the first two act: the hold before A, and the branch check refuses the
-//! engine's NU7 build from A. The boot check keeps the cap off (see `read_engine_activation`).
+//! crates know NU8 (librustzcash 39f34953), so the hold pauses payments just before A and an engine
+//! built from them makes NU8 transactions from A, which the branch check lets through; an engine that
+//! still builds NU7 from A is refused. The boot check keeps the cap off (see `read_engine_activation`).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -278,9 +279,9 @@ pub const ENGINE_ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_
 
 /// Ask the engine for the next upgrade's activation height: `konclave-signer next-upgrade`, which
 /// prints `{"activation_height": <number|null>}`. The engine that runs today has no such command,
-/// and any failure to answer reads as "reports none": the cap stays off. (The command arrives with
-/// the engine move that carries a crate that knows the height, #638 commit 2: until then THIS commit
-/// alone does not turn the epoch cap on.) Run with no stdin and a deadline: a command that hangs
+/// and any failure to answer reads as "reports none": the cap stays off. (The command was planned
+/// for the engine move that carries a crate that knows the height, #638 commit 2. The move to the NU8
+/// backport (v0.27.2) adds no such command on purpose, so the cap stays off after it too.) Run with no stdin and a deadline: a command that hangs
 /// must not hold the coordinator's boot.
 ///
 /// TODO(#638, NU7 row PR): the table and the engine are two copies of OUR pinned constant, not an

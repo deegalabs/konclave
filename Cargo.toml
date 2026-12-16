@@ -42,3 +42,22 @@ exclude = ["relay-server", "vendor/tiny_http-0.12.0"]
 # git rev. Drop it when an upstream release carries the change.
 [patch.crates-io]
 tiny_http = { path = "vendor/tiny_http-0.12.0" }
+# NU8 (ZIP 280, mainnet block 3,685,000): the backport of NU8 to the zcash_client_backend 0.25 line,
+# zcash/librustzcash PR 3676, merged into its branch michal/zcb-0.25.0-arti-0.44 at the rev below. No
+# crates.io release carries it, so these crates come from git, pinned by the full rev: the crate versions
+# are the same as crates.io's, and the rev is what tells the two apart. Move every line together, with
+# the git pins in scripts/signing-crates.deny.json and the rev the engine's zcash-devtool is built from.
+equihash = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+f4jumble = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zcash_address = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zcash_encoding = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zcash_protocol = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zip321 = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+pczt = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zcash_client_backend = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zcash_client_sqlite = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zcash_keys = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zcash_pool_migration = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zcash_primitives = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zcash_proofs = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
+zcash_transparent = { git = "https://github.com/zcash/librustzcash", rev = "39f34953b88c54302d71ee3a1aae5140a28f3bdd" }
