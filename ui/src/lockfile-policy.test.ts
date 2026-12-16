@@ -59,6 +59,11 @@ describe('the trust control names what it expects refused', () => {
     expect(controlMisses(['a@1.0.0'], 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.0-pre1')).toEqual(['a@1.0.0'])
     expect(controlMisses(['a@1.0.0'], 'ERR_PNPM_TRUST_DOWNGRADE "a@1.0.0" was refused.')).toEqual([])
     expect(controlMisses(['a@1.0.0'], 'refused a@1.0.0.')).toEqual([])
+    // A longer name, a build suffix or a near-miss version is a different entry, not this one.
+    for (const [entry, out] of [
+      ['b@2.0.0', '@s/b@2.0.0'], ['get@4.4.2', 'lodash.get@4.4.2'], ['a@1.0.0', 'x_a@1.0.0'],
+      ['a@1.0.0', '2a@1.0.0'], ['a@1.0.0', 'a@1.0.0+b'], ['a@1.0.0', 'a@1x0x0'],
+    ]) expect(controlMisses([entry], `ERR_PNPM_TRUST_DOWNGRADE ${out}`), out).toEqual([entry])
   })
 })
 
@@ -87,7 +92,7 @@ const resolved = {
   trustPolicy: 'no-downgrade',
   blockExoticSubdeps: true,
   trustPolicyExclude: ['@trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1', 'undici-types@6.21.0'],
-  overrides: { 'unzipper@<0.12.5': '0.12.5', 'cross-spawn@>=7 <7.1.1': '7.1.1', 'semver@>=6 <6.3.2': '6.3.2' },
+  overrides: { 'unzipper@<0.12.5': '0.12.5', 'cross-spawn@>=7 <7.1.2': '7.1.2', 'semver@>=6 <6.3.2': '6.3.2' },
   registry: 'https://registry.npmjs.org/',
   registries: {
     'https://npm.jsr.io/': { scopes: ['@jsr'] },

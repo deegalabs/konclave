@@ -204,7 +204,7 @@ function main() {
     const trust = run('control-trust', withoutTrustExcludes(workspace))
     const missed = controlMisses(excludes, trust.output)
     if (!(trust.outcome === 'refused' && trust.codes.includes('ERR_PNPM_TRUST_DOWNGRADE') && missed.length === 0)) {
-      throw new Failure(`control: with the trust excludes removed, pnpm did not refuse ${missed.join(', ') || 'on trust'} (${trust.outcome}), so the trust policy is not being applied or an exclude is no longer needed`, trust.output)
+      throw new Failure(`control: with the trust excludes removed, pnpm did not refuse ${missed.join(', ') || 'on trust'} (its outcome: ${trust.outcome}), so the trust policy is not being applied or an exclude is no longer needed`, trust.output)
     }
     console.log(`control passes: without the excludes the trust policy refuses ${excludes.join(', ')}`)
 
