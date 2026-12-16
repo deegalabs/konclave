@@ -206,7 +206,8 @@ export default function Settings() {
       // this screen said the same sentence whichever of them had happened.
       if (typeof r === 'string') { setPkErr(t(DENIAL_COPY[r])); return }
       savePrfWrap(id, r, kept)
-      if (!kept()) return
+      // A removal while the prompt was open stopped the save: said, like every other way this fails.
+      if (!kept()) { setPkErr(t('error.storageRemoved')); return }
       setHasPasskey(true)
       // Only a BE we read as SET earns the notice. Null (nothing readable) is unknown, not a reason
       // to alarm anyone, and the always-shown access note below already says the rule.

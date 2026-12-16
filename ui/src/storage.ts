@@ -1206,9 +1206,6 @@ export async function importVault(
   assertExportOpens(bundle?.version)
 
   const d = await decodeExport(bundle, passphrase)
-  // Taken before anything is written: a removal of this vault while the import writes it stops what
-  // the import writes after the record, as it stops any change queued for a removed vault.
-  const kept = whileKept(d.id)
 
   // Never silently clobber a different vault already on this device.
   const existing = (await listVaults()).find((s) => s.id === d.id)
@@ -1245,6 +1242,10 @@ export async function importVault(
     ...(d.cp !== undefined ? { cp: d.cp } : {}),
   }
 
+  // Taken with the record about to be written, after the slow key derivation: a removal of this vault
+  // while the import writes it stops what the import writes after the record, as it stops any change
+  // queued for a removed vault. The record itself is this new, explicit act, and is written.
+  const kept = whileKept(d.id)
   const db = await openDb()
   try {
     const tx = db.transaction(STORE, 'readwrite')

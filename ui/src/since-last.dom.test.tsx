@@ -74,6 +74,18 @@ describe('"What changed", as the member uses it', () => {
     expect(markBtn().getAttribute('aria-disabled')).toBe('true')
   })
 
+  it('a vault removed from this device while its list was being read gets no snapshot written back', async () => {
+    let open: (v: Proposal[]) => void = () => {}
+    getProposals.mockReturnValue(new Promise<Proposal[]>((r) => { open = r }))
+    mount()
+    await act(async () => { await Promise.resolve() })
+    const { clearVaultTraces } = await import('./remove-vault')
+    clearVaultTraces(A)
+    await act(async () => { open([p('x', 'ready')]); await Promise.resolve() })
+    await screen.findByText(en('since.firstTime'), { selector: 'p.hint' })
+    expect(seenOf(A)).toBeNull()
+  })
+
   it('a change that arrives on a later read during that first look is shown, and only then can be marked', async () => {
     localStorage.setItem(`konclave.seen.${B}`, JSON.stringify({ at: 5, states: { x: 'awaiting' } }))
     getProposals.mockResolvedValue([p('x', 'awaiting', { approvals: ['Ana'] })])

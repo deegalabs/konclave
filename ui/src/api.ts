@@ -1189,7 +1189,8 @@ export async function deleteBeneficiary(shown: string | null, id: string): Promi
   const sv = shownVault(shown)
   if (!sv.ok) return { ok: false, error: refusalError(sv) }
   if (NET) {
-    return (await updateLocal(sv.id, 'benef', (cur) => withoutPerson(cur, id))) === 'written' ? { ok: true } : { ok: false, error: 'not removed' }
+    const w = await updateLocal(sv.id, 'benef', (cur) => withoutPerson(cur, id))
+    return w === 'written' ? { ok: true } : { ok: false, error: w === 'removed' ? 'storage removed' : 'not removed' }
   }
   try {
     const res = await fetch(`${BASE}${vaultQuery(`/api/beneficiaries/${encodeURIComponent(id)}/delete`, sv.id)}`, { method: 'POST' })

@@ -278,8 +278,10 @@ describe('what the member is told', () => {
     expect(r).toMatchObject({ error: 'storage failed' })
     const { clearVaultTraces } = await import('./remove-vault')
     const during = addBeneficiary(getSelectedVault(), 'Nuria', NU, '')
-    clearVaultTraces(GK) // a vault removed while the change waited: said as that, not as a full storage
+    const dropping = deleteBeneficiary(getSelectedVault(), BOOK[0]!.id)
+    clearVaultTraces(GK) // a vault removed while the changes waited: said as that, not as a full storage
     expect(await during).toMatchObject({ error: 'storage removed' })
+    expect(await dropping).toMatchObject({ error: 'storage removed' })
     const codes = ['storage locked', 'storage unreadable', 'storage failed', 'storage removed']
     for (const [dict, tag] of [[en, 'en'], [ptBR, 'pt']] as const) {
       const t = (k: string) => (dict as Record<string, string>)[k] ?? k
