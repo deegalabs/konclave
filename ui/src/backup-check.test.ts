@@ -8,6 +8,7 @@ vi.setConfig({ testTimeout: 30_000 })
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
 import { openExport, examine } from '../../scripts/open-export.mjs'
 import { checkBackup, type BackupHere } from './backup-check'
+import { backupVerdict } from './backup-checked'
 import { saveVault, exportVault, parseVaultExport, decodeVaultExport, type VaultData } from './storage'
 import { codeOf } from './source-scan'
 import { readdirSync } from 'node:fs'
@@ -35,9 +36,10 @@ const bundle = (kpFill: number, seat = 3, n = 3, t = 2) => new TextEncoder().enc
   kp: b64(new Uint8Array(40).fill(kpFill)), pubkeys: b64(new Uint8Array(40).fill(2)), seat, n, t,
 }))
 
-const here = (vaultIds: string[], unlocked: Record<string, Uint8Array> = {}): BackupHere => ({
+const here = (vaultIds: string[], unlocked: Record<string, Uint8Array> = {}, secrets: Record<string, Uint8Array> = {}): BackupHere => ({
   vaultIds: async () => vaultIds,
   unlockedShare: (id) => unlocked[id],
+  readSecret: (id) => secrets[id],
 })
 
 describe('checking a backup on this device (#584)', () => {
@@ -102,6 +104,36 @@ describe('checking a backup on this device (#584)', () => {
     const raw = JSON.stringify(await exportVault(id, PASS))
     const r = await checkBackup(raw, PASS, id, here([id]))
     expect(r).toMatchObject({ opens: true, viewingKey: false, readSecret: false, problems: ['roster-count'] })
+  })
+
+  // #1321: the read secret in the file against the one this device holds. Compared inside the check,
+  // so the result says only whether they differ.
+  describe('the read secret, against this device\'s (#1321)', () => {
+    const own = async () => (await decodeVaultExport(RAW, PASS)).accessSecret!
+    const held = (s: Uint8Array) => here([EXP.vaultId], { [EXP.vaultId]: SEAT3 }, { [EXP.vaultId]: s })
+
+    it('a file whose secret is not this device\'s is reported, and does not pass', async () => {
+      const other = (await own()).map((b) => b ^ 0xff)
+      const r = await checkBackup(RAW, PASS, EXP.vaultId, held(other))
+      expect(r).toMatchObject({ opens: true, readSecret: true, share: 'same', problems: ['read-secret-different'] })
+      expect(backupVerdict(r as Extract<typeof r, { opens: true }>, true)).toBe('make-new')
+    })
+
+    it('the same secret, none held here, and none in the file each add nothing', async () => {
+      expect(await checkBackup(RAW, PASS, EXP.vaultId, held(await own()))).toMatchObject({ problems: [] })
+      expect(await checkBackup(RAW, PASS, EXP.vaultId, here([EXP.vaultId], { [EXP.vaultId]: SEAT3 }))).toMatchObject({ problems: [] })
+      const without = await resealed((p) => { delete p.accessSecret })
+      expect(await checkBackup(without, PASS, EXP.vaultId, held(await own()))).toMatchObject({ readSecret: false, problems: [] })
+    })
+
+    it('neither secret is in the result', async () => {
+      const mine = await own()
+      const r = await checkBackup(RAW, PASS, EXP.vaultId, held(mine.map((b) => b ^ 0xff)))
+      const text = JSON.stringify(r)
+      expect(Object.values(r).some((v) => v instanceof Uint8Array)).toBe(false)
+      expect(text).not.toContain(hex(mine))
+      expect(text).not.toContain(hex(mine.map((b) => b ^ 0xff)))
+    })
   })
 
   it('a backup sealed at the old derivation count says so', async () => {

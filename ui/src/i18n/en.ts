@@ -656,6 +656,7 @@ export const en: Record<string, string> = {
   'bcheck.problem.viewing-key-unchecked': 'The viewing key in it cannot be checked: the file does not carry both of the vault’s addresses to check it against.',
   'bcheck.problem.scan-floor-above-creation': 'The point it starts reading from is after the vault was created, so a rebuild from it would miss money the vault already holds.',
   'bcheck.problem.people-left-out': 'The list of people the vault pays could not be read when this file was made, so a restore from it may come without that list.',
+  'bcheck.problem.read-secret-different': 'Its secret that keeps this vault Private is not the one on this device: a device restored from it could not read the vault’s books through the vault’s server.',
   'bcheck.problem.scan-floor-unchecked': 'The point it starts reading from cannot be checked: the file has no usable creation time. If this device restored the vault from such a backup, a new one made here will say the same; make it on another of your devices that held the vault from before.',
   'bcheck.good': 'This backup would restore this vault on another device. The date of this check is kept on this device only.',
   'export.title': 'Export this vault',
