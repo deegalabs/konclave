@@ -40,6 +40,8 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
+## [0.27.2] 2026-12-16
+
 ### Changed
 
 - **The pause message around a network upgrade says when the pause ends and what to do then.** It
