@@ -13,6 +13,7 @@ import { saveVault, loadVault, deleteVault, type VaultData } from './storage'
 import { setUnlockedShare, clearUnlockedShare, setReadSecret, clearReadSecret } from './session'
 import { clearVaultTraces } from './remove-vault'
 import { tracedVaultIds } from './sweep-removed'
+import { stillInClear } from './vault-local'
 
 // This suite is about what a protected vault keeps on the device, with a stand-in share. The share
 // check (#965) has its own real-wasm tests in share-import-check.test.ts, so here it is let through.
@@ -459,6 +460,43 @@ describe('what counts as sealed', () => {
     const good = await handSeal(ID, NAME, 'not the book')
     await m.keepAside(S, ID, NAME, good)
     expect(localStorage.getItem(aside)).toBe(good)
+  })
+})
+
+describe('each slot is sealed on its own', () => {
+  it('(13) when the value in place cannot be written, the copy set aside is still sealed', async () => {
+    const aside = `konclave.unreadable.benef.${ID}`
+    localStorage.setItem(k(), PLAIN)
+    localStorage.setItem(aside, PLAIN)
+    const real = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === k()) throw new DOMException('full', 'QuotaExceededError')
+      real.call(this, key, value)
+    })
+    setReadSecret(ID, S)
+    await until(() => localStorage.getItem(aside) !== PLAIN)
+    expect(localStorage.getItem(aside)).not.toContain('Marisol')
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(PLAIN)
+    expect(localStorage.getItem(k())).toBe(PLAIN) // the full quota leaves the one in place, as before
+    expect(await stillInClear(ID)).toEqual(['benef']) // and it is still said
+  })
+
+  // Keeps the order of the two slots: the copy set aside is written after the one in place, and its refusal does not undo it.
+  it('(14) when the copy set aside cannot be written, the value in place is still sealed', async () => {
+    const aside = `konclave.unreadable.benef.${ID}`
+    const other = JSON.stringify([{ id: 'p2', name: 'Teodoro Aside', address: 'u1def', memo: '', is_public: false }])
+    localStorage.setItem(k(), PLAIN)
+    localStorage.setItem(aside, other)
+    const real = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === aside) throw new DOMException('full', 'QuotaExceededError')
+      real.call(this, key, value)
+    })
+    setReadSecret(ID, S)
+    await until(() => localStorage.getItem(k()) !== PLAIN)
+    expect(await handOpen(ID, NAME, localStorage.getItem(k())!)).toBe(PLAIN)
+    expect(localStorage.getItem(aside)).toBe(other) // the full quota leaves the copy aside as it was
+    expect(await stillInClear(ID)).toEqual(['benef'])
   })
 })
 

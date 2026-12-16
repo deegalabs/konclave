@@ -442,10 +442,14 @@ async function migrate(id: string, keyP: Promise<CryptoKey>): Promise<void> {
     pending.push(serialized(k, async () => {
       const key = await keyP
       const raw = getRaw(k)
-      if (inClear(raw)) {
-        if (clearList(raw)) await sealWhereItLies(key, id, name, k, raw) // one write replaces the clear copy; a full quota leaves it
-        else await quarantine(key, id, name, raw)
-      }
+      // The slot in place has its own try, so it cannot keep the aside one in the clear. The aside slot
+      // is last: its failure ends only this list's pass.
+      try {
+        if (inClear(raw)) {
+          if (clearList(raw)) await sealWhereItLies(key, id, name, k, raw) // one write replaces the clear copy; a full quota leaves it
+          else await quarantine(key, id, name, raw)
+        }
+      } catch { /* this slot stays as it was; the aside slot is still tried */ }
       // Then the aside slot, through the same helper.
       const q = unreadableKey(name, id)
       await sealWhereItLies(key, id, name, q, getRaw(q))
