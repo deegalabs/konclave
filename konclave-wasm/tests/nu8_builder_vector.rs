@@ -2,7 +2,8 @@
 //!
 //! `vectors/nu8_builder.pczt` is what `konclave-signer`'s `propose_and_build` produced on a regtest
 //! network with NU8 active, on the NU8 prep line (librustzcash 255ec988, 2026-12-13); the signer built on
-//! this release's crates (librustzcash 39f34953) computes the same sighash for it. The generator test
+//! this release's crates (librustzcash 39f34953) computes the same sighash for it (konclave-signer's
+//! `the_nu8_builder_vector_has_the_sighash_the_device_checks`). The generator test
 //! lives on that prep line, not here. The json holds the sighash the SIGNER computed. Here the device reads the
 //! same bytes with a table that has an NU8 row, and must arrive at the same sighash; with a table that
 //! stops at NU7 it must refuse. Public data only (a throwaway test wallet's own payment, unproven).
