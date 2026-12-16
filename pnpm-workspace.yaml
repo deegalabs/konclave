@@ -20,11 +20,9 @@ blockExoticSubdeps: true       # transitive deps must come from the registry, no
 
 # The locked packages trustPolicy refuses. Exact versions only, so a newer release of any of them is
 # checked as normal. A third one (undici-types) was found on 2026-11-15 by the lockfile check above:
-# the enumeration of 2026-11-03 had missed it.
+# the enumeration of 2026-11-03 had missed it. semver@6.3.1 was the first, and left with the override
+# below that takes it to 6.3.2. The check refuses an exclude pnpm no longer needs.
 trustPolicyExclude:
-  # A 6.x backport published in 2023, after 7.x releases that carried provenance. The check orders
-  # versions by publish date, not semver, so this is a false positive.
-  - semver@6.3.1
   # Required by workbox-build@7.4.1 (through vite-plugin-pwa) as ^3.0.0-pre1. A single-maintainer
   # fork whose 2.5.0 carried provenance and whose 3.0.0-pre1, published 32 minutes later, carries
   # none. Not evidence of compromise; excluded so the build tooling installs, and worth a diff of the
@@ -34,3 +32,15 @@ trustPolicyExclude:
   # releases carried provenance and 6.21.0 carries none. Not evidence of compromise; excluded so the
   # type definitions install.
   - undici-types@6.21.0
+
+# Transitive dependencies held at a version with a published fix, where the package that pulls them
+# in has not moved yet. Remove a line once its parent's own range reaches the fixed version.
+overrides:
+  # exceljs@4.4.0 asks for ^0.10.11; the fix for GHSA-2756-j7rr-9464 is only in 0.12.5. Reached only by
+  # exceljs's Node build (the ledger tests read a workbook back); the browser loads exceljs's own
+  # prebuilt bundle.
+  "unzipper@<0.12.5": "0.12.5"
+  # Through @modelcontextprotocol/sdk and foreground-child.
+  "cross-spawn@>=7 <7.1.1": "7.1.1"
+  # Through the babel build tooling (vite-plugin-pwa).
+  "semver@>=6 <6.3.2": "6.3.2"

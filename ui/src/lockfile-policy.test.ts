@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
-import { classify, handoffs, weakenings, withAbsurdAge, withoutTrustExcludes } from '../../scripts/check-lockfile-policy.mjs'
+import { classify, controlMisses, handoffs, trustExcludes, weakenings, withAbsurdAge, withoutTrustExcludes } from '../../scripts/check-lockfile-policy.mjs'
 
 // The CI check of the lockfile against the supply-chain settings (#820) runs pnpm 12 and reads its
 // answer. These pin how it reads that answer, so that red means "refused", a registry outage is never
@@ -45,6 +45,19 @@ describe('reading what pnpm answered', () => {
   })
 })
 
+describe('the trust control names what it expects refused', () => {
+  it('expects every excluded entry, and only those, as committed', () => {
+    expect(trustExcludes(workspace)).toEqual(['@trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1', 'undici-types@6.21.0'])
+  })
+
+  it('passes only when the refusal names every excluded entry', () => {
+    const excludes = ['a@1.0.0', '@s/b@2.0.0-pre1']
+    expect(controlMisses(excludes, 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.0 ... @s/b@2.0.0-pre1')).toEqual([])
+    expect(controlMisses(excludes, 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.0')).toEqual(['@s/b@2.0.0-pre1'])
+    expect(controlMisses([], 'anything')).toEqual(['(no trust excludes to check)'])
+  })
+})
+
 describe('the controls take the rules away', () => {
   it('removes every trust exclude and nothing else', () => {
     const out = withoutTrustExcludes(workspace)
@@ -69,7 +82,8 @@ const resolved = {
   minimumReleaseAge: 1440,
   trustPolicy: 'no-downgrade',
   blockExoticSubdeps: true,
-  trustPolicyExclude: ['semver@6.3.1', '@trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1', 'undici-types@6.21.0'],
+  trustPolicyExclude: ['@trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1', 'undici-types@6.21.0'],
+  overrides: { 'unzipper@<0.12.5': '0.12.5', 'cross-spawn@>=7 <7.1.1': '7.1.1', 'semver@>=6 <6.3.2': '6.3.2' },
   registry: 'https://registry.npmjs.org/',
   registries: {
     'https://npm.jsr.io/': { scopes: ['@jsr'] },
@@ -96,6 +110,14 @@ describe('settings weaker than documented are refused, as pnpm itself resolved t
       [{ minimumReleaseAgeExclude: ['left-pad'] }, 'minimumReleaseAgeExclude'],
       [{ trustPolicyIgnoreAfter: 60 }, 'trustPolicyIgnoreAfter'],
       [{ trustLockfile: true }, 'trustLockfile'],
+      // An override may only hold a package at an exact registry version: never a source, an alias or a range.
+      [{ overrides: { 'left-pad': 'https://example.invalid/left-pad.tgz' } }, 'exact version'],
+      [{ overrides: { 'left-pad': 'npm:evil-pad@1.0.0' } }, 'exact version'],
+      [{ overrides: { 'left-pad': 'link:../somewhere' } }, 'exact version'],
+      [{ overrides: { 'left-pad': 'github:evil/left-pad' } }, 'exact version'],
+      [{ overrides: { 'left-pad': '^1.0.0' } }, 'exact version'],
+      [{ overrides: { 'left-pad': '-' } }, 'exact version'],
+      [{ overrides: ['left-pad@1.0.0'] }, 'exact version'],
       [{ registry: 'https://example.invalid/' }, 'registry'],
       [{ registries: { ...resolved.registries, 'https://example.invalid/': { scopes: ['@evil'] } } }, 'registry'],
       // Not on the allowlist: refused without being judged.
