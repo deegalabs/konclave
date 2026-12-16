@@ -48,7 +48,8 @@ tiny_http = "=0.12.0" # exact: the vendored, patched copy (see the root [patch.c
 # Authoritative Zcash address validation (audit M2): a real bech32m/base58 decode with
 # receiver-pool inspection before the send path, so a malformed / wrong-network /
 # Sapling-only destination cannot reach the builder and lock funds (§8). Pure Rust, no
-# proving. Released crates.io versions, on the SAME librustzcash line konclave-signer resolves,
+# proving. The SAME librustzcash crates konclave-signer resolves (since v0.27.2 the workspace
+# [patch.crates-io] takes them from git at one rev, root Cargo.toml),
 # for type parity across the repo. Declaring these by git rev bypassed the workspace and split the
 # graph (a git zcash_protocol beside a crates.io one). Do not bump in isolation - move them with
 # konclave-signer / konclave-wasm (see CLAUDE.md §11 / ADR-0002).

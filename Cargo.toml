@@ -19,9 +19,10 @@ exclude = ["relay-server", "vendor/tiny_http-0.12.0"]
 # moving, unaudited target on a money path. v0.27.2 makes ONE exception, decided by the maintainer for
 # NU8 (2026-12-16): no crates.io release of this line carries NU8, so the 14 librustzcash crates come
 # from git at one full commit id (the [patch.crates-io] entries below), and nothing else may. The rev
-# is held in three places that a test keeps equal (orchestrator/tests/engine_rev_matches.rs):
-# these entries, the git pins in scripts/signing-crates.deny.json, and engine/versions.lock
-# [source.zcash-devtool-nu8], which the deployed zcash-devtool is built from. Return to crates.io
+# is held in these entries, the git pins in scripts/signing-crates.deny.json (checked by
+# scripts/check-crate-deps.mjs), and engine/versions.lock [source.zcash-devtool-nu8], which the
+# deployed zcash-devtool is built from (checked against these entries and both locks by
+# orchestrator/tests/engine_rev_matches.rs). Return to crates.io
 # when a release of the line carries NU8.
 #
 # ADR-0002 (byte-compat with the reference devtool) holds the same way it did on crates.io: the

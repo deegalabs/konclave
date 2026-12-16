@@ -71,7 +71,7 @@ explicitly accepted.
 ### Known limits
 
 - The desktop app's local bridge builds a payment with no pause around an upgrade and no check of the
-  upgrade it is built for. Past the NU8 block it now builds for NU8, which the network accepts; a
+  upgrade it is built for. Past the NU8 block it builds for NU8 only when the `konclave-signer` and `zcash-devtool` it is pointed at come from this release; a
   payment it builds in the last blocks before an upgrade can be refused by the network, and nothing
   moves.
 
