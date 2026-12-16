@@ -2,7 +2,7 @@
 // member last marked them as seen on this device. One module for the key, so the screen that writes
 // it and the removal that clears it (`clearVaultTraces`) cannot name it differently.
 import type { Snapshot } from './since-last'
-import { vaultKey } from './vault-local'
+import { vaultKey, type Kept } from './vault-local'
 
 export type Seen = { at: number; states: Snapshot }
 
@@ -17,7 +17,9 @@ export function readSeen(id: string): Seen | null {
   } catch { return null }
 }
 
-export function writeSeen(id: string, seen: Seen): void {
+/** `kept` is taken when the list being marked was read: a vault removed since is not written back. */
+export function writeSeen(id: string, seen: Seen, kept: Kept): void {
+  if (!kept()) return
   try { localStorage.setItem(seenKey(id), JSON.stringify(seen)) } catch { /* a device that cannot keep it compares nothing */ }
 }
 

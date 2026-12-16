@@ -21,6 +21,7 @@ import { savePrfWrap } from './prf-store'
 import { pushRecentPayee, recentPayees } from './recent-payees'
 import { savePayrollDraft, readPayrollDraft } from './payroll-draft'
 import { writeSeen } from './seen-store'
+const KEPT = () => true // nothing removed while these were read
 
 const A = 'aa'.repeat(32)
 const B = 'bb'.repeat(32)
@@ -31,14 +32,14 @@ const data = (name: string, gk: number): VaultData => ({
 
 function seedLocal(id: string) {
   localStorage.setItem(`konclave.benef.${id}`, JSON.stringify([{ id: 'p1', name: 'Bob', address: 'u1bob', memo: '', is_public: false }]))
-  savePrfWrap(id, { credentialId: 'cred', salt: 'salt', iv: 'iv', ct: 'ct' } as never)
+  savePrfWrap(id, { credentialId: 'cred', salt: 'salt', iv: 'iv', ct: 'ct' } as never, KEPT)
   localStorage.setItem(`konclave.folha.rascunho.${id}`, '{"lines":[]}')
   localStorage.setItem(`konclave.signed.${id}`, '[]')
   setSelectedVault(id)
   localStorage.setItem(`konclave.recentPayees.${id}`, JSON.stringify([`u1recent${id.slice(0, 4)}`]))
   setReadSecret(id, new Uint8Array(32).fill(9))
   localStorage.setItem(`konclave.status.${id}`, JSON.stringify({ openCount: 0, proposalsAt: 1 }))
-  writeSeen(id, { at: 1, states: { p1: 'awaiting' } })
+  writeSeen(id, { at: 1, states: { p1: 'awaiting' } }, KEPT)
 }
 const keysWith = (id: string) => Object.keys(localStorage).filter((k) => k.includes(id))
 

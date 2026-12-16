@@ -34,7 +34,7 @@ import {
 import { fmtZecExact, zatToZec, parseZecToZat } from './format'
 import type { FailureCode } from './background-session'
 import { listVaults, updateVaultMeta, recordChangeReceiver, vaultIsFinished } from './storage'
-import { readLocal, updateLocal, discardUnreadable, REFUSE } from './vault-local'
+import { readLocal, updateLocal, discardUnreadable, REFUSE, whileKept } from './vault-local'
 import { getUnlockedShare, rewriteUnlockedShare } from './session'
 import { signGovernanceWrite, type WriteProof } from './device-key'
 import { ensureWasm } from './wasm-ready'
@@ -393,17 +393,19 @@ export async function getProposals(): Promise<Proposal[] | null> {
   if (NET) {
     const id = getSelectedVault()
     if (!id) return null
+    const kept = whileKept(id) // taken before the read: a vault removed during it is not written back
     const ps = await netListProposals(id)
     await ensureWasm() // is_public is the verdict's, read from the wasm (#1187)
     const mapped = ps ? ps.map(mapNetProposal) : null
-    rememberProposals(id, mapped) // what the vault list shows as the vault's situation
+    rememberProposals(id, mapped, kept) // what the vault list shows as the vault's situation
     return mapped
   }
   // The vault is named before the request: the selection may change while it is in flight.
   const sel = getSelectedVault()
+  const kept = sel ? whileKept(sel) : null
   const r = await getJson<{ proposals: Proposal[] }>(withVault('/api/proposals'))
   const list = r?.proposals ?? null
-  if (sel) rememberProposals(sel, list)
+  if (sel && kept) rememberProposals(sel, list, kept)
   return list
 }
 
@@ -416,13 +418,14 @@ export async function readBalance(
   if (NET) {
     const id = vaultId ?? getSelectedVault()
     if (!id) return null
+    const kept = whileKept(id)
     const b = await netVaultBalance(id)
     if (b === WALLET_BUSY) return b
     if (!b) return null
     // Since NU6.3 the spendable funds live in the Ironwood pool. Use the helper's combined
     // shielded_spendable_zat (Orchard + Ironwood); fall back to orchard-only for an older helper.
     const spendable = b.shielded_spendable_zat ?? b.orchard_spendable_zat
-    rememberBalance(id, { total_zat: b.total_zat, spendable_zat: spendable }) // for the vault list
+    rememberBalance(id, { total_zat: b.total_zat, spendable_zat: spendable }, kept) // for the vault list
     return {
       configured: true,
       total_zat: b.total_zat,
@@ -439,8 +442,9 @@ export async function readBalance(
   }
   // The vault is named before the request: the selection may change while it is in flight.
   const sel = vaultId ?? getSelectedVault()
+  const kept = sel ? whileKept(sel) : null
   const bal = await getJson<Balance>(vaultId ? vaultQuery('/api/balance', vaultId) : withVault('/api/balance'))
-  if (sel) rememberBalance(sel, bal)
+  if (sel && kept) rememberBalance(sel, bal, kept)
   return bal
 }
 
@@ -833,6 +837,7 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   if (e === 'storage locked') return t('error.storageLocked')
   if (e === 'storage unreadable') return t('error.storageUnreadable')
   if (e === 'storage failed') return t('error.storageFailed')
+  if (e === 'storage removed') return t('error.storageRemoved')
   if (e === 'no destination') return t('error.noDestination')
   if (e === 'empty payroll' || has('payroll has no lines')) return t('error.emptyPayroll')
 
@@ -1164,7 +1169,7 @@ export async function addBeneficiary(
     }
     const w = await updateLocal(sv.id, 'benef', (cur) => appendPerson(cur, b))
     if (w === 'written') return { ok: true, beneficiary: b }
-    return { ok: false, error: w === 'locked' ? 'storage locked' : w === 'unreadable' ? 'storage unreadable' : 'storage failed' }
+    return { ok: false, error: w === 'locked' ? 'storage locked' : w === 'unreadable' ? 'storage unreadable' : w === 'removed' ? 'storage removed' : 'storage failed' }
   }
   try {
     const res = await fetch(`${BASE}${vaultQuery('/api/beneficiaries', sv.id)}`, {

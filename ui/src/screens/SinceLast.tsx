@@ -16,6 +16,7 @@ import { fmtDateTime, fmtZec } from '../format'
 import { useI18n, useT, useTr } from '../i18n'
 import { changeLabelKey, changesSince, snapshotOf, type Change } from '../since-last'
 import { readSeen, writeSeen, type Seen } from '../seen-store'
+import { whileKept, type Kept } from '../vault-local'
 
 export default function SinceLast() {
   const t = useT()
@@ -36,6 +37,8 @@ export default function SinceLast() {
   const [stale, setStale] = useState(false)
   const misses = useRef(0)
   const loadRef = useRef<(() => Promise<void>) | null>(null)
+  // Taken when the rows on screen were read: marking them seen does not write back a vault removed since.
+  const rowsKept = useRef<Kept | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
 
   // Who this device is in the vault, read once: it does not change between two reads of the list.
@@ -57,9 +60,10 @@ export default function SinceLast() {
       if (inFlight) return
       inFlight = true
       try {
+        const kept = whileKept(vault)
         const ps = await getProposals()
         if (!on) return
-        if (ps) { setRows(ps); good = true; misses.current = 0; setStale(false) }
+        if (ps) { rowsKept.current = kept; setRows(ps); good = true; misses.current = 0; setStale(false) }
         else if (good) { misses.current += 1; if (misses.current >= 2) setStale(true) }
       } finally {
         inFlight = false
@@ -84,9 +88,10 @@ export default function SinceLast() {
   // so the snapshot is taken at once and said so; from then on the member decides when the list
   // was read, with the button, instead of it clearing itself the moment the tab opens.
   function snapshot(now: Proposal[]) {
-    if (!vault) return
+    const kept = rowsKept.current
+    if (!vault || !kept || !kept()) return
     const next = { at: Math.floor(Date.now() / 1000), states: snapshotOf(now) }
-    writeSeen(vault, next)
+    writeSeen(vault, next, kept)
     setSeen(next)
   }
   function markSeen() {
