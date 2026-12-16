@@ -965,7 +965,7 @@ export const ptBR: Record<string, string> = {
   'payroll.draftSavedTitle': 'Rascunho salvo neste dispositivo',
   'payroll.draftKeptTitle': 'Rascunho mantido enquanto o cofre está destravado; recarregar a página apaga',
   'payroll.draftSaved': 'rascunho salvo',
-  'payroll.pastFailed': 'Não foi possível carregar as folhas anteriores.',
+  'payroll.pastFailed': 'Não foi possível ler as folhas anteriores.',
   'payroll.pastPayrolls': 'Folhas anteriores',
   'payroll.startFromThis': 'Nova folha a partir desta',
   'payroll.copiedFrom': 'Linhas copiadas de "{doc}". Confira cada endereço e valor; competência e aprovações começam do zero.',
