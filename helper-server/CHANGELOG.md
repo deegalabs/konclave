@@ -40,8 +40,9 @@ They were not moved: rewriting history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
-Production runs commit 1d51a21b (v0.25.0) since 2026-11-25 at about 21:25 UTC, so every entry in this
-section is live from then at the latest.
+Production runs commit 0fe26198 (v0.27.1) since 2026-12-15 at about 23:59 UTC, and ran f063376f
+(v0.27.0) from 2026-12-14 at about 23:30 UTC: the NU8 entry is live from 0fe26198, every other entry in
+this section from f063376f at the latest.
 
 ### Security
 
@@ -200,6 +201,8 @@ section is live from then at the latest.
   this since 2026-11-09 16:51 UTC (60e1525f, a local build with the service code of 670a1683).
 
 ### Changed
+
+- **Payments pause around the NU8 network upgrade (block 3,685,000) until the coordinator is updated for it.** From 192 blocks before the upgrade, a send or a payroll is refused before it is built (409, reason `hold`). From the upgrade block, the engine still builds for NU7, and the coordinator refuses that build before it publishes a signing request (409, reason `not_updated`), so no member signs a transaction the network refuses and nothing is broadcast. A payment that moves funds between pools is paused earlier, from 288 blocks (about two hours) before the upgrade, once built. The engine, the wallets and the light servers are unchanged. Known limit: a coordinator run for testnet with this table pauses every send, since testnet's heights fall in the NU8 row (the hosted service runs mainnet only).
 
 - **The sealed viewing-key answer is a 500 when it cannot be written, never a plaintext answer.**
   The route that answers a device's viewing-key request with a sealed answer now returns a 500 that

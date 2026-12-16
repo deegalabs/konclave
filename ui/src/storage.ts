@@ -12,7 +12,7 @@
 import { clearPayrollDraft } from './payroll-draft'
 import { bytesToHex as hex, hexToBytes as unhex } from './bytes'
 import { newPassphraseProblem } from './passphrase'
-import { readSealed, writeSealed, openEnvelopeGiven, heldAside, keepAside } from './vault-local'
+import { readSealed, writeSealed, openEnvelopeGiven, heldAside, keepAside, asideBookGiven } from './vault-local'
 import { storageError } from './storage-errors'
 import { addressText } from './approved-payment'
 import { CREATION_PROTOCOL } from './creation-protocol'
@@ -1255,10 +1255,9 @@ export async function importVault(
   if (d.peopleUnreadable && !(Array.isArray(d.beneficiaries) && d.beneficiaries.length > 0)) {
     // The exporting device could not open its book: try it here, under the backup's own S; failing that
     // keep it aside on this device, so the copy is not lost with the file.
-    let env: unknown
-    try { env = JSON.parse(d.peopleUnreadable) } catch { env = undefined }
-    const opened = await writeBeneficiaries(d.id, env, d.accessSecret)
-    if (!opened) { keepAside(d.id, 'benef', d.peopleUnreadable); peopleSaved = false }
+    const book = await asideBookGiven(d.accessSecret, d.id, 'benef', d.peopleUnreadable)
+    const opened = book !== null && await writeBeneficiaries(d.id, book, d.accessSecret)
+    if (!opened) { await keepAside(d.accessSecret, d.id, 'benef', d.peopleUnreadable); peopleSaved = false }
   }
   // Same as `saveVault`: ask on the strongest gesture and let the Dashboard surface the answer
   // (#307). An import is exactly when someone is recovering from a lost device, so a browser that

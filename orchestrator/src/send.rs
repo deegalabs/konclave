@@ -801,7 +801,7 @@ fn live_gate<'a>(tip: &'a dyn Fn() -> Result<u64, ToolError>) -> EpochGate<'a> {
 }
 
 /// [`net_prepare_send_with`] against a given epoch gate, so the hold and the branch check can be
-/// driven with a table that has a later upgrade, which mainnet's does not yet.
+/// driven with a test table of its own.
 pub fn net_prepare_send_gated<T: Transport>(
     sc: &SendConfig,
     plan: &SpendPlan,
@@ -1520,7 +1520,9 @@ mod tests {
         anchor: konclave_seal::epochs::Anchor {
             height: 3_428_143,
             unix: 1_785_247_643,
+            branch_id: konclave_seal::epochs::NU6_3,
         },
+        seen_through: u32::MAX,
     };
 
     /// The clock of every test of the send path that is not about the clock: that table's anchor
@@ -3037,14 +3039,12 @@ mod tests {
         assert_eq!(hex_encode(&[0x00, 0x0f, 0xff]), "000fff");
     }
 
-    /// Two real PCZTs with different action counts, (smaller, larger), from the repo's vectors.
+    /// Two committed PCZTs with different action counts, (smaller, larger), from the repo's vectors.
     fn two_sizes() -> (&'static [u8], usize, &'static [u8], usize) {
         let vs: [&'static [u8]; 4] = [
             VECTOR,
             PROVEN,
-            include_bytes!(
-                "../../konclave-wasm/tests/vectors/orchard_mainnet_two_spend.proven.pczt"
-            ),
+            include_bytes!("../../konclave-wasm/tests/vectors/orchard_v5_two_spend.proven.pczt"),
             include_bytes!("../../konclave-wasm/tests/vectors/nu7_testnet.proven.pczt"),
         ];
         let mut sized: Vec<(usize, &'static [u8])> = vs

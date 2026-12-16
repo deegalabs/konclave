@@ -448,7 +448,8 @@ desktop" as the original intent and ADR-0005 as the delivery that carries it tod
 (#67, primitive proven byte-exact vs the signer). PIN-gated admission + vault fingerprint close the
 invite-as-bearer concern (#67 prevention / #68 detection, both live-validated 2-tab).
 
-**Desktop (Tauri) - RELEASED as pre-releases, the most recent v0.21.0 (2026-11-14); the line opened at v0.2.0 (2026-08-03).**
+**Desktop (Tauri) - RELEASED as pre-releases, the most recent v0.27.0 (2026-12-14); the line opened at v0.2.0 (2026-08-03).**
+This line said "the most recent v0.21.0 (2026-11-14)" until 2026-12-15.
 Every GitHub release stays a pre-release while the project is in beta (pre-1.0), so none is marked Latest; this line said
 "latest v0.8.0" until 2026-10-15. The desktop line shipped: a Tauri
 shell (`src-tauri/`) around the same `ui/` (it does not embed the `orchestrator` yet, #212), tagged
@@ -738,7 +739,10 @@ out **sealed** to the vault's devices, with the plaintext path closing per vault
   line was then pczt 0.9.3 / `zcash_client_backend` 0.24.0 / `zcash_primitives` 0.30.1 / orchard 0.15.5;
   since #744 (2026-10-30) `Cargo.lock` pins orchard 0.16.0 / pczt 0.10.0 / `zcash_client_backend`
   0.25.0 / `zcash_primitives` 0.31.0, the line `[deploy_build]` in `engine/versions.lock` records as
-  deployed (commit `aa778cd`, 2026-10-31).
+  deployed. On that line the coordinator now runs commit `0fe26198` (v0.27.1, deployed 2026-12-15),
+  and the relay commit `f063376f` (v0.27.0, deployed 2026-12-14; v0.27.1 changed nothing it builds); the lock holds the current deploy record and every
+  earlier one as comments. This line named commit `aa778cd` (2026-10-31) until 2026-12-15, twelve
+  deploys late.
   **What it replaced, and why that matters.** The released line had run in production from 2026-08-24
   to 2026-09-21, built from #259's branch. On 2026-09-21 the `cp` steps in `deploy/helper/README.md`
   copied from build directories that still held July builds and put the July engine back

@@ -1,1 +1,0 @@
-- **A refused signing request says why, in one word.** The device reader in `konclave-seal` now reports the category of a refusal (no box for this device, tampered, malformed, not a signing request) beside its error, so the app logs the category without reading the error text.

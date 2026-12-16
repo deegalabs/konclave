@@ -135,8 +135,25 @@ export async function stillInClear(id: string): Promise<VaultKeyName[]> {
     return inClear(getRaw(vaultKey(name, id))) || inClear(getRaw(unreadableKey(name, id)))
   })
 }
+/** How many times `id` was removed from this device in this page. A change captures it when it is made
+ *  and lands only while it is unchanged, so a change still queued at a removal does not write the vault's
+ *  data back. */
+const removals = new Map<string, number>()
+const removalsOf = (id: string): number => removals.get(id) ?? 0
+/** `id` was removed from this device: what is still queued for it does not land, and its key leaves the
+ *  session. Called from `remove-vault.ts` only, before it clears the storage. */
+export function vaultLocalForgotten(id: string): void {
+  removals.set(id, removalsOf(id) + 1)
+  vaultLocalLocked(id)
+}
+/** How many times `id` was locked in this page. A change that seals with the session's key lands only
+ *  while it is unchanged. Counted, not read from the key itself: S set again without a lock (a rename, a
+ *  registration) posts a new key for the same S, and a change queued then still lands. */
+const locks = new Map<string, number>()
+const locksOf = (id: string): number => locks.get(id) ?? 0
 /** S left the session for `id`. */
 export function vaultLocalLocked(id: string): void {
+  locks.set(id, locksOf(id) + 1)
   keys.delete(id)
   sealing.delete(id)
   for (const k of [...memory.keys()]) if (k.endsWith(`.${id}`)) memory.delete(k)
@@ -174,7 +191,7 @@ async function modeWithoutKey(id: string): Promise<'plain' | 'locked'> {
 // ---- reads ----
 /** Move a value that did not open aside. `key` is the vault's when the caller holds it: the value is then
  *  kept under it (an envelope that did not open is kept as it came). Runs inside the key's chain from
- *  `change` or the pass, and outside it from a plain read (`readLocal`, `readSealed`): every write is
+ *  `change`, the pass or `discardUnreadable`, and outside it from a plain read (`readLocal`, `readSealed`): every write is
  *  decided after the wait, against the slot as it is then, so it does not queue itself again. */
 async function quarantine(key: CryptoKey | null, id: string, name: VaultKeyName, raw: string): Promise<void> {
   const q = unreadableKey(name, id)
@@ -235,7 +252,7 @@ function serialized<T>(k: string, run: () => Promise<T>): Promise<T> {
 /** The change itself. Runs INSIDE the key's chain: whatever has to be learned first (the key, whether the
  *  vault is protected) is learned there too, so two changes made in order cannot swap while one of them
  *  waits to find out. */
-async function change(key: CryptoKey | null, id: string, name: VaultKeyName, fn: (cur: unknown) => unknown): Promise<LocalWrite> {
+async function change(key: CryptoKey | null, id: string, name: VaultKeyName, fn: (cur: unknown) => unknown, stale: Stale): Promise<LocalWrite> {
   const k = vaultKey(name, id)
   for (let attempt = 0; attempt < 50; attempt++) {
     const before = getRaw(k)
@@ -248,16 +265,28 @@ async function change(key: CryptoKey | null, id: string, name: VaultKeyName, fn:
     const out = key ? await seal(key, id, name, text) : text
     try {
       if (getRaw(k) !== before) continue // another tab wrote meanwhile: read again, do not lose its change
+      const gone = stale() // checked in the same synchronous step as the write: nothing can lock or remove between them
+      if (gone) return gone
       localStorage.setItem(k, out)
       return 'written'
     } catch { return 'failed' }
   }
   return 'failed'
 }
+/** Why a queued change must not land any more, or null while it still may: the vault was removed from
+ *  this device since the change was made ('failed'), or, for a change that seals with the session's key,
+ *  the vault was locked since ('locked'). Decided when the change is made, read just before it writes. */
+type Stale = () => LocalWrite | null
+function staleAfter(id: string, withSessionKey: boolean): Stale {
+  const removed = removalsOf(id)
+  const locked = locksOf(id)
+  return () => (removalsOf(id) !== removed ? 'failed' : withSessionKey && locksOf(id) !== locked ? 'locked' : null)
+}
 /** Change a value: `fn` gets the current one (undefined when absent). Writes only over ok or absent. */
 export async function updateLocal(id: string, name: VaultKeyName, fn: (cur: unknown) => unknown): Promise<LocalWrite> {
-  if (VAULT_KEYS[name].policy === 'plain') return serialized(vaultKey(name, id), () => change(null, id, name, fn))
+  if (VAULT_KEYS[name].policy === 'plain') { const stale = staleAfter(id, false); return serialized(vaultKey(name, id), () => change(null, id, name, fn, stale)) }
   const k = keys.get(id)
+  const stale = staleAfter(id, k !== undefined)
   if (k && VAULT_KEYS[name].policy === 'ephemeral') {
     const cur = memory.get(vaultKey(name, id))
     const next = fn(cur === undefined ? undefined : (JSON.parse(cur) as unknown))
@@ -266,13 +295,14 @@ export async function updateLocal(id: string, name: VaultKeyName, fn: (cur: unkn
     return 'written'
   }
   return serialized(vaultKey(name, id), async () => {
-    if (k) return change(await k, id, name, fn)
-    return (await modeWithoutKey(id)) === 'plain' ? change(null, id, name, fn) : 'locked'
+    if (k) return change(await k, id, name, fn, stale)
+    return (await modeWithoutKey(id)) === 'plain' ? change(null, id, name, fn, stale) : 'locked'
   })
 }
 /** Write with S given explicitly (an import holds S before the session does). `null` = in the clear. */
 export async function writeSealed(s: Uint8Array | null, id: string, name: VaultKeyName, value: unknown): Promise<LocalWrite> {
-  return serialized(vaultKey(name, id), async () => change(s ? await deriveLocalKey(s) : null, id, name, () => value))
+  const stale = staleAfter(id, false) // S comes with the call, not from the session: only a removal stops it
+  return serialized(vaultKey(name, id), async () => change(s ? await deriveLocalKey(s) : null, id, name, () => value, stale))
 }
 
 /** The NEWEST copy of a value that would not open: the one still in place when a later bad value found
@@ -281,10 +311,73 @@ export async function writeSealed(s: Uint8Array | null, id: string, name: VaultK
 export function heldAside(id: string, name: VaultKeyName): string | null {
   return getRaw(vaultKey(name, id)) ?? getRaw(unreadableKey(name, id))
 }
-/** Keep a copy that came from a backup, aside, where an unreadable one of this device would go. */
-export function keepAside(id: string, name: VaultKeyName, raw: string): void {
+/** What the member chose to let go of: a value of `id` that does not open here (the copy set aside, and
+ *  one still in place that does not open either). Decided on the key's chain, by the same read the
+ *  screens use, so a value that opens is never removed. 'locked' (and nothing touched) while a protected
+ *  vault's key is not in the session; 'nothing' when there was nothing unreadable to let go of (or what
+ *  was read changed meanwhile); 'restored' when a copy set aside that is a list went back in place and
+ *  nothing was removed; 'failed' when storage refused a step (the copy set aside stays where it is). */
+export async function discardUnreadable(id: string, name: VaultKeyName): Promise<'discarded' | 'restored' | 'nothing' | 'locked' | 'failed'> {
+  if (VAULT_KEYS[name].policy !== 'sealed') return 'nothing'
+  return serialized(vaultKey(name, id), async () => {
+    const k = keys.get(id)
+    if (!k && (await modeWithoutKey(id)) === 'locked') return 'locked'
+    const cur = await readWith(k ? await k : null, id, name)
+    if (cur.s !== 'unreadable') return cur.s === 'locked' ? 'locked' : 'nothing'
+    const q = unreadableKey(name, id)
+    const here = vaultKey(name, id)
+    const rawQ = getRaw(q)
+    const rawHere = getRaw(here)
+    // A copy set aside that is a list (it reads as a list) is the member's book:
+    // it is not let go of. Decided on its own, apart from the put-back below.
+    const eq = rawQ === null ? null : envelopeOf(rawQ)
+    if (await asideBook(k ? await k : null, id, name, rawQ)) {
+      // The list goes back in place of whatever did not open there (both slots as read), so the next read
+      // opens it.
+      try {
+        const back = !eq && k ? await sealed(await k, id, name, rawQ as string) : rawQ
+        if (back === null) return 'failed'
+        if (getRaw(here) !== rawHere || getRaw(q) !== rawQ) return 'nothing'
+        localStorage.setItem(here, back)
+        localStorage.removeItem(q)
+        return 'restored'
+      } catch { return 'failed' }
+    }
+    // Each slot goes only if it still holds the exact value read in this call.
+    try {
+      if (getRaw(q) === rawQ) localStorage.removeItem(q)
+      if (getRaw(here) === rawHere) localStorage.removeItem(here)
+      return 'discarded'
+    } catch { return 'failed' }
+  })
+}
+/** The book a copy set aside holds, or null when it holds none: a list in the clear, or an envelope that
+ *  opens under `key` to a list. The one reading of "a copy set aside that reads as a list is the book",
+ *  for the discard and for the import (through `asideBookGiven`), so the two cannot disagree. */
+async function asideBook(key: CryptoKey | null, id: string, name: VaultKeyName, raw: string | null): Promise<unknown[] | null> {
+  if (raw === null) return null
+  const e = envelopeOf(raw)
+  if (e && !key) return null
+  try {
+    const value = JSON.parse(e && key ? await open(key, id, name, e) : raw) as unknown
+    return Array.isArray(value) ? value : null
+  } catch { return null } // does not open, or is not JSON: not the book
+}
+/** `asideBook` with S given explicitly (a backup's own S at the import); `undefined` = no S. */
+export async function asideBookGiven(s: Uint8Array | undefined, id: string, name: VaultKeyName, raw: string): Promise<unknown[] | null> {
+  try { return await asideBook(s ? await deriveLocalKey(s) : null, id, name, raw) }
+  catch { return null } // an S the key cannot be derived from opens nothing
+}
+/** Keep a copy that came from a backup, aside, where an unreadable one of this device would go. With
+ *  the backup's S (a protected vault) a copy that is not an envelope is sealed under it first, so it is
+ *  not kept in the clear; when that cannot be done it is not kept here (the backup file still holds it). */
+export async function keepAside(s: Uint8Array | undefined, id: string, name: VaultKeyName, raw: string): Promise<void> {
   const q = unreadableKey(name, id)
-  try { if (localStorage.getItem(q) === null) localStorage.setItem(q, raw) } catch { /* storage blocked */ }
+  try {
+    let value: string | null = raw
+    if (s && !envelopeOf(raw)) value = await sealed(await deriveLocalKey(s), id, name, raw)
+    if (value !== null && localStorage.getItem(q) === null) localStorage.setItem(q, value)
+  } catch { /* storage blocked, or an S the key cannot be derived from */ }
 }
 
 /** An envelope that arrives as DATA (a backup written by an older tab carries the sealed book as its
