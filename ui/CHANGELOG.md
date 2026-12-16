@@ -40,6 +40,16 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
+### Changed
+
+- **The pause message around a network upgrade says when the pause ends and what to do then.** It
+  said payments were paused "around the upgrade block" and that you would be asked to sign again once
+  the coordinator was updated. Now it says payments are paused until just before the upgrade block,
+  and that you send the payment again from the proposal when the pause ends; the message for a
+  coordinator not yet updated ends the same way, once the coordinator is updated. Nothing asks you
+  by itself: the proposal keeps its votes until it expires (72 hours), and sending it again asks the
+  members' devices to sign.
+
 ### Fixed
 
 - **This device signs payments made for NU8.** The app's signing module of v0.27.1 was built with

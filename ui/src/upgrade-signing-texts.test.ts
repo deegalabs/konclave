@@ -15,7 +15,7 @@ describe('the upgrade refusals say the vote stands and the signature is asked ag
     expect(s, `${k} lost its English text`).toBeTruthy()
     expect(s, `${k} still says only that the approval stands`).not.toMatch(/approvals? (stands?|stay valid)/i)
     expect(s, `${k} must say the vote stands`).toMatch(/\bvote\b/i)
-    expect(s, `${k} must say the signature is asked again`).toMatch(/\bsign\b.*\bagain\b|\bagain\b.*\bsign\b/i)
+    expect(s, `${k} must say what happens again`).toMatch(/\b(sign|send)\b.*\bagain\b|\bagain\b.*\bsign\b/i)
   })
 
   it.each(KEYS)('%s, in Portuguese', (k) => {
@@ -23,13 +23,13 @@ describe('the upgrade refusals say the vote stands and the signature is asked ag
     expect(s, `${k} lost its Portuguese text`).toBeTruthy()
     expect(s, `${k} still says only that the approval stands`).not.toMatch(/aprova[çc][ãa]o (continua|valem)|aprova[çc][õo]es (continuam|valem)/i)
     expect(s, `${k} must say the vote stands`).toMatch(/\bvoto\b/i)
-    expect(s, `${k} must say the signature is asked again`).toMatch(/assin\w+ de novo|nova assinatura/i)
+    expect(s, `${k} must say what happens again`).toMatch(/(assin|envi)\w* \w* ?\w* ?de novo|nova assinatura/i)
   })
 
-  // The founder's sentence, with its end moved from "after the upgrade" to the coordinator's update: past
-  // the upgrade block a coordinator on crates without the upgrade refuses every build (not_updated).
+  // The founder's sentence (approved 2026-12-16): the pause ends one block before the upgrade block, and
+  // what the member does then is send again from the proposal, which asks the devices to sign again.
   it('the hold text is the founder\'s sentence', () => {
-    expect(en['error.upgradeHold']).toContain('Your vote stands; you will be asked to sign again once the coordinator is updated for the upgrade.')
-    expect(ptBR['error.upgradeHold']).toContain('Seu voto continua valendo; você vai precisar assinar de novo quando o coordenador estiver pronto para a nova versão da rede.')
+    expect(en['error.upgradeHold']).toBe('The network is about to upgrade, so payments are paused until just before the upgrade block. Nothing was built. Your vote stands; send the payment again from the proposal when the pause ends.')
+    expect(ptBR['error.upgradeHold']).toBe('A rede vai ser atualizada em breve, e os pagamentos ficam em pausa até pouco antes do bloco da atualização. Nada foi montado. Seu voto continua valendo; envie o pagamento de novo pela proposta quando a pausa terminar.')
   })
 })
