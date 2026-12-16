@@ -56,6 +56,17 @@ explicitly accepted.
 
 ## [Unreleased]
 
+### Changed
+
+- **The shared crates link the backport of NU8 to the Zcash crates they already use, from git.** The
+  pinned Zcash crates of v0.27.1 did not know NU8 (ZIP 280, mainnet block 3,685,000), so every
+  transaction built with them past the upgrade was for NU7, which the network refuses. No crates.io
+  release of these versions carries NU8, so the 14 crates come from zcash/librustzcash at the commit
+  that merged its PR 3676, pinned by the full commit id, at the same version numbers. The build check
+  on the signing crates' dependencies now admits a git source only when it is that exact source, and
+  the test that compares our upgrade table with the crates' no longer exempts NU8. See
+  `helper-server/CHANGELOG.md` and `ui/CHANGELOG.md` for what members see.
+
 ## [0.27.1] 2026-12-15
 
 > **Services deployed when this was cut (2026-12-15):** coordinator `f063376f`, relay `245cfd461bec2828`.

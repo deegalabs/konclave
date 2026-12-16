@@ -40,6 +40,16 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
+### Fixed
+
+- **This device signs payments made for NU8.** The app's signing module of v0.27.1 was built with
+  Zcash crates that did not know NU8 (block 3,685,000), so it could not read a transaction made for
+  it and refused to sign, with nothing signed. It now reads one and checks it as before: what it pays,
+  the fee and what it signs. A member on an older version of the app refuses to sign such a payment
+  until the app is updated: reload the page, or install this release of the desktop app. Together
+  with the coordinator's update (`helper-server/CHANGELOG.md`), payments that paused at the upgrade
+  can be sent again; votes stand until the proposal expires (72 hours).
+
 ## [0.27.1] 2026-12-15
 
 ### Changed
