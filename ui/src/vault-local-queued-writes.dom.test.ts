@@ -15,7 +15,7 @@ vi.setConfig({ testTimeout: 60_000 })
 import { saveVault, loadVault, deleteVault, type VaultData } from './storage'
 import { setUnlockedShare, clearUnlockedShare, clearReadSecret } from './session'
 import { clearVaultTraces } from './remove-vault'
-import { updateLocal, writeSealed, readLocal, clearLocal } from './vault-local'
+import { updateLocal, writeSealed, readLocal, clearLocal, keepAside } from './vault-local'
 
 vi.mock('./share-check', () => ({ assertShareIsThisSeats: async () => {} }))
 
@@ -83,6 +83,72 @@ describe('a queued change does not bring back a vault removed from this device',
   it('(5) the removal stops only what was queued before it: a change made afterwards (the vault added back) lands', async () => {
     await saveVault(ID, data(), PASS)
     clearVaultTraces(ID)
+    expect(await updateLocal(ID, 'benef', () => ['added back'])).toBe('written')
+    expect(JSON.parse(localStorage.getItem(benef)!)).toEqual(['added back'])
+  })
+  it('(7) a copy from a backup being kept aside at the removal leaves nothing behind', async () => {
+    const w = keepAside(S, ID, 'benef', JSON.stringify([{ id: 'p1', name: 'Marisol Quintana' }]))
+    clearVaultTraces(ID)
+    await w
+    expect(localStorage.getItem(`konclave.unreadable.benef.${ID}`)).toBeNull()
+  })
+  it('(8) removing another vault does not stop a change to this one', async () => {
+    await saveVault(ID, data(), PASS)
+    const w = updateLocal(ID, 'benef', () => ['kept'])
+    clearVaultTraces('f6'.repeat(32))
+    expect(await w).toBe('written')
+    expect(JSON.parse(localStorage.getItem(benef)!)).toEqual(['kept'])
+  })
+})
+
+describe('a queued change does not bring back a vault removed in another tab of this browser', () => {
+  // Another tab runs its own copy of the app over the same storage.
+  const otherTab = async () => { vi.resetModules(); return import('./remove-vault') }
+  it('(9) a change queued here when another tab removes the vault leaves nothing behind', async () => {
+    await saveVault(ID, data(), PASS)
+    const other = await otherTab()
+    const w = updateLocal(ID, 'benef', () => ['after the removal'])
+    other.clearVaultTraces(ID)
+    expect(await w).toBe('failed')
+    expect(localStorage.getItem(benef)).toBeNull()
+    expect(Object.values(localStorage).join(' ')).not.toContain(ID.slice(0, 16)) // what tells the tabs names no vault
+  })
+  it('(12) a removal here of another vault does not hide one made in another tab', async () => {
+    await saveVault(ID, data(), PASS)
+    const other = await otherTab()
+    const w = updateLocal(ID, 'benef', () => ['after the removal'])
+    other.clearVaultTraces(ID)
+    clearVaultTraces('f6'.repeat(32))
+    expect(await w).toBe('failed')
+    expect(localStorage.getItem(benef)).toBeNull()
+  })
+  it('(13) when the storage of this browser was cleared meanwhile, a change queued here does not land', async () => {
+    await saveVault(ID, data(), PASS)
+    clearVaultTraces('f6'.repeat(32))
+    const w = updateLocal(ID, 'benef', () => ['after the clearing'])
+    localStorage.clear()
+    clearVaultTraces('f7'.repeat(32))
+    expect(await w).toBe('failed')
+    expect(localStorage.getItem(benef)).toBeNull()
+  })
+  it('(14) only what another tab removed after the change was made stops it', async () => {
+    await saveVault(ID, data(), PASS)
+    ;(await otherTab()).clearVaultTraces('f8'.repeat(32))
+    const w = updateLocal(ID, 'benef', () => ['kept'])
+    clearVaultTraces('f6'.repeat(32))
+    expect(await w).toBe('written')
+    expect(JSON.parse(localStorage.getItem(benef)!)).toEqual(['kept'])
+  })
+  it('(10) a write with S given explicitly queued here when another tab removes the vault leaves nothing behind', async () => {
+    const other = await otherTab()
+    const w = writeSealed(S, ID, 'benef', ['imported'])
+    other.clearVaultTraces(ID)
+    expect(await w).toBe('failed')
+    expect(localStorage.getItem(benef)).toBeNull()
+  })
+  it('(11) a change made here after another tab removed the vault (added back) lands', async () => {
+    await saveVault(ID, data(), PASS)
+    ;(await otherTab()).clearVaultTraces(ID)
     expect(await updateLocal(ID, 'benef', () => ['added back'])).toBe('written')
     expect(JSON.parse(localStorage.getItem(benef)!)).toEqual(['added back'])
   })

@@ -169,7 +169,7 @@ const STORAGE_WRITES: Record<string, Record<string, Fate>> = {
   'seen-store.ts': { 'seenKey(id)': 'cleared' /* what "What changed" last showed for this vault */ },
   'signed-record.ts': { k: 'kept' /* what this device signed: hashes and expiries, refuses a second tx */ },
   'theme.ts': { KEY: 'device' },
-  'vault-local.ts': { q: 'cleared' /* a value that would not open, or came so in a backup: kept aside */, k: 'cleared' /* the payee book, sealed or not */, here: 'cleared' /* the same key as k, rewritten where it lies */, slot: 'cleared' /* k or q, rewritten where it lies */ },
+  'vault-local.ts': { REMOVED: 'device' /* the most recent removals: random tokens, no vault id */, q: 'cleared' /* a value that would not open, or came so in a backup: kept aside */, k: 'cleared' /* the payee book, sealed or not */, here: 'cleared' /* the same key as k, rewritten where it lies */, slot: 'cleared' /* k or q, rewritten where it lies */ },
   'vault-status.ts': { 'key(vault)': 'cleared' /* what the vault list last showed for this vault */ },
 }
 
