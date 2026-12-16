@@ -8,9 +8,8 @@
 //! coordinator's send record and its build hold, and the signer. The two sides differ only in the
 //! height they feed in (the device its clock's window, the coordinator the chain tip).
 //!
-//! The mainnet table has two rows, NU6.3 and NU7. A row is added the day an upgrade's activation
-//! height is decided; a branch with no later row has no cap, and its rule reduces to what the
-//! device and the coordinator did before (`expiry + REORG_MARGIN`).
+//! The mainnet table has three rows, NU6.3, NU7 and NU8 (NU8 at its ZIP 280 height). A row is added the day an upgrade's activation height is decided; a branch with no
+//! later row has no cap, and its rule reduces to what the device and the coordinator did before (`expiry + REORG_MARGIN`).
 //!
 //! Test tables (with a later row) are defined by the tests that need them, never here.
 
@@ -66,6 +65,11 @@ pub struct Epoch {
 pub struct Anchor {
     pub height: u32,
     pub unix: i64,
+    /// The consensus branch that block was MEASURED on: the branch id in the header of a v5/v6
+    /// transaction in it (its coinbase), read from the chain when the anchor is cut, never copied from
+    /// the table's row. What lets the table say an upgrade happened (`Table::anchor_agrees`), which
+    /// catches a wrong value but not a copied one: whoever moves the anchor reads it from the block.
+    pub branch_id: u32,
 }
 
 /// A network's rows, sorted by height, and its anchor.
@@ -76,6 +80,13 @@ pub struct Table {
     /// branch, and every reader of `epochs` takes a new row for an upgrade (D1).
     pub fees: &'static [FeeEra],
     pub anchor: Anchor,
+    /// The latest activation height this build has SEEN on chain: the anchor, a block measured on that
+    /// upgrade's branch, is at or past it (`anchor_agrees`). A later row is scheduled, not seen: it still drives what refuses (the build
+    /// hold, the branch check, the header check), but it never ends an earlier transaction's life
+    /// (`minable_until`, `capped_by_next`), because whether it activated is not known to this build,
+    /// and calling a transaction dead on a schedule would let a second one be signed while the first
+    /// can still be mined. Moving it past a row takes an anchor block measured on that row's branch.
+    pub seen_through: u32,
 }
 
 /// ZIP 317's grace actions: the fee is never below this many marginal fees.
@@ -184,10 +195,14 @@ pub struct FeeEra {
 /// id proposed earlier (0x77190AD8) is retired.
 pub const NU7: u32 = 0x7719_0ad9;
 
-/// The consensus branch of NU8 (ZIP 280). Not a row of MAINNET yet: a row is added the day the
-/// upgrade's mainnet activation height is decided (ZIP 280 sets only Testnet, 4,726,000). Until then a
-/// device refuses every NU8 transaction on mainnet, and the tests that judge NU8 run on a table of
-/// their own.
+/// The consensus branch of NU8 (ZIP 280): a row of MAINNET at the height ZIP 280 sets
+/// (3,685,000). The pinned `zcash_protocol` (0.11.0) does not know NU8, so the engine builds for NU7
+/// past that height; the coordinator's build hold and branch check read this row and refuse such a
+/// build before anyone signs it, and the device refuses an NU7 header once its clock puts the chain past
+/// the height with its slack (about 11 hours after the block at 25 s). The row is scheduled, not seen
+/// (`Table::seen_through`): it ends no earlier NU7 transaction's life, so an earlier attempt counts to
+/// its own expiry until a build anchored past NU8 says it activated.
+/// orchestrator/tests/chain_crates_drift.rs exempts this row only until a crate carries NU8.
 pub const NU8: u32 = 0x42e1_3092;
 
 /// Mainnet. NU6.3 activated at block 3,428,143. NU7 (#638) activated at block 3,543,405
@@ -216,6 +231,19 @@ pub const MAINNET: Table = Table {
             spacing_s: 25,
             expiry_delta: 120,
         },
+        // NU8 (ZIP 280, branch 0x42E13092), at the height ZIP 280 sets; the pinned crates do not carry
+        // it yet (see `NU8`), so this row is what pauses payments around the upgrade. The
+        // format is v6 with the same group id (ZIP 280: v5 and v6 stay valid; `TxVersion::suggested_for_branch`
+        // gives v6, ZIP 248 says use the oldest valid one), blocks stay 25 s, and the ordinary expiry is
+        // `default_tx_expiry_delta(Nu8)` = `NU7_DEFAULT_TX_EXPIRY_DELTA` = 120 (librustzcash's NU8 line).
+        Epoch {
+            activation_height: 3_685_000,
+            branch_id: NU8,
+            tx_version: 6,
+            version_group_id: 0xD884_B698,
+            spacing_s: 25,
+            expiry_delta: 120,
+        },
     ],
     fees: &[
         FeeEra {
@@ -234,8 +262,16 @@ pub const MAINNET: Table = Table {
     anchor: Anchor {
         height: 3_543_405,
         unix: 1_793_932_442,
+        branch_id: NU7,
     },
+    // NU7, the anchor's own block. NU8 is scheduled, not seen.
+    seen_through: 3_543_405,
 };
+
+const _: () = assert!(
+    MAINNET.anchor_agrees(),
+    "an upgrade is seen only through an anchor block measured on its branch"
+);
 
 const _: () = assert!(
     fees_are_valid(MAINNET.fees),
@@ -361,21 +397,54 @@ impl Table {
         self.epochs.get(i + 1).map(|e| e.activation_height)
     }
 
+    /// Whether the table's anchor backs what it says it has seen: the anchor block's measured branch is
+    /// the branch of the row the table puts that height in, and `seen_through` is no later than that
+    /// row's activation (nor the anchor). If an upgrade is postponed past its row's height and a build
+    /// re-anchors on a real block past that height, the block's branch is the old one and this fails,
+    /// so a scheduled row cannot become a seen one on a block that did not run it.
+    pub const fn anchor_agrees(&self) -> bool {
+        let mut i = 0;
+        let mut row: Option<&Epoch> = None;
+        while i < self.epochs.len() {
+            if self.epochs[i].activation_height <= self.anchor.height {
+                row = Some(&self.epochs[i]);
+            }
+            i += 1;
+        }
+        match row {
+            Some(r) => {
+                r.branch_id == self.anchor.branch_id
+                    && self.seen_through <= r.activation_height
+                    && self.seen_through <= self.anchor.height
+            }
+            None => false,
+        }
+    }
+
+    /// The height at which the row after `branch_id`'s activates, if this build has seen it activate
+    /// (`seen_through`): the only upgrade that may end a transaction's life.
+    fn next_seen_activation_after(&self, branch_id: u32) -> Option<u32> {
+        self.next_activation_after(branch_id)
+            .filter(|a| *a <= self.seen_through)
+    }
+
     /// The last height at which a transaction of `branch_id` expiring at `expiry` can be in a block:
-    /// its expiry (`0` = none, ZIP 203) or the block before the next upgrade, whichever is first.
+    /// its expiry (`0` = none, ZIP 203) or the block before the next upgrade this build has seen
+    /// activate, whichever is first.
     /// None for a branch the table does not know: callers treat that as "cannot judge".
     pub fn minable_until(&self, branch_id: u32, expiry: u32) -> Option<u32> {
         self.epoch_by_branch(branch_id)?;
         let cap = self
-            .next_activation_after(branch_id)
+            .next_seen_activation_after(branch_id)
             .map_or(u32::MAX, |a| a.saturating_sub(1));
         Some(if expiry == 0 { cap } else { expiry.min(cap) })
     }
 
-    /// Whether a later upgrade, and not the transaction's own expiry, ends its life: one exists after
-    /// the branch's row and the transaction (no expiry counts as one) outlives the block before it.
+    /// Whether a later upgrade, and not the transaction's own expiry, ends its life: one this build has
+    /// seen activate follows the branch's row and the transaction (no expiry counts as one) outlives
+    /// the block before it.
     pub fn capped_by_next(&self, branch_id: u32, expiry: u32) -> bool {
-        self.next_activation_after(branch_id)
+        self.next_seen_activation_after(branch_id)
             .is_some_and(|next| expiry == 0 || expiry >= next)
     }
 
@@ -698,6 +767,7 @@ mod tests {
     const NU63_ANCHOR: Anchor = Anchor {
         height: 3_428_143,
         unix: 1_785_247_643,
+        branch_id: NU63,
     };
 
     /// A table WITH a later row, for the rules that only act across an upgrade, anchored before it.
@@ -723,6 +793,7 @@ mod tests {
         ],
         fees: MAINNET.fees,
         anchor: NU63_ANCHOR,
+        seen_through: u32::MAX,
     };
 
     /// The published mainnet height of NU7, read from `zcash_protocol` 0.11.0 (consensus.rs:567) on
@@ -736,7 +807,67 @@ mod tests {
         epochs: &[MAINNET.epochs[0]],
         fees: MAINNET.fees,
         anchor: NU63_ANCHOR,
+        seen_through: u32::MAX,
     };
+
+    #[test]
+    fn an_upgrade_is_seen_only_through_an_anchor_block_measured_on_its_branch() {
+        assert!(MAINNET.anchor_agrees());
+        // NU8 postponed past the row's height, and a later release re-anchored on a real block above
+        // 3,685,000 that is still NU7 while the row says NU8: refused.
+        const STALE_ROW: Table = Table {
+            anchor: Anchor {
+                height: 3_690_000,
+                unix: 1_797_700_000,
+                branch_id: NU7,
+            },
+            seen_through: 3_685_000,
+            ..MAINNET
+        };
+        assert!(!STALE_ROW.anchor_agrees());
+        // The same block measured on NU8 agrees.
+        const SEEN_NU8: Table = Table {
+            anchor: Anchor {
+                branch_id: NU8,
+                ..STALE_ROW.anchor
+            },
+            ..STALE_ROW
+        };
+        assert!(SEEN_NU8.anchor_agrees());
+        // Seen beyond the anchor's own row: refused.
+        const AHEAD: Table = Table {
+            seen_through: 3_685_000,
+            ..MAINNET
+        };
+        assert!(!AHEAD.anchor_agrees());
+        // An anchor below the first row, and an empty table, back nothing.
+        const BELOW: Table = Table {
+            anchor: Anchor {
+                height: 1,
+                ..MAINNET.anchor
+            },
+            ..MAINNET
+        };
+        assert!(!BELOW.anchor_agrees());
+        const EMPTY: Table = Table {
+            epochs: &[],
+            ..MAINNET
+        };
+        assert!(!EMPTY.anchor_agrees());
+    }
+
+    #[test]
+    fn mainnet_schedules_nu8_for_the_hold_but_does_not_let_it_end_an_nu7_transaction() {
+        // The hold and the branch check read the scheduled row.
+        assert_eq!(MAINNET.next_activation_after(NU7), Some(3_685_000));
+        // Nothing past the anchor is known to have activated: an NU7 transaction lives to its expiry.
+        assert_eq!(MAINNET.minable_until(NU7, 3_836_160), Some(3_836_160));
+        assert!(!MAINNET.capped_by_next(NU7, 3_836_160));
+        assert!(MAINNET.can_still_be_mined(NU7, 3_836_160, 3_700_000));
+        // NU7, seen by the anchor's own block, still ends an NU6.3 transaction.
+        assert_eq!(MAINNET.minable_until(NU63, 0), Some(NU7_HEIGHT - 1));
+        assert!(MAINNET.capped_by_next(NU63, NU7_HEIGHT));
+    }
 
     #[test]
     fn this_build_reports_the_literal_height_from_which_it_accepts_the_lower_marginal() {
@@ -751,13 +882,14 @@ mod tests {
                 accepts: &[5_000],
             }],
             anchor: MAINNET.anchor,
+            seen_through: MAINNET.seen_through,
         };
         assert_eq!(FLAT.fee_from(), None);
     }
 
     #[test]
-    fn the_mainnet_table_has_the_nu63_row_then_the_nu7_row_and_is_ordered() {
-        assert_eq!(MAINNET.epochs.len(), 2);
+    fn the_mainnet_table_has_the_nu63_row_then_the_nu7_row_then_nu8_and_is_ordered() {
+        assert_eq!(MAINNET.epochs.len(), 3);
         assert_eq!(MAINNET.epochs[0].branch_id, NU63);
         assert_eq!(
             MAINNET.epochs[1],
@@ -997,6 +1129,94 @@ mod tests {
         assert!(MAINNET.header_may_be_mined(NU7, hi + 120, lo, hi));
     }
 
+    // NU8 (ZIP 280) on mainnet. The height is the one ZIP 280 sets (3,685,000): an oracle written out
+    // here, so a change to the row fails this test.
+    const NU8_HEIGHT: u32 = 3_685_000;
+
+    #[test]
+    fn the_mainnet_table_ends_in_the_nu8_row_at_its_zip_280_height() {
+        assert_eq!(MAINNET.epochs.len(), 3);
+        // ZIP 280 / ZIP 248: v6 stays valid after NU8 and is what librustzcash suggests for the branch
+        // (`TxVersion::suggested_for_branch`), with the same group id; 25 s blocks (ZIP 218 is unchanged)
+        // and `default_tx_expiry_delta(Nu8) = NU7_DEFAULT_TX_EXPIRY_DELTA` = 120.
+        assert_eq!(
+            MAINNET.epochs[2],
+            Epoch {
+                activation_height: NU8_HEIGHT,
+                branch_id: NU8,
+                tx_version: 6,
+                version_group_id: 0xD884_B698,
+                spacing_s: 25,
+                expiry_delta: 120,
+            }
+        );
+        assert_eq!(MAINNET.epoch_by_branch(NU8), Some(&MAINNET.epochs[2]));
+    }
+
+    #[test]
+    fn a_height_is_judged_nu7_at_3_684_999_and_nu8_at_3_685_000() {
+        assert_eq!(MAINNET.epoch_of(NU8_HEIGHT - 1).branch_id, NU7);
+        assert_eq!(MAINNET.epoch_of(NU8_HEIGHT).branch_id, NU8);
+        assert_eq!(MAINNET.next_activation_after(NU7), Some(NU8_HEIGHT));
+        assert_eq!(MAINNET.next_activation_after(NU8), None);
+        // The anchor stays the NU7 block, so the clock still reads from a measured block.
+        assert_eq!(MAINNET.anchor.height, NU7_HEIGHT);
+    }
+
+    #[test]
+    fn an_nu7_header_is_refused_from_nu8_and_its_life_ends_there_once_nu8_is_seen() {
+        // NU8 is scheduled, not seen: an NU7 transaction lives to its own expiry for the sign-twice
+        // guard and the coordinator's settle, so nothing is called dead on a schedule.
+        assert_eq!(MAINNET.minable_until(NU7, 0), Some(u32::MAX));
+        assert_eq!(
+            MAINNET.minable_until(NU7, NU8_HEIGHT + 500),
+            Some(NU8_HEIGHT + 500)
+        );
+        assert!(!MAINNET.capped_by_next(NU7, NU8_HEIGHT + 500));
+        // The same table once a build has seen NU8 activate: the block before it ends NU7.
+        const SEEN: Table = Table {
+            seen_through: NU8_HEIGHT,
+            ..MAINNET
+        };
+        assert_eq!(SEEN.minable_until(NU7, 0), Some(NU8_HEIGHT - 1));
+        assert_eq!(
+            SEEN.minable_until(NU7, NU8_HEIGHT + 500),
+            Some(NU8_HEIGHT - 1)
+        );
+        assert!(SEEN.capped_by_next(NU7, NU8_HEIGHT + 500));
+        assert!(SEEN.can_still_be_mined(NU7, 0, NU8_HEIGHT + 9));
+        assert!(!SEEN.can_still_be_mined(NU7, 0, NU8_HEIGHT + 10));
+        // What refuses reads the scheduled row either way.
+        // A header whose whole window lies at or after the activation is refused under NU7, accepted
+        // under NU8; one wholly before it is the other way round.
+        let (lo, hi) = (NU8_HEIGHT, NU8_HEIGHT + 100);
+        assert!(!MAINNET.header_may_be_mined(NU7, NU8_HEIGHT + 120, lo, hi));
+        assert!(MAINNET.header_may_be_mined(NU8, NU8_HEIGHT + 120, lo, hi));
+        let (lo, hi) = (NU8_HEIGHT - 300, NU8_HEIGHT - 1);
+        assert!(MAINNET.header_may_be_mined(NU7, NU8_HEIGHT + 100, lo, hi));
+        assert!(!MAINNET.header_may_be_mined(NU8, NU8_HEIGHT + 100, lo, hi));
+        // The window that straddles it (the device's own uncertainty) takes both.
+        let (lo, hi) = (NU8_HEIGHT - 50, NU8_HEIGHT + 50);
+        assert!(MAINNET.header_may_be_mined(NU7, NU8_HEIGHT + 100, lo, hi));
+        assert!(MAINNET.header_may_be_mined(NU8, NU8_HEIGHT + 100, lo, hi));
+        // Not dead on the schedule alone.
+        assert!(MAINNET.can_still_be_mined(NU7, 0, NU8_HEIGHT + 10));
+    }
+
+    #[test]
+    fn the_fee_eras_are_the_same_across_nu8_and_the_crossing_scale_stays_25_seconds() {
+        assert_eq!(MAINNET.fees.len(), 2);
+        for h in [NU8_HEIGHT - 1, NU8_HEIGHT, NU8_HEIGHT + 1] {
+            assert_eq!(MAINNET.fee_era_at(h).from_height, 3_590_000);
+            assert_eq!(MAINNET.builder_marginal_fee(h), 1_000);
+            assert_eq!(MAINNET.fee_era_at(h).accepts, &[5_000, 1_000]);
+        }
+        assert_eq!(MAINNET.fee_from(), Some(3_590_000));
+        // The row keeps the NU7 spacing, so the ZIP 318 modulus is the NU7 one on both sides.
+        assert_eq!(MAINNET.crossing_expiry(NU8_HEIGHT - 1), 3_836_160);
+        assert_eq!(MAINNET.crossing_expiry(NU8_HEIGHT), 3_836_160);
+    }
+
     // The anchor is a MEASURED block, and these figures were measured outside this code: block
     // 3,543,405 (NU7's activation) has header time 1,793,932,442 (2026-11-06 02:34:02 UTC), read from
     // three lightwalletd servers (zec.rocks, na.zec.rocks, eu.zec.rocks) and from blockchair; block
@@ -1146,7 +1366,9 @@ mod tests {
             anchor: Anchor {
                 height: 2_201_000,
                 unix: 2_000_000_000,
+                branch_id: NU7,
             },
+            seen_through: u32::MAX,
         };
         let at_2_2m = 2_000_000_000 - 1_000 * 25;
         let at_2_1m = at_2_2m - 100_000 * 50;
@@ -1281,6 +1503,7 @@ mod tests {
             epochs: MAINNET.epochs,
             fees: &[],
             anchor: MAINNET.anchor,
+            seen_through: MAINNET.seen_through,
         };
         for h in (FEE_H - 300..FEE_H + 300).step_by(7) {
             assert_eq!(
@@ -1302,8 +1525,8 @@ mod tests {
                 NO_FEES.next_activation_after(b)
             );
         }
-        assert_eq!(MAINNET.minable_until(NU7, 0), Some(u32::MAX));
-        assert_eq!(MAINNET.epochs.len(), 2);
+        assert_eq!(MAINNET.minable_until(NU8, 0), Some(u32::MAX));
+        assert_eq!(MAINNET.epochs.len(), 3);
     }
 
     /// The unix time at which the estimate reaches `h`, for a clock-based probe.
@@ -1385,6 +1608,7 @@ mod tests {
                 },
             ],
             anchor: MAINNET.anchor,
+            seen_through: MAINNET.seen_through,
         };
         let before = unix_for(&P2, FEE_H - 20_000);
         assert_eq!(P2.accepted_marginal_fees(before), vec![5_000]);
@@ -1531,6 +1755,7 @@ mod tests {
                 },
             ],
             anchor: MAINNET.anchor,
+            seen_through: MAINNET.seen_through,
         };
         assert_eq!(LATER.estimated_fee(T_F + 30 * 86_400, 1), Some(2_000));
     }
