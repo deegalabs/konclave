@@ -973,6 +973,7 @@ export const en: Record<string, string> = {
   'payroll.draftKeptTitle': 'Draft kept while this vault is unlocked; a reload clears it',
   'payroll.draftSaved': 'draft saved',
   'payroll.pastPayrolls': 'Previous payrolls',
+  'payroll.pastFailed': 'The previous payrolls could not be read.',
   'payroll.startFromThis': 'Start from this one',
   'payroll.copiedFrom': 'Lines copied from "{doc}". Check each address and amount; the period and the approvals start fresh.',
   'payroll.rowCopied': 'copied from the last payroll · check address and amount',
