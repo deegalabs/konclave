@@ -54,11 +54,12 @@ const DEFAULT_REGISTRIES = {
   'https://npm.pkg.github.com/': { prefix: 'gh' },
   'https://registry.npmjs.org/': { scopes: ['@'], prefix: 'npmjs' },
 }
+const VERSION = /^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/
 const EXACT = /^(@[a-z0-9._-]+\/)?[a-z0-9._-]+@\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/
 
 // Every key `config list --json` may report for this repository. Anything else (a proxy, TLS off, a
 // pnpmfile, another policy knob) is refused rather than judged: an allowlist, not a list of bad keys.
-const ALLOWED_KEYS = new Set(['@jsr:registry', 'blockExoticSubdeps', 'ignorePnpmfile', 'minimumReleaseAge', 'packages', 'registries', 'registry', 'trustPolicy', 'trustPolicyExclude', 'userAgent'])
+const ALLOWED_KEYS = new Set(['@jsr:registry', 'blockExoticSubdeps', 'ignorePnpmfile', 'minimumReleaseAge', 'overrides', 'packages', 'registries', 'registry', 'trustPolicy', 'trustPolicyExclude', 'userAgent'])
 
 /**
  * Why the settings are weaker than documented; empty when they are not. `config` is what the pinned
@@ -81,6 +82,13 @@ export function weakenings(config, npmrc) {
   for (const entry of [].concat(config.trustPolicyExclude ?? [])) {
     if (!EXACT.test(String(entry))) why.push(`trustPolicyExclude entry "${entry}" is not name@exact-version`)
   }
+  // An override holds a transitive package at a fixed release, and only at an exact registry version:
+  // a URL, a git or file source or an alias (`npm:`) would take that package from somewhere other than
+  // the registry the lockfile check reads.
+  if (config.overrides !== undefined) {
+    if (typeof config.overrides !== 'object' || config.overrides === null || Array.isArray(config.overrides)) why.push('overrides is not a map of package to version')
+    else for (const [sel, to] of Object.entries(config.overrides)) if (!VERSION.test(String(to))) why.push(`override "${sel}" -> "${to}" is not an exact version`)
+  }
   if (config.registry !== DEFAULT_REGISTRY) why.push(`the registry must be ${DEFAULT_REGISTRY}`)
   if (JSON.stringify(config.registries) !== JSON.stringify(DEFAULT_REGISTRIES)) why.push('no registry may be added or overridden')
   return why
@@ -99,6 +107,14 @@ export function handoffs(manifests, lock) {
     if (new RegExp(`^\\s*${key}:`, 'm').test(lock)) why.push(`pnpm-lock.yaml sets ${key}`)
   }
   return why
+}
+
+/** The excluded entries pnpm's refusal does not name; the control passes only when it names them all. */
+export function controlMisses(excludes, output) {
+  if (excludes.length === 0) return ['(no trust excludes to check)']
+  // Whole entries only: `a@1.0.0` is not named by `a@1.0.01`, nor `types@6.21.0` by `undici-types@6.21.0`.
+  const named = (e) => new RegExp(`(^|[^A-Za-z0-9@/._-])${e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9.+-]|\\.(?![0-9A-Za-z]))`).test(output)
+  return excludes.filter((e) => !named(e))
 }
 
 /** The workspace file with the trust excludes removed (the first control). */
@@ -184,11 +200,13 @@ function main() {
     if (real.rewrote) throw new Failure('the verification rewrote the lockfile: it no longer matches the manifests', real.output)
     console.log(`passes: ${real.output.split('\n').find((l) => PASSED.test(l)).trim()}`)
 
+    const excludes = [].concat(config.trustPolicyExclude ?? []).map(String) // as pnpm resolved them, like the checks above
     const trust = run('control-trust', withoutTrustExcludes(workspace))
-    if (!(trust.outcome === 'refused' && trust.codes.includes('ERR_PNPM_TRUST_DOWNGRADE') && trust.output.includes('semver@6.3.1'))) {
-      throw new Failure(`control: with the trust excludes removed, pnpm did not refuse semver@6.3.1 (${trust.outcome}), so the trust policy is not being applied`, trust.output)
+    const missed = controlMisses(excludes, trust.output)
+    if (!(trust.outcome === 'refused' && trust.codes.includes('ERR_PNPM_TRUST_DOWNGRADE') && missed.length === 0)) {
+      throw new Failure(`control: with the trust excludes removed, pnpm did not refuse ${missed.join(', ') || 'on trust'} (its outcome: ${trust.outcome}), so the trust policy is not being applied or an exclude is no longer needed`, trust.output)
     }
-    console.log('control passes: without the excludes the trust policy refuses semver@6.3.1')
+    console.log(`control passes: without the excludes the trust policy refuses ${excludes.join(', ')}`)
 
     const age = run('control-age', withAbsurdAge(workspace))
     if (!(age.outcome === 'refused' && age.codes.includes('ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION'))) {
