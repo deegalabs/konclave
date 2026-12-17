@@ -13,6 +13,7 @@ vi.mock('./signing', () => ({ decodeBundle: () => ({ keyPackage: {}, seat: 1 }) 
 vi.mock('./device-key', () => ({ devicePubHex: () => 'aa', deviceWriteKeyHex: () => 'bb' }))
 vi.mock('./vault-secret', () => ({ deriveReadKey: async () => new Uint8Array([1]) }))
 vi.mock('./helper', () => ({
+  DEVICE_REGISTRATION_TIMEOUT_MS: 30_000,
   registerReadKeyResult: () => new Promise((res) => { releaseRead = () => { order.push('read'); res({ ok: true }) } }),
   registerDeviceKeyResult: async () => { order.push('device'); return { ok: true } },
 }))

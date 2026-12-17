@@ -25,7 +25,7 @@ vi.mock('./vault-receivers', async (orig) => {
 vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 vi.mock('./signing', () => ({ decodeBundle: () => ({ keyPackage: new Uint8Array(4) }), deviceGroupKey: () => new Uint8Array(32) }))
 vi.mock('./device-key', () => ({ deviceCommsKey: () => new Uint8Array(32), devicePubHex: () => 'pub' }))
-vi.mock('./helper', () => ({ getUfvk: h.getUfvk }))
+vi.mock('./helper', () => ({ getUfvk: h.getUfvk, RECEIVERS_CHECK_TIMEOUT_MS: 10_000 }))
 // The name is the real `backupFileName` (storage.ts): only the export itself is mocked.
 vi.mock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage')>()), exportVault: h.exportVault, loadVault: h.loadVault, listVaults: h.list }))
 vi.mock('./wasm-pkg/konclave_wasm.js', () => ({ checkViewingKey: (k: string) => { if (h.refused.includes(k)) throw new Error('[viewingkeywrong]') }, uaReceiver: (ua: string) => ua }))
