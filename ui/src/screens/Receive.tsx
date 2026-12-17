@@ -6,7 +6,7 @@ import { useToast } from '../toast'
 import { SkeletonDetail, SkeletonQr, SkeletonRows } from '../skeleton'
 import { useVaultHistory } from '../useVaultHistory'
 import encodeQR from '@paulmillr/qr'
-import { getVault, getLedger, shortAddr, IS_NET, type Vault } from '../api'
+import { getVault, getLedger, shortAddr, type Vault } from '../api'
 import { useI18n, useT, useTr } from '../i18n'
 import { PageHeader } from '../page'
 import { BannerWarn } from '../components'
@@ -93,8 +93,8 @@ export default function Receive() {
   // #313: said only after the clipboard confirmed the write; a refusal is said instead.
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [copyErr, setCopyErr] = useState(false)
-  // The vault's full on-chain record since creation (browser-native path). Loaded once; the txids
-  // link to a block explorer where the amounts are visible (per-tx amount/direction is a follow-up).
+  // The vault's full on-chain record since creation, on both paths. The txids link to a block
+  // explorer, which shows that a transaction exists and its block, not a shielded payment's amount.
   const [txLoaded, setTxLoaded] = useState(false)
   // A history read in flight (the first one and every refresh), and the time the last one answered.
   const [checking, setChecking] = useState(false)
@@ -258,40 +258,38 @@ export default function Receive() {
 
       {address && <p className="rcv-note">{t('receive.note')}</p>}
 
-      {/* On-chain history: every transaction this vault recorded since creation. Browser-native
-          only (the bridge/desktop path is a follow-up); each row links to a block explorer. */}
-      {IS_NET && (
-        <section className="rcv-history">
-          <div className="rcv-hist-head">
-            <span className="klab">{t('receive.historyTitle')}</span>
-            {txLoaded && <HistoryStatus checking={checking} checkedAt={checkedAt} failed={failed} />}
+      {/* On-chain history: every transaction this vault recorded since creation, on both paths
+          (`readTransactions`, #211; #310); each row links to a block explorer. */}
+      <section className="rcv-history">
+        <div className="rcv-hist-head">
+          <span className="klab">{t('receive.historyTitle')}</span>
+          {txLoaded && <HistoryStatus checking={checking} checkedAt={checkedAt} failed={failed} />}
+        </div>
+        {!txLoaded ? (
+          failed && !checking ? <p className="rcv-note">{t('receive.historyUnreadable')}</p> : <SkeletonRows n={3} compact />
+        ) : !txs || txs.length === 0 ? (
+          <p className="rcv-note">{t('receive.historyEmpty')}</p>
+        ) : (
+          <div className="rcv-hist-list">
+            {txs.map((x) => {
+              const sent = sentIds.has(x.txid)
+              return (
+                <div className="rcv-hist-row" key={x.txid}>
+                  <span className={'rcv-hist-dir ' + (sent ? 'out' : 'in')}>
+                    {sent ? t('receive.txSent') : t('receive.txReceived')}
+                  </span>
+                  <code className="rcv-hist-txid mono">{shortAddr(x.txid, 10, 8)}</code>
+                  <span className={'rcv-hist-state' + (x.mined_height ? ' ok' : '')}>
+                    {x.mined_height ? t('receive.txConfirmed', { h: x.mined_height }) : t('receive.txPending')}
+                  </span>
+                  <a className="link" href={explorerTxUrl(x.txid)} target="_blank" rel="noreferrer">{t('receive.viewTx')} ↗</a>
+                </div>
+              )
+            })}
           </div>
-          {!txLoaded ? (
-            failed && !checking ? <p className="rcv-note">{t('receive.historyUnreadable')}</p> : <SkeletonRows n={3} compact />
-          ) : !txs || txs.length === 0 ? (
-            <p className="rcv-note">{t('receive.historyEmpty')}</p>
-          ) : (
-            <div className="rcv-hist-list">
-              {txs.map((x) => {
-                const sent = sentIds.has(x.txid)
-                return (
-                  <div className="rcv-hist-row" key={x.txid}>
-                    <span className={'rcv-hist-dir ' + (sent ? 'out' : 'in')}>
-                      {sent ? t('receive.txSent') : t('receive.txReceived')}
-                    </span>
-                    <code className="rcv-hist-txid mono">{shortAddr(x.txid, 10, 8)}</code>
-                    <span className={'rcv-hist-state' + (x.mined_height ? ' ok' : '')}>
-                      {x.mined_height ? t('receive.txConfirmed', { h: x.mined_height }) : t('receive.txPending')}
-                    </span>
-                    <a className="link" href={explorerTxUrl(x.txid)} target="_blank" rel="noreferrer">{t('receive.viewTx')} ↗</a>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-          <p className="rcv-note dim">{tr('receive.historyNote')}</p>
-        </section>
-      )}
+        )}
+        <p className="rcv-note dim">{tr('receive.historyNote')}</p>
+      </section>
     </main>
   )
 }

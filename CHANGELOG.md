@@ -56,6 +56,32 @@ explicitly accepted.
 
 ## [Unreleased]
 
+## [0.27.2] 2026-12-16
+
+> **Services deployed when this was cut (2026-12-16):** coordinator `0fe26198`, relay `245cfd461bec2828`.
+> The web app is this release's own commit. The two services are deployed by hand and may be
+> older than it - recording what they were ANSWERING is the point, not what they should have been.
+
+
+### Changed
+
+- **The shared crates link the backport of NU8 to the Zcash crates they already use, from git.** The
+  pinned Zcash crates of v0.27.1 did not know NU8 (ZIP 280, mainnet block 3,685,000), so every
+  transaction built with them past the upgrade was for NU7, which the network refuses. No crates.io
+  release of these versions carries NU8, so the 14 crates come from zcash/librustzcash at the head
+  commit of its PR 3676 (its merge into the branch, bfb6f9e, has the same tree), pinned by the full
+  commit id, at the same version numbers. The build check
+  on the signing crates' dependencies now admits a git source only when it is that exact source, and
+  the test that compares our upgrade table with the crates' no longer exempts NU8. See
+  `helper-server/CHANGELOG.md` and `ui/CHANGELOG.md` for what members see.
+
+### Known limits
+
+- The desktop app's local bridge builds a payment with no pause around an upgrade and no check of the
+  upgrade it is built for. Past the NU8 block it builds for NU8 only when the `konclave-signer` and `zcash-devtool` it is pointed at come from this release; a
+  payment it builds in the last blocks before an upgrade can be refused by the network, and nothing
+  moves.
+
 ## [0.27.1] 2026-12-15
 
 > **Services deployed when this was cut (2026-12-15):** coordinator `f063376f`, relay `245cfd461bec2828`.

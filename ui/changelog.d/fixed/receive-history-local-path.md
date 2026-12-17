@@ -1,0 +1,1 @@
+- **Receive shows the vault's history when the app runs against a local Konclave server too.** The history was drawn only for a vault on the browser path, although the app already read it on both, so a vault served by a local server showed no history at all. It now shows the same list, with the same links to the block explorer (#310).
