@@ -196,13 +196,14 @@ pub struct FeeEra {
 pub const NU7: u32 = 0x7719_0ad9;
 
 /// The consensus branch of NU8 (ZIP 280): a row of MAINNET at the height ZIP 280 sets
-/// (3,685,000). The pinned `zcash_protocol` (0.11.0) does not know NU8, so the engine builds for NU7
-/// past that height; the coordinator's build hold and branch check read this row and refuse such a
-/// build before anyone signs it, and the device refuses an NU7 header once its clock puts the chain past
-/// the height with its slack (about 11 hours after the block at 25 s). The row is scheduled, not seen
-/// (`Table::seen_through`): it ends no earlier NU7 transaction's life, so an earlier attempt counts to
-/// its own expiry until a build anchored past NU8 says it activated.
-/// orchestrator/tests/chain_crates_drift.rs exempts this row only until a crate carries NU8.
+/// (3,685,000). The pinned `zcash_protocol` (the 0.11.0 line at librustzcash 39f34953, the NU8
+/// backport) knows NU8 at that height, so the engine builds for NU8 past it; the coordinator's build
+/// hold pauses payments just before it, and its branch check refuses a build that is still NU7 after it
+/// (an engine that was not updated). The device refuses an NU7 header once its clock puts the chain
+/// past the height with its slack (about 11 hours after the block at 25 s). The row is scheduled, not
+/// seen (`Table::seen_through`): it ends no earlier NU7 transaction's life, so an earlier attempt counts
+/// to its own expiry until a build anchored past NU8 says it activated.
+/// orchestrator/tests/chain_crates_drift.rs checks this row against the crates like every other.
 pub const NU8: u32 = 0x42e1_3092;
 
 /// Mainnet. NU6.3 activated at block 3,428,143. NU7 (#638) activated at block 3,543,405
@@ -231,8 +232,9 @@ pub const MAINNET: Table = Table {
             spacing_s: 25,
             expiry_delta: 120,
         },
-        // NU8 (ZIP 280, branch 0x42E13092), at the height ZIP 280 sets; the pinned crates do not carry
-        // it yet (see `NU8`), so this row is what pauses payments around the upgrade. The
+        // NU8 (ZIP 280, branch 0x42E13092), at the height ZIP 280 sets; the crates carry it since
+        // v0.27.2 (the NU8 backport, see `NU8`), and this row is what pauses payments in the blocks
+        // just before the upgrade. The
         // format is v6 with the same group id (ZIP 280: v5 and v6 stay valid; `TxVersion::suggested_for_branch`
         // gives v6, ZIP 248 says use the oldest valid one), blocks stay 25 s, and the ordinary expiry is
         // `default_tx_expiry_delta(Nu8)` = `NU7_DEFAULT_TX_EXPIRY_DELTA` = 120 (librustzcash's NU8 line).

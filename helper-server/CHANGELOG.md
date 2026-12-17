@@ -295,6 +295,21 @@ key and quorum of one (#590, #589), the branch tie (#1181) and the light-client 
 
 ### Fixed
 
+- **Payments work again after the NU8 network upgrade (block 3,685,000).** The coordinator of
+  v0.27.1 paused payments from 192 blocks before the upgrade (409, reason `hold`) and kept refusing
+  them from the upgrade block on (409, reason `not_updated`), because the Zcash crates it and its
+  engine were built with did not know NU8: every transaction they made was for NU7, which the network
+  refuses after the upgrade. The coordinator, `konclave-signer` and `zcash-devtool` now build on the
+  backport of NU8 to the same crate versions (zcash/librustzcash PR 3676, taken from git and pinned by
+  its full commit, since no crates.io release carries it), so from the upgrade block a payment is built
+  for NU8 and the pause ends. The pause before the upgrade is unchanged in when it applies; its
+  refusal text now says payments are paused until just before the upgrade block. A coordinator still on
+  the old engine past the upgrade keeps answering `not_updated`, so nothing built for the old rules is
+  signed. A proposal approved during the pause keeps its votes until it expires (72 hours); it is
+  sent again from the proposal, and since the refusal withdrew the signatures given, a quorum of
+  members signs it again; the last signature sends it. Takes effect when the
+  coordinator is redeployed from v0.27.2 with the engine recorded in `engine/versions.lock`.
+
 - **A coordinator that lost its request workers now stops with a failure code, so the platform can restart it.** A
   worker that failed ended alone, and when none were left the coordinator exited with code 0, which a
   restart-on-failure policy does not restart. Now the first worker to end takes the process with it, with code 70, and
