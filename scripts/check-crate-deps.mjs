@@ -16,7 +16,10 @@
 //   - a crates.io crate that opens a socket under a name not on the list: the list names the known
 //     clients and transports, it is not a proof. A new name goes in the JSON file, reviewed. A crate
 //     NOT from crates.io (a path or git dependency, such as this repository's own konclave-http,
-//     which binds sockets with no dependency at all) is refused unless `paths` lists it.
+//     which binds sockets with no dependency at all) is refused unless `paths` lists it. A name in
+//     `paths` admits a PATH dependency only; a git dependency is admitted only by an entry
+//     `{ name, git, rev }` whose URL and full 40-hex rev equal the source cargo resolved, never by
+//     its name, so a crate of the same name from another repository or rev fails.
 //
 // The check and its test (`ui/src/crate-deps-check.test.ts`) read the same JSON file and the same
 // functions, so the rule exists once.
@@ -31,9 +34,15 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, '..')
 export const DENY_FILE = join(HERE, 'signing-crates.deny.json')
 
-/** The deny list: `{ guarded, paths: Record<crate, string[]>, crates: string[], features: Record<string, string[]> }`. */
-export function readDeny(file = DENY_FILE) {
-  const d = JSON.parse(readFileSync(file, 'utf8'))
+const REV = /^[0-9a-f]{40}$/
+const pinnedEntry = (e) => typeof e === 'object' && e !== null && Object.keys(e).length === 3
+  && typeof e.name === 'string' && e.name !== '' && typeof e.rev === 'string' && REV.test(e.rev)
+  && typeof e.git === 'string' && /^https:\/\/[^?#\s]+$/.test(e.git)
+
+/** The deny list: `{ guarded, paths: Record<crate, (string | { name, git, rev })[]>, crates: string[],
+ *  features: Record<string, string[]> }`. `parsed` replaces the file, for the test. */
+export function readDeny(file = DENY_FILE, parsed = undefined) {
+  const d = parsed ?? JSON.parse(readFileSync(file, 'utf8'))
   const strings = (a) => Array.isArray(a) && a.length > 0 && a.every((s) => typeof s === 'string' && s.length > 0)
   if (!strings(d.guarded)) throw new Error(`${file}: "guarded" must be a non-empty list of crate names`)
   if (!strings(d.crates)) throw new Error(`${file}: "crates" must be a non-empty list of crate names`)
@@ -42,7 +51,7 @@ export function readDeny(file = DENY_FILE) {
   }
   const paths = d.paths
   if (typeof paths !== 'object' || paths === null || Object.keys(paths).some((k) => !d.guarded.includes(k))
-    || !d.guarded.every((g) => Array.isArray(paths[g]) && paths[g].every((s) => typeof s === 'string' && s !== ''))) {
+    || !d.guarded.every((g) => Array.isArray(paths[g]) && paths[g].every((s) => (typeof s === 'string' && s !== '') || pinnedEntry(s)))) {
     throw new Error(`${file}: "paths" must list, for every guarded crate, the non-crates.io packages it may depend on`)
   }
   return { guarded: d.guarded, paths, crates: d.crates, features: d.features }
@@ -54,7 +63,8 @@ export function treeArgs(crate) {
 }
 
 /** Parse the output of `treeArgs`: the packages, whether each comes from outside crates.io (cargo
- *  prints a path or git source after the version), and the features enabled on each. */
+ *  prints a path or git source after the version) and that source as printed, and the features
+ *  enabled on each. */
 export function parseTree(text) {
   const out = []
   for (const raw of text.split('\n')) {
@@ -65,9 +75,20 @@ export function parseTree(text) {
     const m = /^(\S+) v\S+( \(.+\))?$/.exec(line.slice(0, bar))
     if (!m) throw new Error(`cargo tree: unexpected package ${JSON.stringify(line)}`)
     const feats = line.slice(bar + 1)
-    out.push({ name: m[1], local: !!m[2] && !/^ \(proc-macro\)$/.test(m[2]), features: feats ? feats.split(',') : [] })
+    const local = !!m[2] && !/^ \(proc-macro\)$/.test(m[2])
+    const source = local ? m[2].replace(/^ \(proc-macro\)/, '').slice(2, -1) : null
+    out.push({ name: m[1], local, source, features: feats ? feats.split(',') : [] })
   }
   return out
+}
+
+/** Whether `paths` admits package `p` (not from crates.io) for `crate`. A name admits a path source
+ *  only; a git source needs the pinned entry whose URL and full rev it equals. */
+export function admitted(crate, p, deny) {
+  const git = /^(https?:\/\/[^?#\s]+)\?rev=([0-9a-f]{40})#([0-9a-f]+)$/.exec(p.source ?? '')
+  return (deny.paths[crate] ?? []).some((e) => typeof e === 'string'
+    ? e === p.name && /^\//.test(p.source ?? '')
+    : e.name === p.name && !!git && git[1] === e.git && git[2] === e.rev && e.rev.startsWith(git[3]))
 }
 
 /** What in `crate`'s parsed tree breaks the deny list. Empty means it holds. */
@@ -79,7 +100,7 @@ export function denied(crate, packages, deny) {
   }
   const found = new Set()
   for (const [i, p] of packages.entries()) {
-    if (i > 0 && p.local && p.name !== crate && !(deny.paths[crate] ?? []).includes(p.name)) {
+    if (i > 0 && p.local && p.name !== crate && !admitted(crate, p, deny)) {
       found.add(`${crate}: depends on ${p.name}, which is not from crates.io and not in "paths"`)
     }
     if (deny.crates.includes(p.name)) found.add(`${crate}: depends on ${p.name}, a network or HTTP client`)
