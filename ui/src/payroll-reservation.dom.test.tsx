@@ -49,6 +49,11 @@ const fillOneLine = async () => {
 }
 const submit = () => screen.getByRole('button', { name: en('payroll.submitBtn') }) as HTMLButtonElement
 
+// #1223: a closed button is asserted together with the reason it is described by, so the test
+// cannot pass while the button is closed for another reason (an input still loading, say).
+const describedBy = (el: Element) => (el.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+  .map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+
 describe('a reservation disables the payroll button, in the browser (#293)', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -82,6 +87,7 @@ describe('a reservation disables the payroll button, in the browser (#293)', () 
       expect(screen.getByText(en('money.feeNotKnown'))).toBeTruthy()
       expect(document.body.textContent).not.toContain('+ - ZEC')
       expect(submit().disabled).toBe(true)
+      expect(describedBy(submit())).toContain(en('money.blockFeeUnknown'))
     } finally {
       fee.ready = true
     }
@@ -93,6 +99,7 @@ describe('a reservation disables the payroll button, in the browser (#293)', () 
     await fillOneLine()
     await screen.findByText(en('money.blockReservedUnknown'))
     expect(submit().disabled).toBe(true)
+    expect(describedBy(submit())).toContain(en('money.blockReservedUnknown'))
   })
 
   it('the same line with nothing open proposes', async () => {
