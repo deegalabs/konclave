@@ -47,7 +47,9 @@ upstreamed.
 > since, and now sits on released crates.io versions with no `[patch.crates-io]` and no git revs at
 > all (orchard 0.15.5, pczt 0.9.3, zcash_client_backend 0.24.0, zcash_primitives 0.30.1).
 > **`engine/versions.lock` is the single live source for the pin set. Read it, not this
-> paragraph, before changing a version.**
+> paragraph, before changing a version.** Since v0.27.2 (NU8) the librustzcash crates come from git at
+> one full commit id through `[patch.crates-io]` again, as an exception decided by the maintainer
+> until a crates.io release of the line carries NU8; see the root `Cargo.toml`.
 
 ## Consequences
 

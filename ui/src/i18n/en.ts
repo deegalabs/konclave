@@ -1024,14 +1024,15 @@ export const en: Record<string, string> = {
   'payroll.reviewTag': 'The document your co-signers will review',
   'payroll.pvDocument': 'Document',
   'payroll.pvPayments': 'Payments',
-  'payroll.pvPaymentsSuffix': 'in a single transaction, approved once',
+  'payroll.pvPaymentsOne': '**1** payment in one transaction, approved once',
+  'payroll.pvPaymentsMany': '**{n}** payments in one transaction, approved once',
   'payroll.pvTotal': 'Total',
   'payroll.feeSaved': 'one transaction instead of {n} · saves {saved} ZEC',
   'payroll.pvFeeK': 'Est. fee',
   'payroll.pvPlusFee': '+ est. fee {fee}',
   'payroll.pvAfter': 'Free after',
   'payroll.pvApproval': 'Approval',
-  'payroll.pvApprovalValue': 'Sending already counts as **{proposer}**’s',
+  'payroll.pvApprovalValue': 'Proposing already counts as **{proposer}**’s approval',
   'payroll.warnExceeds': 'The total plus the network fee is more than the vault can spend right now. Lower the amounts.',
   'payroll.sending': 'Sending…',
   'payroll.submitBtn': 'Send for approval',
@@ -1172,16 +1173,16 @@ export const en: Record<string, string> = {
   'signing.againBody': 'This device already signed an earlier attempt at this payment. If that attempt goes out, signing again could pay it twice: {amt} ZEC a second time. Do this only if the book does not show the payment as sent.',
   'signing.againUntil': 'Until about {when}, this device treats the earlier attempt as able to reach the network (the network itself gives up on it earlier). Waiting until then is the safe choice. After that, this device still asks before it signs this payment again.',
   // A network upgrade is behind each of the next texts. upgradeHold, upgradeHoldCrossing and
-  // coordinatorNotUpdated are approved (2026-12-15); the others are DRAFT (#638), for the maintainer to
+  // coordinatorNotUpdated are approved (2026-12-15, reworded 2026-12-16); the others are DRAFT (#638), for the maintainer to
   // approve. signing.againUntilEpoch needs an upgrade the build has seen activate (the NU8 row is only scheduled); needsNewSignature and fundsHeldUntil need the coordinator's
   // epoch cap, which stays off until the engine reports the next upgrade.
   'signing.againUntilEpoch': 'An earlier transaction for this payment can only be mined until block {block} (about {when}). If it is mined first, signing again pays this payment twice. Waiting until then is the safe choice.',
   'signing.againNoTime': 'This device cannot tell when the earlier attempt stops being able to reach the network. Check the book before signing again.',
   'error.needsNewSignature': 'This payment needs a new signature: the network upgraded before the earlier attempt was mined. Your vote stands; you will be asked to sign again.',
   'error.fundsHeldUntil': 'This payment needs a new signature, and the network keeps its funds reserved until block {height}. It can be sent again after that.',
-  'error.upgradeHold': 'The network is about to upgrade, so payments are paused around the upgrade block. Nothing was built. Your vote stands; you will be asked to sign again once the coordinator is updated for the upgrade.',
+  'error.upgradeHold': 'The network is about to upgrade, so payments are paused until just before the upgrade block. Nothing was built. Your vote stands; send the payment again from the proposal when the pause ends.',
   'error.upgradeHoldCrossing': 'This payment moves funds between pools and could be held by the network across the upgrade. Send it after the upgrade; nothing was signed or sent.',
-  'error.coordinatorNotUpdated': 'The coordinator has not been updated for the network upgrade yet. Nothing was signed or sent. Your vote stands until the proposal expires (72 hours); you will be asked to sign again when the payment can be built.',
+  'error.coordinatorNotUpdated': 'The coordinator has not been updated for the network upgrade yet. Nothing was signed or sent. Your vote stands until the proposal expires (72 hours); send the payment again from the proposal once the coordinator is updated.',
   'signing.againChecked': 'I checked the book: this payment does not show as sent.',
   'signing.againLapsedBody': 'This device already signed an earlier attempt at this payment. By this device\'s clock it cannot go out after block {block}, but the device cannot tell whether it went out before then. If it did, signing again pays {amt} ZEC a second time.',
   'signing.againLapsedBodyMany': 'This device already signed {n} earlier attempts at this payment. By this device\'s clock none of them can go out after block {block}, but the device cannot tell whether one went out before then. If one did, signing again pays {amt} ZEC a second time.',

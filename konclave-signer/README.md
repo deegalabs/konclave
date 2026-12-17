@@ -18,8 +18,8 @@ So neither tool alone completes the Orchard FROST spend, and `zcash-sign` cannot
 read `zcash-devtool`'s PCZT (`into_effects()` fails across the version gap).
 
 `konclave-signer` bridges exactly that seam. It is **glue, not crypto**: it calls
-the official `orchard`/`pczt`/`zcash_primitives` libraries (pinned to the same
-`git rev 08334ebe` as `zcash-devtool`, so the PCZT wire format matches), and the
+the official `orchard`/`pczt`/`zcash_primitives` libraries (at the same
+librustzcash rev as `zcash-devtool`, recorded in `engine/versions.lock`, so the PCZT wire format matches), and the
 FROST math stays entirely in `frost-core`. It mirrors `zcash-sign`'s proven logic
 at the versions used by `zcash-devtool`.
 

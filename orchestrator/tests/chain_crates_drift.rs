@@ -5,7 +5,7 @@
 //! wrong numbers. These tests are that tie, so a bump of the pinned crates fails here, in CI, instead of
 //! being found at an activation height.
 
-use konclave_seal::epochs::{MAINNET, NU6_3, NU7};
+use konclave_seal::epochs::{MAINNET, NU6_3, NU7, NU8};
 use zcash_primitives::transaction::builder::default_tx_expiry_delta;
 use zcash_primitives::transaction::fees::zip317;
 use zcash_primitives::transaction::TxVersion;
@@ -20,18 +20,6 @@ const NET: Network = Network::MainNetwork;
 #[test]
 fn every_mainnet_row_matches_the_chain_crates() {
     for row in MAINNET.epochs {
-        // The NU8 row is ahead of the pinned crate (zcash_protocol 0.11.0 has no NU8) on purpose: it
-        // pauses payments before the upgrade and refuses an NU7 build after it. That row alone is
-        // exempt, by branch id; the change that moves to a crate carrying NU8 removes these lines.
-        if row.branch_id == konclave_seal::epochs::NU8 {
-            assert!(
-                !UPGRADES_IN_ORDER
-                    .iter()
-                    .any(|nu| u32::from(nu.branch_id()) == row.branch_id),
-                "the crate now knows NU8: remove this exemption so its height is checked"
-            );
-            continue;
-        }
         let nu = UPGRADES_IN_ORDER
             .iter()
             .copied()
@@ -92,9 +80,10 @@ fn every_scheduled_upgrade_from_nu6_3_on_has_a_row() {
             "{nu} activates on mainnet at {h:?} and the epoch table has no row for it"
         );
     }
-    // And the two ids the table names are the crate's.
+    // And the ids the table names are the crate's.
     assert_eq!(u32::from(BranchId::Nu6_3), NU6_3);
     assert_eq!(u32::from(BranchId::Nu7), NU7);
+    assert_eq!(u32::from(BranchId::Nu8), NU8);
 }
 
 /// The rows are in activation order, which `epoch_of` and `next_activation_after` rely on.

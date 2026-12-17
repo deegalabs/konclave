@@ -44,9 +44,9 @@ zip321 = "0.10.0"
 zcash_client_backend = { version = "0.25.0", features = ["orchard", "pczt", "unstable"] }
 zcash_client_sqlite = { version = "0.23.0", features = ["transparent-inputs", "orchard", "unstable", "serde"] }
 
-# Every zcash crate above is a released crates.io version. The workspace root carries NO
-# [patch.crates-io] and Cargo.lock has zero git sources; see the root Cargo.toml for why, and
-# keep engine/versions.lock in sync when these move.
+# The versions above are crates.io's; since v0.27.2 the workspace root's [patch.crates-io] takes the
+# librustzcash crates among them from git at one full rev (NU8, see the root Cargo.toml). Keep
+# engine/versions.lock in sync when these move.
 
 [dev-dependencies]
 # The device's own sighash, to run the signer and the device side by side on the real NU7 vector.
