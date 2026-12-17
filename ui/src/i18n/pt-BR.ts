@@ -548,7 +548,7 @@ export const ptBR: Record<string, string> = {
   'trust.limit.audit': 'O Konclave não foi auditado de forma independente. Não guarde valores significativos nele ainda.',
   'trust.limitsNotAll': 'Estes são os principais limites, não todos.',
   'trust.more': 'O modelo de confiança inteiro e o que está provado na mainnet',
-  'set.fingerprint': 'Impressão',
+  'set.fingerprint': 'Impressão do cofre',
   'set.readRow': 'Abrir os livros',
   'set.readValuePass': 'frase-senha',
   // #475: "Ativar neste aparelho" nunca dizia O QUE ativa - a linha lia "Abrir os livros:
@@ -834,7 +834,7 @@ export const ptBR: Record<string, string> = {
   'ceremony.quorumHelp': 'Cada pagamento vai precisar da aprovação de {t} destas {n} pessoas. É essa a regra que vocês combinaram?',
   'ceremony.quorumHelpAll': 'Cada pagamento vai precisar da aprovação de todas as {n} pessoas, sem margem de recuperação. É essa a regra que vocês combinaram?',
   'set.viewingCodeQuorum': 'Este código não cobre o quórum: confirme-o também com os outros.',
-  'ceremony.fpHelp': 'Compare este código com os demais **agora**: todo mundo que entrou deve ver a mesma impressão, idêntica. Se a de alguém for diferente, essa pessoa não está neste cofre. O código confirma que vocês estão no mesmo cofre, não quem é cada membro: confirme também com cada pessoa que ela entrou, e que o cofre tem tantos membros quanto pessoas. Você reencontra o código nos Ajustes.',
+  'ceremony.fpHelp': 'Compare este código com os demais **agora**: todo mundo que entrou deve ver a mesma impressão, idêntica. Se a de alguém for diferente, essa pessoa não está neste cofre. O código confirma que vocês estão no mesmo cofre, não quem é cada membro: confirme também com cada pessoa que ela entrou, e que o cofre tem tantos membros quanto pessoas. É um código diferente do código de conferência que se compara ao criar um cofre: aquele vale uma vez só, e este nunca muda. Você reencontra o código nos Ajustes.',
   'ceremony.members': 'Membros',
   'ceremony.confirmSavedWord': 'Confirme que guardou a palavra',
   'ceremony.goToVault': 'Ir para o cofre',

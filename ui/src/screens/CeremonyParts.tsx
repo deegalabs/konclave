@@ -201,19 +201,19 @@ export function CodeCheck({ code, names, quorum, total, vaultName, mySeat, onCon
   return (
     <div className="cv-codecheck">
       <span className="rd-eyebrow">{pe('CONFIRA COM CADA PESSOA', 'CHECK WITH EVERY PERSON')}</span>
-      <h2 className="cv-title" tabIndex={-1} ref={heading}>{pe('Confiram o código uns com os outros', 'Check the code with each other')}</h2>
+      <h2 className="cv-title" tabIndex={-1} ref={heading}>{pe('Comparem o código de conferência uns com os outros', 'Compare the check code with each other')}</h2>
       {vaultName && <p className="cv-headcount">{pe(`Cofre: ${vaultName}`, `Vault: ${vaultName}`)}</p>}
       <p className="cv-headcount">{pe(
         `${names.length} pessoas estão neste cofre: ${who}. É exatamente quem deveria estar aqui?`,
         `${names.length} people are in this vault: ${who}. Is that exactly who should be here?`)}</p>
       <p className="cv-headcount"><strong>{tr('vaults.quorumOf', { t: quorum, n: total })}.</strong> {tr(quorum === total ? 'ceremony.quorumHelpAll' : 'ceremony.quorumHelp', { t: quorum, n: total })}</p>
-      <CodeText code={code} label={pe('Código do cofre', 'Vault code')} className="cv-code-big" />
+      <CodeText code={code} label={pe('Código de conferência', 'Check code')} className="cv-code-big" />
       <p className="cv-lead">{pe(
-        'Ligue para cada pessoa da lista. Peça que ela leia o código dela primeiro; não leia o seu antes. Marque o nome só se todos os caracteres baterem. Se você não conhece um nome, não consegue falar com alguém, ou falta alguém que deveria estar, pare: nada foi enviado ainda.',
-        'Call each person on the list. Ask them to read their code to you first; do not read yours before they do. Tick their name only if every character matches. If you do not know a name, cannot reach someone, or someone you expected is missing, stop: nothing has been sent yet.')}</p>
+        'Ligue para cada pessoa da lista. Peça que ela leia o código de conferência dela primeiro; não leia o seu antes. Marque o nome só se todos os caracteres baterem. Se você não conhece um nome, não consegue falar com alguém, ou falta alguém que deveria estar, pare: nada foi enviado ainda.',
+        'Call each person on the list. Ask them to read their check code to you first; do not read yours before they do. Tick their name only if every character matches. If you do not know a name, cannot reach someone, or someone you expected is missing, stop: nothing has been sent yet.')}</p>
       <p className="cv-hint">{pe('Letra pouco clara ao telefone? Diga uma palavra: B de Bola, D de Dado, P de Pato, T de Tatu, M de Mala, N de Navio.', 'Letter unclear on the phone? Say a word: B as in Bravo, D as in Delta, P as in Papa, T as in Tango, M as in Mike, N as in November.')}</p>
       <fieldset className="cv-codecheck-list">
-        <legend className="sr-only">{pe('Quem leu para você o mesmo código', 'Who read you the same code')}</legend>
+        <legend className="sr-only">{pe('Quem leu para você o mesmo código de conferência', 'Who read you the same check code')}</legend>
         {names.map((name, i) => {
           if (i + 1 === mySeat) {
             return <div key={i} className="cv-codecheck-row me">{pe(`${name || 'Você'} (este aparelho)`, `${name || 'You'} (this device)`)}</div>
@@ -226,9 +226,9 @@ export function CodeCheck({ code, names, quorum, total, vaultName, mySeat, onCon
                 onChange={(e) => setChecked((c) => c.map((v, j) => (j === i ? e.target.checked : v)))} />
               <label htmlFor={id}>
                 {twice
-                  ? pe(`${name} (pessoa ${i + 1}) leu para mim o mesmo código`, `${name} (person ${i + 1}) read me the same code`)
+                  ? pe(`${name} (pessoa ${i + 1}) leu para mim o mesmo código de conferência`, `${name} (person ${i + 1}) read me the same check code`)
                   : name
-                  ? pe(`${name} leu para mim o mesmo código`, `${name} read me the same code`)
+                  ? pe(`${name} leu para mim o mesmo código de conferência`, `${name} read me the same check code`)
                   : pe(`A pessoa ${i + 1} não deu nome: descubra quem é antes de marcar`, `Person ${i + 1} gave no name: find out who it is before ticking`)}
               </label>
               {twice && (
@@ -243,10 +243,10 @@ export function CodeCheck({ code, names, quorum, total, vaultName, mySeat, onCon
       <p className="cv-seatlabel" id="cv-check-count" role="status">{pe(`${done} de ${others} conferidas`, `${done} of ${others} checked`)}</p>
       <div className="cv-invite-actions">
         <button type="button" className="rd-enter primary cv-primary" disabled={!ready} aria-describedby="cv-check-count" onClick={onConfirm}>
-          {pe('Todos leram o mesmo código: criar o cofre', 'Everyone read the same code: create the vault')}
+          {pe('Todos leram o mesmo código de conferência: criar o cofre', 'Everyone read the same check code: create the vault')}
         </button>
         <button type="button" className="cv-stop" onClick={onMismatch}>
-          {pe('Um código é diferente, falta alguém ou a regra está errada: parar', 'A code differs, someone is missing or the rule is wrong: stop')}
+          {pe('Um código de conferência é diferente, falta alguém ou a regra está errada: parar', 'A check code differs, someone is missing or the rule is wrong: stop')}
         </button>
       </div>
     </div>
