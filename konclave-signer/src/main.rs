@@ -684,6 +684,23 @@ mod tests {
     }
 
     #[test]
+    fn the_nu8_builder_vector_has_the_sighash_the_device_checks() {
+        // konclave-wasm/tests/nu8_builder_vector.rs holds the same literal (vectors/nu8_builder.json):
+        // the signer built on this release's crates and the device meet on one value.
+        let bytes = include_bytes!("../../konclave-wasm/tests/vectors/nu8_builder.pczt");
+        let pczt = parse(bytes);
+        assert_eq!(
+            *pczt.global().consensus_branch_id(),
+            0x42e1_3092,
+            "an NU8 transaction"
+        );
+        assert_eq!(
+            hex::encode(shielded_sighash(&pczt).unwrap()),
+            "027c2cb932828ac06b14b6a64cf6de768b658b5517e3cc17f308785b76882f69"
+        );
+    }
+
+    #[test]
     fn extract_ironwood_sighash_and_randomizers() {
         let pczt = parse(IW_PROVEN);
         assert_eq!(

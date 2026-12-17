@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
-import { classify, handoffs, weakenings, withAbsurdAge, withoutTrustExcludes } from '../../scripts/check-lockfile-policy.mjs'
+import { classify, controlMisses, handoffs, weakenings, withAbsurdAge, withoutTrustExcludes } from '../../scripts/check-lockfile-policy.mjs'
 
 // The CI check of the lockfile against the supply-chain settings (#820) runs pnpm 12 and reads its
 // answer. These pin how it reads that answer, so that red means "refused", a registry outage is never
@@ -45,6 +45,28 @@ describe('reading what pnpm answered', () => {
   })
 })
 
+describe('the trust control names what it expects refused', () => {
+  it('passes only when the refusal names every excluded entry', () => {
+    const excludes = ['a@1.0.0', '@s/b@2.0.0-pre1']
+    expect(controlMisses(excludes, 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.0 ... @s/b@2.0.0-pre1')).toEqual([])
+    expect(controlMisses(excludes, 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.0')).toEqual(['@s/b@2.0.0-pre1'])
+    expect(controlMisses([], 'anything')).toEqual(['(no trust excludes to check)'])
+  })
+
+  it('counts an entry as named only when the refusal names that whole entry', () => {
+    expect(controlMisses(['types@6.21.0'], 'ERR_PNPM_TRUST_DOWNGRADE undici-types@6.21.0')).toEqual(['types@6.21.0'])
+    expect(controlMisses(['a@1.0.0'], 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.01')).toEqual(['a@1.0.0'])
+    expect(controlMisses(['a@1.0.0'], 'ERR_PNPM_TRUST_DOWNGRADE a@1.0.0-pre1')).toEqual(['a@1.0.0'])
+    expect(controlMisses(['a@1.0.0'], 'ERR_PNPM_TRUST_DOWNGRADE "a@1.0.0" was refused.')).toEqual([])
+    expect(controlMisses(['a@1.0.0'], 'refused a@1.0.0.')).toEqual([])
+    // A longer name, a build suffix or a near-miss version is a different entry, not this one.
+    for (const [entry, out] of [
+      ['b@2.0.0', '@s/b@2.0.0'], ['get@4.4.2', 'lodash.get@4.4.2'], ['a@1.0.0', 'x_a@1.0.0'],
+      ['a@1.0.0', '2a@1.0.0'], ['a@1.0.0', 'a@1.0.0+b'], ['a@1.0.0', 'a@1x0x0'],
+    ]) expect(controlMisses([entry], `ERR_PNPM_TRUST_DOWNGRADE ${out}`), out).toEqual([entry])
+  })
+})
+
 describe('the controls take the rules away', () => {
   it('removes every trust exclude and nothing else', () => {
     const out = withoutTrustExcludes(workspace)
@@ -69,7 +91,8 @@ const resolved = {
   minimumReleaseAge: 1440,
   trustPolicy: 'no-downgrade',
   blockExoticSubdeps: true,
-  trustPolicyExclude: ['semver@6.3.1', '@trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1', 'undici-types@6.21.0'],
+  trustPolicyExclude: ['@trickfilm400/rollup-plugin-off-main-thread@3.0.0-pre1', 'undici-types@6.21.0'],
+  overrides: { 'unzipper@<0.12.5': '0.12.5', 'cross-spawn@>=7 <7.1.2': '7.1.2', 'semver@>=6 <6.3.2': '6.3.2' },
   registry: 'https://registry.npmjs.org/',
   registries: {
     'https://npm.jsr.io/': { scopes: ['@jsr'] },
@@ -96,6 +119,17 @@ describe('settings weaker than documented are refused, as pnpm itself resolved t
       [{ minimumReleaseAgeExclude: ['left-pad'] }, 'minimumReleaseAgeExclude'],
       [{ trustPolicyIgnoreAfter: 60 }, 'trustPolicyIgnoreAfter'],
       [{ trustLockfile: true }, 'trustLockfile'],
+      // An override may only hold a package at an exact registry version: never a source, an alias or a range.
+      [{ overrides: { 'left-pad': 'https://example.invalid/left-pad.tgz' } }, 'exact version'],
+      [{ overrides: { 'left-pad': 'npm:evil-pad@1.0.0' } }, 'exact version'],
+      [{ overrides: { 'left-pad': 'link:../somewhere' } }, 'exact version'],
+      [{ overrides: { 'left-pad': 'github:evil/left-pad' } }, 'exact version'],
+      [{ overrides: { 'left-pad': '^1.0.0' } }, 'exact version'],
+      [{ overrides: { 'left-pad': '-' } }, 'exact version'],
+      [{ overrides: { 'left-pad': '1.0.0 evil' } }, 'exact version'],
+      [{ overrides: ['left-pad@1.0.0'] }, 'not a map'],
+      [{ overrides: '1.0.0' }, 'not a map'],
+      [{ overrides: null }, 'not a map'],
       [{ registry: 'https://example.invalid/' }, 'registry'],
       [{ registries: { ...resolved.registries, 'https://example.invalid/': { scopes: ['@evil'] } } }, 'registry'],
       // Not on the allowlist: refused without being judged.

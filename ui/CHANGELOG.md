@@ -40,6 +40,35 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
+## [0.27.2] 2026-12-16
+
+### Changed
+
+- **The pause message around a network upgrade says when the pause ends and what to do then.** It
+  said payments were paused "around the upgrade block" and that you would be asked to sign again once
+  the coordinator was updated. Now it says payments are paused until just before the upgrade block,
+  and that you send the payment again from the proposal when the pause ends; the message for a
+  coordinator not yet updated ends the same way, once the coordinator is updated. Nothing asks you
+  by itself: the proposal keeps its votes until it expires (72 hours), and the refusal withdrew the
+  signatures given, so sending it again takes a quorum of members signing again; the last signature
+  sends it.
+
+### Fixed
+
+- **This device signs payments made for NU8.** The app's signing module of v0.27.1 was built with
+  Zcash crates that did not know NU8 (block 3,685,000), so it could not read a transaction made for
+  it and refused to sign, with nothing signed. It now reads one and checks it as before: what it pays,
+  the fee and what it signs. A member on an older version of the app refuses to sign such a payment
+  until the app is updated: reload the page, or install this release of the desktop app. Together
+  with the coordinator's update (`helper-server/CHANGELOG.md`), payments that paused at the upgrade
+  can be sent again; votes stand until the proposal expires (72 hours).
+
+## [0.27.1] 2026-12-15
+
+### Changed
+
+- **Payments pause around the NU8 network upgrade (block 3,685,000, about 17 December 2026) and resume once the coordinator is updated for it.** About 80 minutes before the upgrade block, a send or a payroll is refused before anything is built, with a message saying payments are paused. After the block, until the coordinator runs software that knows NU8, a send is refused before anyone is asked to sign, saying the coordinator has not been updated. Before this, the coordinator would have built a transaction for the old rules and members would have signed something the network refuses. Votes stand until the proposal expires (72 hours), and each member is asked to sign again once the coordinator is updated. This device also refuses to sign a transaction made for the old rules once its clock puts the chain past the upgrade block (it allows for clock drift, so about 11 hours after it; the coordinator, deployed first, refuses before that). When it decides whether to warn before signing a payment again, it counts an earlier attempt until that attempt's own expiry: the upgrade's height is scheduled in this release, not seen on the network, so it does not shorten that time.
+
 ## [0.27.0] 2026-12-14
 
 ### Security
