@@ -548,7 +548,7 @@ export const en: Record<string, string> = {
   'trust.limit.audit': 'Konclave has not been independently audited. Do not keep significant funds in it yet.',
   'trust.limitsNotAll': 'These are the main limits, not all of them.',
   'trust.more': 'The whole trust model and what is proven on mainnet',
-  'set.fingerprint': 'Fingerprint',
+  'set.fingerprint': 'Vault fingerprint',
   'set.readRow': 'Open the books',
   'set.readValuePass': 'passphrase',
   // #475: "Ativar neste aparelho" never said WHAT it activates - the row read "Open the books:
@@ -838,7 +838,7 @@ export const en: Record<string, string> = {
   'ceremony.quorumHelp': 'Each payment will need {t} of these {n} people to approve it. Is that the rule you agreed?',
   'ceremony.quorumHelpAll': 'Each payment will need all {n} of you to approve it, with no recovery margin. Is that the rule you agreed?',
   'set.viewingCodeQuorum': 'This code does not cover the quorum: confirm it with the others too.',
-  'ceremony.fpHelp': 'Compare this code with the others **now**: everyone who joined should see the exact same fingerprint. If one differs, they are not in this vault. The code confirms you are all in the same vault, not who each member is: also confirm with each person that they joined, and that the vault has as many members as people. You can always find it again in Settings.',
+  'ceremony.fpHelp': 'Compare this code with the others **now**: everyone who joined should see the exact same fingerprint. If one differs, they are not in this vault. The code confirms you are all in the same vault, not who each member is: also confirm with each person that they joined, and that the vault has as many members as people. It is a different code from the check code compared when a vault is created: that one is used once, and this one never changes. You can always find it again in Settings.',
   'ceremony.members': 'Members',
   'ceremony.confirmSavedWord': 'Confirm you saved the word',
   'ceremony.goToVault': 'Go to the vault',
