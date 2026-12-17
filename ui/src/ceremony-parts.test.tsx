@@ -18,11 +18,11 @@ describe('the code check', () => {
     const html = renderToStaticMarkup(
       <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', '', 'Caio']} quorum={2} total={3} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} pe={pe} /></I18nProvider>,
     )
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Everyone read the same code/)
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Everyone read the same check code/)
     expect((html.match(/type="checkbox"/g) ?? []).length).toBe(2)
     expect(html).toContain('Person 2 gave no name')
     expect(html).toContain('3 people are in this vault')
-    expect(html).toContain('Ask them to read their code to you first')
+    expect(html).toContain('Ask them to read their check code to you first')
   })
 
   // #1282: the quorum is read on the same screen as the code that covers it, from the ceremony's
@@ -35,7 +35,7 @@ describe('the code check', () => {
     expect(html).toContain('Each payment will need 2 of these 3 people to approve it. Is that the rule you agreed?')
     expect(html.indexOf('Quorum 2 of 3')).toBeLessThan(html.indexOf('cv-code-big'))
     // The code covers the rule, so the way out names it too (audit of #1282).
-    expect(html).toContain('A code differs, someone is missing or the rule is wrong: stop')
+    expect(html).toContain('A check code differs, someone is missing or the rule is wrong: stop')
   })
 
   it('says when every person must approve, rather than "3 of these 3"', () => {
@@ -53,7 +53,7 @@ describe('the code check', () => {
     expect((html.match(/Two members are called/g) ?? []).length).toBe(2)
     // The warning describes the box; the label still says what ticking means.
     expect(html).toContain('aria-describedby="cv-check-2-twice"')
-    expect(html).toContain('bia  (person 3) read me the same code')
+    expect(html).toContain('bia  (person 3) read me the same check code')
   })
 })
 

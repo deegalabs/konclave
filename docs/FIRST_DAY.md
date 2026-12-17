@@ -19,7 +19,7 @@ group signs is only as safe as our hosted coordinator. Do not keep significant f
 
 Do these five things while everyone who created the vault is still together.
 
-1. **Compare the fingerprint.** Every member should see the same short code. If one person's code
+1. **Compare the vault fingerprint.** Every member should see the same short code. If one person's code
    differs, that person is not in this vault. The code confirms you are all in the same vault, not
    who each member is, so also check with each person that they joined, and that the vault has as
    many members as there are people. You can find the code again in Settings.
