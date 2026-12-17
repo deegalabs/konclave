@@ -2,13 +2,13 @@
 // the code check was called "Vault code" and the permanent one "Vault fingerprint", and the
 // permanent one was then "Fingerprint" in Settings and the guide. Each now has one name, and the
 // permanent one's help says the two differ.
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CodeCheck } from './screens/CeremonyParts'
 import { I18nProvider } from './i18n'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
+import { codeOf } from './source-scan'
 
 const CHECK = { en: 'check code', pt: 'código de conferência' }
 const render = (pe: (pt: string, en: string) => string) => renderToStaticMarkup(
@@ -40,7 +40,7 @@ describe('the one-off code is the check code (#1286)', () => {
 })
 
 describe('the permanent code has one name (#1286)', () => {
-  const guide = readFileSync(new URL('./docs/content.ts', import.meta.url), 'utf8')
+  const guide = codeOf('./docs/content.ts')
   for (const [lang, dict, name, check] of [['en', en, 'Vault fingerprint', CHECK.en], ['pt', ptBR, 'Impressão do cofre', CHECK.pt]] as const) {
     it(`${lang}: the save step, the creation screen, Settings and the guide all say "${name}"`, () => {
       expect(dict['members.fpTitle']).toBe(name)
