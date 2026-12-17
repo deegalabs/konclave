@@ -14,7 +14,8 @@ import ReadState from '../ReadState'
 import { getSelectedVault } from '../api'
 import { lastReadFailure } from '../read-failure'
 import '../receive.css'
-import { historyReadKind, isHistoryAnswer } from '../useVaultBalance'
+import { historyReadKind, isHistoryAnswer, useVaultBalance } from '../useVaultBalance'
+import { depositStatus, DEPOSIT_STATUS_KEY, type DepositStatus } from '../deposit-status'
 import { useVaultReadable } from '../vault-readable'
 import { amountAmbiguous, fmtZecExact, typedAmountZat } from '../format'
 import { copyText } from '../clipboard'
@@ -45,6 +46,19 @@ export function AddressNotice({ differs, missing, gate, id }: { differs: boolean
   }
   if (!differs) return null
   return <BannerWarn id={id} className="rcv-warn">{tr('receive.addressDiffers')}</BannerWarn>
+}
+
+/** The answer to "did it arrive, and can I use it?", above the QR (#310). Nothing until there is
+ *  something to say. A status, so a change is read out once when it happens. */
+function StatusBand({ status }: { status: DepositStatus }) {
+  const t = useT()
+  if (status.kind === 'unknown') return null
+  const text = status.kind === 'confirming'
+    ? status.confirmations === null
+      ? t(DEPOSIT_STATUS_KEY.confirmingUncounted)
+      : t(DEPOSIT_STATUS_KEY.confirming, { n: Math.min(status.confirmations, status.needed), of: status.needed })
+    : t(DEPOSIT_STATUS_KEY[status.kind])
+  return <p className={`rcv-status ${status.kind}`} role="status">{text}</p>
 }
 
 /** Whether the on-chain history is being read right now, and when it last answered. The list fills in
@@ -147,6 +161,11 @@ export default function Receive() {
     },
   })
 
+  // How far money coming in has got, the band above the QR (#310): one state, from the history above,
+  // the balance and the chain tip.
+  const { bal } = useVaultBalance({ enabled: readable })
+  const status = depositStatus(bal, txs, sentIds)
+
   const address = vault?.orchard_address ?? ''
   // Each control that hands the address on carries the warning, so a screen reader that missed the
   // one announcement hears it again on the control it is about to use.
@@ -211,6 +230,8 @@ export default function Receive() {
       {compareErr && (
         <p className="unlock-err" role="alert">{compareErr}</p>
       )}
+
+      <StatusBand status={status} />
 
       {address && (
       <div className="rcv-grid">

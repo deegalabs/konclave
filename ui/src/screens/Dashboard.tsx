@@ -36,6 +36,7 @@ import { useVaultSigner } from '../VaultSigner'
 import { SeatNotice } from '../SeatNotice'
 import { useLoading } from '../loading'
 import { isHistoryAnswer, nextBalanceView, type BalanceView } from '../useVaultBalance'
+import { confirmationsOf } from '../deposit-status'
 
 type Movimento = { date: string; title: string; by?: string; value: string; dir: 'out' | 'in'; movement: Movement }
 
@@ -377,7 +378,7 @@ export default function Dashboard() {
 
   // USD estimate (opt-in). Only priceable when there is a real ZEC figure.
   const tip = hasBal ? balance!.chain_tip_height : undefined
-  const confs = tip && newestHeight ? Math.max(0, tip - newestHeight + 1) : null
+  const confs = confirmationsOf(tip, newestHeight)
   const balZecNum = hasBal ? parseZ(balance!.total_zec) : undefined
   const usdBal = usdOn ? zecToUsd(balZecNum, rate) : null
   const usdPaid = usdOn ? zecToUsd(paidZec, rate) : null
