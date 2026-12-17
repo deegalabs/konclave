@@ -48,7 +48,8 @@ tiny_http = "=0.12.0" # exact: the vendored, patched copy (see the root [patch.c
 # Authoritative Zcash address validation (audit M2): a real bech32m/base58 decode with
 # receiver-pool inspection before the send path, so a malformed / wrong-network /
 # Sapling-only destination cannot reach the builder and lock funds (§8). Pure Rust, no
-# proving. Released crates.io versions, on the SAME librustzcash line konclave-signer resolves,
+# proving. The SAME librustzcash crates konclave-signer resolves (since v0.27.2 the workspace
+# [patch.crates-io] takes them from git at one rev, root Cargo.toml),
 # for type parity across the repo. Declaring these by git rev bypassed the workspace and split the
 # graph (a git zcash_protocol beside a crates.io one). Do not bump in isolation - move them with
 # konclave-signer / konclave-wasm (see CLAUDE.md §11 / ADR-0002).
@@ -87,6 +88,12 @@ pasta_curves = { version = "0.5", default-features = false }
 # The chain crates' own numbers, for tests/chain_crates_drift.rs (the epoch table and ZIP 317 constants
 # are copies of them). Same release the signer builds with.
 zcash_primitives = "0.31.0"
+# The seeded Orchard v5 vectors (`tests/seeded_orchard_vectors.rs`): a proven PCZT built by the same
+# roles a wallet uses (builder, IO finalizer, prover), from fixed keys and a seeded rng, so the files
+# can be rebuilt byte for byte. Test builds only.
+pczt = { version = "0.10.0", default-features = false, features = ["orchard", "prover", "io-finalizer", "zcp-builder"] }
+incrementalmerkletree = "0.9.0"
+rand_chacha = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

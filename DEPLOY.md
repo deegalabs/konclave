@@ -75,10 +75,11 @@ The full recipe, including the engine binaries and the reason they are not in gi
 
 ```sh
 REV=$(git rev-parse --short HEAD)
-CARGO_TARGET_DIR=~/ktarget-$REV cargo build --release --manifest-path helper-server/Cargo.toml
-CARGO_TARGET_DIR=~/ktarget-$REV cargo build --release --manifest-path konclave-signer/Cargo.toml
+CARGO_TARGET_DIR=~/ktarget-$REV cargo build --release --locked --manifest-path helper-server/Cargo.toml
+CARGO_TARGET_DIR=~/ktarget-$REV cargo build --release --locked --manifest-path konclave-signer/Cargo.toml
 # assemble ~/konclave-helper-deploy/ fresh: our two binaries from ~/ktarget-$REV, the two engine
-# tools whose sha256 engine/versions.lock records (checked with sha256 -c), Dockerfile, entrypoint.sh
+# tools whose sha256 engine/versions.lock records (checked with sha256 -c), Dockerfile, entrypoint.sh;
+# then run the README's checks: both sha256 and the librustzcash rev check, which must print "rev ok"
 # the relays this coordinator may publish to (#270; values per environment in the table below),
 # set BEFORE the first `railway up` of a build that reads them
 railway variables -s konclave-helper --set "KONCLAVE_RELAY_BASES=<the environment's relays>"

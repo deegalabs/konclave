@@ -56,6 +56,47 @@ explicitly accepted.
 
 ## [Unreleased]
 
+## [0.27.2] 2026-12-16
+
+> **Services deployed when this was cut (2026-12-16):** coordinator `0fe26198`, relay `245cfd461bec2828`.
+> The web app is this release's own commit. The two services are deployed by hand and may be
+> older than it - recording what they were ANSWERING is the point, not what they should have been.
+
+
+### Changed
+
+- **The shared crates link the backport of NU8 to the Zcash crates they already use, from git.** The
+  pinned Zcash crates of v0.27.1 did not know NU8 (ZIP 280, mainnet block 3,685,000), so every
+  transaction built with them past the upgrade was for NU7, which the network refuses. No crates.io
+  release of these versions carries NU8, so the 14 crates come from zcash/librustzcash at the head
+  commit of its PR 3676 (its merge into the branch, bfb6f9e, has the same tree), pinned by the full
+  commit id, at the same version numbers. The build check
+  on the signing crates' dependencies now admits a git source only when it is that exact source, and
+  the test that compares our upgrade table with the crates' no longer exempts NU8. See
+  `helper-server/CHANGELOG.md` and `ui/CHANGELOG.md` for what members see.
+
+### Known limits
+
+- The desktop app's local bridge builds a payment with no pause around an upgrade and no check of the
+  upgrade it is built for. Past the NU8 block it builds for NU8 only when the `konclave-signer` and `zcash-devtool` it is pointed at come from this release; a
+  payment it builds in the last blocks before an upgrade can be refused by the network, and nothing
+  moves.
+
+## [0.27.1] 2026-12-15
+
+> **Services deployed when this was cut (2026-12-15):** coordinator `f063376f`, relay `245cfd461bec2828`.
+> The web app is this release's own commit. The two services are deployed by hand and may be
+> older than it - recording what they were ANSWERING is the point, not what they should have been.
+
+
+### Changed
+
+- **The mainnet upgrade table has the NU8 row (ZIP 280: block 3,685,000, branch 0x42E13092).** The coordinator and the app read it to pause payments around the upgrade and to refuse a transaction made for the old rules past it; see `ui/CHANGELOG.md` and `helper-server/CHANGELOG.md` for what members see. The pinned Zcash crates do not know NU8 yet. The row is scheduled, not seen: until a release whose reference block was measured on NU8, it pauses payments and drives the transaction checks but does not shorten how long an earlier transaction counts as able to be mined, so the app keeps warning before a payment is signed again until that transaction's own expiry.
+
+### Known limits
+
+- The desktop app's local bridge builds a payment with no pause around the upgrade and no check of the upgrade it is built for; a payment it makes past the NU8 block is refused by the network, nothing moves.
+
 ## [0.27.0] 2026-12-14
 
 > **Services deployed when this was cut (2026-12-14):** coordinator `1d51a21b`, relay `e5a3e83ea511b6d5`.

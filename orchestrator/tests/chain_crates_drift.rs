@@ -5,7 +5,7 @@
 //! wrong numbers. These tests are that tie, so a bump of the pinned crates fails here, in CI, instead of
 //! being found at an activation height.
 
-use konclave_seal::epochs::{MAINNET, NU6_3, NU7};
+use konclave_seal::epochs::{MAINNET, NU6_3, NU7, NU8};
 use zcash_primitives::transaction::builder::default_tx_expiry_delta;
 use zcash_primitives::transaction::fees::zip317;
 use zcash_primitives::transaction::TxVersion;
@@ -80,9 +80,10 @@ fn every_scheduled_upgrade_from_nu6_3_on_has_a_row() {
             "{nu} activates on mainnet at {h:?} and the epoch table has no row for it"
         );
     }
-    // And the two ids the table names are the crate's.
+    // And the ids the table names are the crate's.
     assert_eq!(u32::from(BranchId::Nu6_3), NU6_3);
     assert_eq!(u32::from(BranchId::Nu7), NU7);
+    assert_eq!(u32::from(BranchId::Nu8), NU8);
 }
 
 /// The rows are in activation order, which `epoch_of` and `next_activation_after` rely on.

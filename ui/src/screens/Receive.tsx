@@ -203,7 +203,7 @@ export default function Receive() {
       <AddressNotice differs={!!vault.served_address_differs} missing={!address} gate={vault.address_gate} id={noticeId} />
 
       {vault.address_gate === 'compare' && (
-        <CodeFirst code={vault.viewing_code} compared={false}
+        <CodeFirst code={vault.viewing_code} compared={false} quorum={{ t: vault.threshold, n: vault.total }}
           onCompared={() => { setCompareErr(null); void updateVaultMeta(vault.id, { codeCompared: true }).then(() => getVault()).then(setVault).catch((e) => setCompareErr(t(storageErrorKey(e, 'export.errGeneric')))) }}>
           {null}
         </CodeFirst>

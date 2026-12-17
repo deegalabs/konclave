@@ -40,8 +40,9 @@ They were not moved: rewriting history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
-Production runs commit f063376f (v0.27.0) since 2026-12-14 at about 23:30 UTC, so every entry in this
-section is live from then at the latest.
+Production runs commit 0fe26198 (v0.27.1) since 2026-12-15 at about 23:59 UTC, and ran f063376f
+(v0.27.0) from 2026-12-14 at about 23:30 UTC: the NU8 entry is live from 0fe26198, every other entry in
+this section from f063376f at the latest.
 
 ### Security
 
@@ -201,6 +202,8 @@ section is live from then at the latest.
 
 ### Changed
 
+- **Payments pause around the NU8 network upgrade (block 3,685,000) until the coordinator is updated for it.** From 192 blocks before the upgrade, a send or a payroll is refused before it is built (409, reason `hold`). From the upgrade block, the engine still builds for NU7, and the coordinator refuses that build before it publishes a signing request (409, reason `not_updated`), so no member signs a transaction the network refuses and nothing is broadcast. A payment that moves funds between pools is paused earlier, from 288 blocks (about two hours) before the upgrade, once built. The engine, the wallets and the light servers are unchanged. Known limit: a coordinator run for testnet with this table pauses every send, since testnet's heights fall in the NU8 row (the hosted service runs mainnet only).
+
 - **The sealed viewing-key answer is a 500 when it cannot be written, never a plaintext answer.**
   The route that answers a device's viewing-key request with a sealed answer now returns a 500 that
   says it could not seal, if serialising the sealed answer fails. Before, that failure fell back to
@@ -290,6 +293,21 @@ section is live from then at the latest.
   has run this since 2026-10-22.
 
 ### Fixed
+
+- **Payments work again after the NU8 network upgrade (block 3,685,000).** The coordinator of
+  v0.27.1 paused payments from 192 blocks before the upgrade (409, reason `hold`) and kept refusing
+  them from the upgrade block on (409, reason `not_updated`), because the Zcash crates it and its
+  engine were built with did not know NU8: every transaction they made was for NU7, which the network
+  refuses after the upgrade. The coordinator, `konclave-signer` and `zcash-devtool` now build on the
+  backport of NU8 to the same crate versions (zcash/librustzcash PR 3676, taken from git and pinned by
+  its full commit, since no crates.io release carries it), so from the upgrade block a payment is built
+  for NU8 and the pause ends. The pause before the upgrade is unchanged in when it applies; its
+  refusal text now says payments are paused until just before the upgrade block. A coordinator still on
+  the old engine past the upgrade keeps answering `not_updated`, so nothing built for the old rules is
+  signed. A proposal approved during the pause keeps its votes until it expires (72 hours); it is
+  sent again from the proposal, and since the refusal withdrew the signatures given, a quorum of
+  members signs it again; the last signature sends it. Takes effect when the
+  coordinator is redeployed from v0.27.2 with the engine recorded in `engine/versions.lock`.
 
 - **A coordinator that lost its request workers now stops with a failure code, so the platform can restart it.** A
   worker that failed ended alone, and when none were left the coordinator exited with code 0, which a

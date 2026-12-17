@@ -13,9 +13,10 @@
 //! * the BOOT CHECK of the table's A against the engine's, which decides whether `settle` may call a
 //!   transaction dead because of an upgrade at all.
 //!
-//! On mainnet's table today the latest row is NU7 (A = 3,543,405, passed on 2026-11-06), which has
-//! no later row: for a transaction on NU7 the first and third have no A to act on, and they act again
-//! once the next upgrade's row is added.
+//! On mainnet's table the latest row is NU8 (A = 3,685,000, ZIP 280), after NU7 (3,543,405). The pinned
+//! crates know NU8 (librustzcash 39f34953), so the hold pauses payments just before A and an engine
+//! built from them makes NU8 transactions from A, which the branch check lets through; an engine that
+//! still builds NU7 from A is refused. The boot check keeps the cap off (see `read_engine_activation`).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,8 +37,8 @@ pub const BUILD_PROVE_SECS: i64 = 600;
 pub const MINING_SECS: i64 = 600;
 /// DEFAULT, for Daniel to confirm: blocks before the upgrade from which no new crossing is built.
 /// A crossing's note stays reserved by the wallet until its long expiry (weeks), whatever its branch,
-/// so a crossing that is caught by the upgrade holds its funds; 288 blocks is about six hours at
-/// 75 s, covering the ceremony and mining with room to spare.
+/// so a crossing that is caught by the upgrade holds its funds; 288 blocks is two hours at 25 s (it
+/// was six hours at 75 s), covering the ceremony and mining with room to spare.
 pub const K_CROSSING: u32 = 288;
 
 /// `K`: blocks before the upgrade from which no new ordinary payment is built (beyond its own
@@ -52,7 +53,7 @@ pub fn k_blocks(spacing_s: i64) -> u32 {
 /// What a member is told (drafts: the in-app wording is Daniel's to approve). Each is short enough
 /// for the screen to show verbatim, and carries the `epoch` reason so the app words it itself.
 pub const HOLD_TEXT: &str =
-    "the network is upgrading; this payment can be sent once the upgrade block is mined";
+    "the network is about to upgrade; payments are paused until just before the upgrade block";
 pub const CROSSING_HOLD_TEXT: &str =
     "this payment moves funds between pools and would be held by the network across the upgrade; send it after the upgrade";
 pub const NOT_UPDATED_TEXT: &str = "the coordinator has not been updated for the network upgrade";
@@ -278,18 +279,18 @@ pub const ENGINE_ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_
 
 /// Ask the engine for the next upgrade's activation height: `konclave-signer next-upgrade`, which
 /// prints `{"activation_height": <number|null>}`. The engine that runs today has no such command,
-/// and any failure to answer reads as "reports none": the cap stays off. (The command arrives with
-/// the engine move that carries a crate that knows the height, #638 commit 2: until then THIS commit
-/// alone does not turn the epoch cap on.) Run with no stdin and a deadline: a command that hangs
+/// and any failure to answer reads as "reports none": the cap stays off. (The command was planned
+/// for the engine move that carries a crate that knows the height, #638 commit 2. The move to the NU8
+/// backport (v0.27.2) adds no such command on purpose, so the cap stays off after it too.) Run with no stdin and a deadline: a command that hangs
 /// must not hold the coordinator's boot.
 ///
 /// TODO(#638, NU7 row PR): the table and the engine are two copies of OUR pinned constant, not an
 /// observation of the chain. Before the cap may turn on, `Dead { by_epoch }` must also need the
 /// branch the chain reports (lightwalletd's `consensusBranchId`, read by the same backend as
 /// `settle_wallet`) to be the next row's. A postponed activation otherwise passes this check.
-/// Also for that PR: the local bridge (`orchestrate_send`, `send.rs`) builds with no hold, no branch
-/// check and no attempt record, and `check_cap` asks for the row after NU6.3 by name, so a third row
-/// would be confirmed against the wrong height.
+/// Still open: the local bridge (`orchestrate_send`, `send.rs`) builds with no hold, no branch check and
+/// no attempt record, and `check_cap` asks for the row after NU6.3 by name, so with the NU8 row it
+/// compares NU7's height (the engine reports none, so the cap stays off either way).
 pub fn read_engine_activation(konclave_signer: &Path) -> Option<u32> {
     read_engine_activation_within(konclave_signer, ENGINE_ANSWER_WITHIN)
 }
@@ -347,6 +348,7 @@ pub(crate) mod test_table {
         epochs: &[konclave_seal::epochs::MAINNET.epochs[0]],
         anchor: konclave_seal::epochs::MAINNET.anchor,
         fees: konclave_seal::epochs::MAINNET.fees,
+        seen_through: u32::MAX,
     };
 
     pub const NU7: u32 = 0x7719_0ad9;
@@ -373,8 +375,10 @@ pub(crate) mod test_table {
         anchor: Anchor {
             height: 3_428_143,
             unix: 1_785_247_643,
+            branch_id: NU6_3,
         },
         fees: konclave_seal::epochs::MAINNET.fees,
+        seen_through: u32::MAX,
     };
 
     /// A clock reading at which `table.height_at` gives `height`: the smallest such second.
@@ -402,6 +406,10 @@ mod tests {
     use super::*;
     use konclave_seal::epochs::MAINNET;
 
+    /// NU8's mainnet height, an oracle written out here (ZIP 280): the real table.
+    const NU8_A: u64 = 3_685_000;
+    const NU8: u32 = konclave_seal::epochs::NU8;
+
     #[test]
     fn k_is_the_ceremony_ceiling_plus_build_and_mining_in_blocks() {
         // 600 polls x 1 s + 600 s build/prove + 600 s mining = 1800 s = 24 blocks at 75 s.
@@ -416,17 +424,65 @@ mod tests {
 
     #[test]
     fn the_hold_never_fires_without_a_later_row() {
+        // A table with one row has no later row, and neither has mainnet's last one (NU8) from the
+        // block before it activates: the next block is then under the last row.
         for tip in [0u64, 1, 3_428_143, 3_500_000, 10_000_000, u64::MAX] {
-            assert_eq!(hold_before_build(&MAINNET, tip), None, "tip {tip}");
+            assert_eq!(hold_before_build(&ONE_ROW, tip), None, "tip {tip}");
+        }
+        for tip in [NU8_A - 1, NU8_A, 10_000_000, u64::MAX] {
+            assert_eq!(hold_before_build(&MAINNET, tip), None, "mainnet tip {tip}");
         }
         for (tip, expiry) in [
             (3_500_000u64, 0u32),
             (3_500_000, 99_999_999),
             (5, 3_500_041),
         ] {
-            check_built(&MAINNET, tip, clock_at(&MAINNET, tip), NU6_3, expiry)
+            check_built(&ONE_ROW, tip, clock_at(&ONE_ROW, tip), NU6_3, expiry)
                 .unwrap_or_else(|e| panic!("{tip}: {e}"));
         }
+    }
+
+    // The real table, three rows: NU8 at 3,685,000 behind NU7 (ordinary expiry 120 blocks, K at 25 s = 72).
+    #[test]
+    fn on_mainnet_the_hold_starts_192_blocks_before_nu8_and_ends_when_the_next_block_is_nu8() {
+        let edge = NU8_A - 120 - u64::from(k_blocks(25));
+        assert_eq!(edge, 3_684_808);
+        assert_eq!(hold_before_build(&MAINNET, edge - 1), None);
+        assert_eq!(hold_before_build(&MAINNET, edge), Some(Refusal::Hold));
+        assert_eq!(hold_before_build(&MAINNET, NU8_A - 2), Some(Refusal::Hold));
+        // At tip A-1 the next block IS the activation: built under NU8, nothing is held.
+        assert_eq!(hold_before_build(&MAINNET, NU8_A - 1), None);
+        // NU7's own hold is where it was (NU7 at 3,543,405, behind NU6.3: 40 + 24 blocks).
+        assert_eq!(hold_before_build(&MAINNET, 3_543_405 - 1), None);
+        assert_eq!(
+            hold_before_build(&MAINNET, 3_543_405 - 40 - 24),
+            Some(Refusal::Hold)
+        );
+    }
+
+    #[test]
+    fn on_mainnet_the_built_branch_must_be_the_row_of_the_next_block_at_nu8() {
+        let check = |tip: u64, branch: u32, expiry: u32| {
+            check_built(&MAINNET, tip, clock_at(&MAINNET, tip), branch, expiry)
+        };
+        let nu7 = konclave_seal::epochs::NU7;
+        // At A-1 (the next block is the activation) and at A only an NU8 transaction passes.
+        for tip in [NU8_A - 1, NU8_A] {
+            let expiry = (tip + 120) as u32;
+            check(tip, NU8, expiry).unwrap_or_else(|e| panic!("{tip}: {e}"));
+            let e = check(tip, nu7, expiry).unwrap_err();
+            assert_eq!(refusal_of(&e), Some(Refusal::NotUpdated), "tip {tip}");
+        }
+        // One block earlier the next block is still NU7: NU7 passes, NU8 is not yet the branch.
+        let tip = NU8_A - 2;
+        check(tip, nu7, (NU8_A - 1) as u32).unwrap();
+        let e = check(tip, NU8, (tip + 120) as u32).unwrap_err();
+        assert_eq!(refusal_of(&e), Some(Refusal::NotUpdated));
+        // A crossing (long expiry) built under NU7 near the activation is held; under NU8 nothing
+        // follows, so it is not.
+        let e = check(tip, nu7, 4_000_000).unwrap_err();
+        assert_eq!(refusal_of(&e), Some(Refusal::CrossingHold));
+        check(NU8_A - 1, NU8, 4_000_000).unwrap();
     }
 
     #[test]
@@ -574,6 +630,19 @@ mod tests {
     }
 
     #[test]
+    fn the_hold_text_says_the_pause_ends_just_before_the_upgrade_block() {
+        // The hold runs from A-192 to A-2; at A-1 a build is allowed again, and past A a coordinator
+        // on old crates answers not_updated with its own text. So the hold names neither the mined
+        // block nor the coordinator, only where the pause ends.
+        assert!(!HOLD_TEXT.contains("upgrade block is mined"), "{HOLD_TEXT}");
+        assert!(!HOLD_TEXT.contains("coordinator"), "{HOLD_TEXT}");
+        assert!(
+            HOLD_TEXT.contains("paused until just before the upgrade block"),
+            "{HOLD_TEXT}"
+        );
+    }
+
+    #[test]
     fn the_texts_fit_the_screen_and_the_held_one_names_the_block() {
         for t in [
             HOLD_TEXT,
@@ -595,11 +664,11 @@ mod tests {
     fn the_cap_is_on_only_when_the_table_and_the_engine_agree() {
         assert!(
             matches!(check_cap(&MAINNET, None), Cap::Off(_)),
-            "no row: no A"
+            "the engine does not confirm this table"
         );
         assert!(
             matches!(check_cap(&MAINNET, Some(A)), Cap::Off(_)),
-            "no row: no A"
+            "the engine does not confirm this table"
         );
         assert!(
             matches!(check_cap(&WITH_NEXT, None), Cap::Off(_)),
