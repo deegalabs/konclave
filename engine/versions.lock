@@ -26,8 +26,10 @@ ciphersuite = "redpallas"                                         # pass `-C red
 # line, plus zcash_protocol 0.10.6 (its only change from 0.10.5 is experimental NuTachyon items behind
 # `--cfg zcash_unstable="nutachyon"`, absent from a default build).
 #
-# The linked (not invoked) librustzcash / orchard crate set, as `Cargo.lock` pins it since the move
-# to the stable NU7 line (#744, 2026-10-30), the same line [deploy_build] below records as deployed:
+# Since v0.27.2 the librustzcash crates of this set come from git at the rev under
+# [source.zcash-devtool-nu8], at the same version numbers (the NU8 backport, PR 3676); orchard stays on
+# crates.io. The linked (not invoked) librustzcash / orchard crate set, as `Cargo.lock` pins it since
+# the move to the stable NU7 line (#744, 2026-10-30), the same line [deploy_build] below records as deployed:
 #       pczt 0.10.0 · zcash_client_backend 0.25.0 · zcash_primitives 0.31.0 ·
 #       zcash_client_sqlite 0.23.0 · zcash_protocol 0.11.0 · zcash_keys 0.17.0 · zcash_address
 #       0.14.0 · zip321 0.10.0 · zcash_transparent 0.11.0 · zcash_pool_migration 0.2.0
@@ -171,6 +173,39 @@ built_bytes  = 103881728
 # migrated wallet without error on that one-note wallet: a rollback is not proven to fail on such a wallet,
 # and it is not proven safe on one with Sapling or transparent history, so the wallet copy stays the rollback.
 
+# THE NU8 DEVTOOL (recorded 2026-12-16, BEFORE any deploy of it; v0.27.2). The devtool above makes
+# NU7 transactions past NU8 (ZIP 280, mainnet 3,685,000), which the network refuses. This build is the
+# NU7 devtool's recipe (same upstream rev, same stable-crates patch) plus two changes: the 14 Zcash
+# crates come from zcash/librustzcash at 39f34953b88c54302d71ee3a1aae5140a28f3bdd (PR 3676, NU8 on the
+# zcash_client_backend 0.25 line), the same rev and crates as the Konclave workspace's
+# [patch.crates-io], at the same version numbers; and `nu8: None` beside `nu7: None` in the four
+# regtest network literals of `inspect keys` and `inspect keys/view` (the struct gained the field). No
+# edit in `pczt create`, `pczt prove`, `pczt send` or the `wallet` tree. The lock also moves arti 0.43
+# to 0.44 (about 50 Tor crates), which comes from the PR's base branch, not from NU8.
+# The patch is the whole difference from 0b3436bb (it includes the stable-crates patch), so it applies
+# alone: export 0b3436bb, `patch -p1` the patch, copy the lockfile over `Cargo.lock`, `cargo build
+# --release --locked --bin zcash-devtool`. Checked 2026-12-16: the patch applied to a fresh checkout of
+# 0b3436bb plus the lockfile equals the build tree file by file.
+# Git sources in the lock: exactly the 14 crates at that rev, nothing else.
+# A mirror of the rev: github.com/deegalabs/librustzcash, tag
+# konclave-nu8-lrz3676-39f34953b88c54302d71ee3a1aae5140a28f3bdd (commit tree 845ea988d15c66ab1cafb2920cb8513522f5bc06,
+# the same as upstream's).
+# NOT shown yet: a mainnet wallet syncing and scanning notes past the activation (the block has not
+# been mined when this is written); the wallet migrations are those of zcash_client_sqlite 0.23.0 at
+# that rev, to be checked on a copy before staging.
+[source.zcash-devtool-nu8]
+repo         = "https://github.com/zcash/zcash-devtool"
+rev          = "0b3436bb8d235c67cd36b800cb45a7b1b489c415"
+patch        = "engine/patches/zcash-devtool-0b3436bb-nu8-lrz3676.patch"
+patch_sha256 = "0ef941a2c276960da8a9c00f6f6c891f3a37607c16db61d9b71685d41dbf0c0a"
+lockfile        = "engine/patches/zcash-devtool-0b3436bb-nu8-lrz3676.Cargo.lock"
+lockfile_sha256 = "a1f6fdda73e14a0b98d8b7ef0afc8a0c280d1d11a3c90fc0e6688966f5f740a0"
+librustzcash_rev  = "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+librustzcash_tree = "845ea988d15c66ab1cafb2920cb8513522f5bc06"
+status       = "built 2026-12-16 from the recorded inputs, rustc 1.99.0, own target directory; not deployed"
+built_sha256 = "24a301b4a0e74e33f379a172afba119b48930d0682eaa639fe98f97e133f5311"
+built_bytes  = 104009384
+
 # Binaries produced from the frost-tools source above (sha256 of THIS build; see NOTE).
 # Rebuilt on the build host 2026-08-22 at frost-tools 06c0dbdbb1ba; the sha256 below are the real
 # values of that build (not bit-reproducible across machines; see NOTE):
@@ -206,7 +241,8 @@ zcash_client_backend = "0.24.0-rc.1"
 # so the authoritative reproducibility anchor is (repo rev + the repo's committed Cargo.lock).
 # Recompute these if you rebuild on a different host.
 # zcash_client_backend is also LINKED into the Orchestrator/konclave-signer, now at the RELEASED
-# crates.io 0.24.0 (no workspace [patch.crates-io], no git rev) - not invoked as a binary, and a
+# crates.io 0.24.0 (no workspace [patch.crates-io], no git rev; since v0.27.2 the librustzcash crates
+# come from git at one rev, see [source.zcash-devtool-nu8]) - not invoked as a binary, and a
 # different version than the frost-tools external binary above, which stays at its own 0.24.0-rc.1.
 # That difference is fine: zcash-sign is reached as an EXTERNAL binary and Konclave only calls its
 # `generate --ak` subcommand, which never touches a PCZT (interoperation with frost-tools is at the
@@ -228,29 +264,29 @@ zcash_client_backend = "0.24.0-rc.1"
 # engine is not a binary swap (deploy/helper/README.md, "the upgrade is one-way").
 # The `konclave` bridge is not part of the helper image, so it has no entry here.
 [deploy_build]
-date        = "2026-12-15"
-commit      = "0fe26198"
-line        = "released crates.io (pczt 0.10.0 / zcash_client_backend 0.25.0 / zcash_primitives 0.31.0 / zcash_protocol 0.11.0, NU7 at 3,543,405)"
+date        = "2026-12-17"
+commit      = "2b2082c1"
+line        = "crates.io versions with the librustzcash crates from git rev 39f34953 through [patch.crates-io] (NU8 at 3,685,000, branch id 0x42e13092)"
 
 [[deploy_binary]]
 name   = "konclave-signer"
-sha256 = "fb20e134a406c2a6e70d619f03bd29657c072ee9afdcbac474b553a8f48f9212"
-bytes  = 8374040
-role   = "FROST<->PCZT bridge: extract shielded sighash + per-spend randomizers; inject the aggregate signature (pool-aware: Orchard pre-NU6.3, Ironwood post-NU6.3); builds the vault's transactions from the fewest notes (build-payroll); built from commit 0fe26198 (v0.27.1)"
+sha256 = "55306cbf1cc0a5903cdf368b52c95fc96075d8e943fb7b55ebce3c04c74be96c"
+bytes  = 8377544
+role   = "FROST<->PCZT bridge: extract shielded sighash + per-spend randomizers; inject the aggregate signature (pool-aware: Orchard pre-NU6.3, Ironwood post-NU6.3); builds the vault's transactions from the fewest notes (build-payroll); built from commit 2b2082c1 (v0.27.2)"
 
 [[deploy_binary]]
 name   = "helper-server"
-sha256 = "29c0de7dee74a5c596c10fcefd78023838c372c9b61376d379e4cf52fce4eb7a"
-bytes  = 4378504
+sha256 = "2e9d651f9c66e67124ce63db0e8340312e0124e804b6254a972179f80c43053e"
+bytes  = 4379024
 role   = "hosted BLIND helper (ADR-0006 Rung A): registers a vault by group key, keeps a view-only wallet, builds/proves/broadcasts while the browsers sign. Never receives, derives, or stores a share"
 
-# The external tools used alongside them in the helper image. zcash-devtool is the NU7 build recorded
-# under [source.zcash-devtool-stable] (upstream 0b3436bb plus the stable-crates patch);
+# The external tools used alongside them in the helper image. zcash-devtool is the NU8 build recorded
+# under [source.zcash-devtool-nu8];
 # zcash-sign is the frost-tools #593 build recorded under [[binary]] above.
 [[deploy_binary]]
 name   = "zcash-devtool"
-sha256 = "5df38d2cd1aa857ab6fc83d7b57769da389c47c015d8971562ed071b9f743c08"
-bytes  = 103881728
+sha256 = "24a301b4a0e74e33f379a172afba119b48930d0682eaa639fe98f97e133f5311"
+bytes  = 104009384
 role   = "PCZT suite: `pczt create` / `prove` / `send` only (Konclave never invokes `pczt sign`, which has no Ironwood path upstream - see zcash/zcash-devtool PR #238); wallet commands for sync, upgrade, balance and list-tx"
 
 [[deploy_binary]]
@@ -585,7 +621,7 @@ role   = "register: derive the Orchard address + UFVK from the group key (`gener
 # what a build of this source produced. CI rebuilds and compares on every push.
 [wasm]
 wasm_pack     = "0.13.1"
-source_digest = "8d86e96b6c88cb36221a8139d1c25d7fcf6caa601b26142a5674f1ce641254f3"
+source_digest = "b75ea8b2dfcf0d6f05720e2c34e722e40d1cd770f4825c64a98f811e6bbadf5c"
 
 [[wasm_file]]
 name   = "README.md"
@@ -604,8 +640,8 @@ bytes  = 88665
 
 [[wasm_file]]
 name   = "konclave_wasm_bg.wasm"
-sha256 = "5e6542bf50b7ab916d8e61d4e708002d260494d6ad08b8782edad82b7817419e"
-bytes  = 1653218
+sha256 = "188af8d4b7e55a6ac3dfb37c31fe86b186cf7116666dbcc7215fd167c2a40b3e"
+bytes  = 1653247
 
 [[wasm_file]]
 name   = "konclave_wasm_bg.wasm.d.ts"

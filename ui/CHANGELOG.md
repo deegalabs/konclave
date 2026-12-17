@@ -40,6 +40,29 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
+## [0.27.2] 2026-12-16
+
+### Changed
+
+- **The pause message around a network upgrade says when the pause ends and what to do then.** It
+  said payments were paused "around the upgrade block" and that you would be asked to sign again once
+  the coordinator was updated. Now it says payments are paused until just before the upgrade block,
+  and that you send the payment again from the proposal when the pause ends; the message for a
+  coordinator not yet updated ends the same way, once the coordinator is updated. Nothing asks you
+  by itself: the proposal keeps its votes until it expires (72 hours), and the refusal withdrew the
+  signatures given, so sending it again takes a quorum of members signing again; the last signature
+  sends it.
+
+### Fixed
+
+- **This device signs payments made for NU8.** The app's signing module of v0.27.1 was built with
+  Zcash crates that did not know NU8 (block 3,685,000), so it could not read a transaction made for
+  it and refused to sign, with nothing signed. It now reads one and checks it as before: what it pays,
+  the fee and what it signs. A member on an older version of the app refuses to sign such a payment
+  until the app is updated: reload the page, or install this release of the desktop app. Together
+  with the coordinator's update (`helper-server/CHANGELOG.md`), payments that paused at the upgrade
+  can be sent again; votes stand until the proposal expires (72 hours).
+
 ## [0.27.1] 2026-12-15
 
 ### Changed

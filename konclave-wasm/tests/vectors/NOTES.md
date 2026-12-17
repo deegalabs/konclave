@@ -63,3 +63,13 @@ keys are public: never fund or register them. Regenerate all four with
   `orchard_v5_two_spend.proven.pczt`; that crate's tests pin the output byte for byte.
 - `orchard_v5_two_spend.other_a.pczt`: `orchard_v5_two_spend.proven.pczt` with the sealed
   `out_ciphertext` of the payment output replaced by the change output's (79 bytes differ).
+
+## Built under NU8 on a regtest network
+
+These files are not mainnet data. See `konclave-wasm/tests/nu8_builder_vector.rs`.
+
+- `nu8_builder.pczt`: what `konclave-signer`'s `propose_and_build` produced on a regtest network with
+  NU8 active, on the NU8 prep line (librustzcash `255ec988`, 2026-12-13): a throwaway test wallet's
+  own payment, unproven. The generator test lives on that prep line, not here.
+- `nu8_builder.json`: the sighash the signer computed for `nu8_builder.pczt`; the signer built on
+  librustzcash `39f34953` computes the same (`the_nu8_builder_vector_has_the_sighash_the_device_checks`).
