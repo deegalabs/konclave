@@ -51,23 +51,27 @@ export function AddressNotice({ differs, missing, gate, id }: { differs: boolean
 /** The answer to "did it arrive, and can I use it?", above the QR (#310). Nothing until there is
  *  something to say. The visible sentence is not a live region: while money confirms it changes with
  *  every block, and would be read out up to ten times while the member reads the address (the same
- *  decision as `HistoryStatus`). A hidden status, mounted empty from the first render so its first
- *  sentence is announced, holds the state's sentence without the count: it speaks only when the
- *  state changes. */
+ *  decision as `HistoryStatus`). `StatusLive` holds the state's sentence without the count. */
 function StatusBand({ status }: { status: DepositStatus }) {
   const t = useT()
-  const stateText = status.kind === 'unknown' ? ''
-    : t(status.kind === 'confirming' ? DEPOSIT_STATUS_KEY.confirmingUncounted : DEPOSIT_STATUS_KEY[status.kind])
+  if (status.kind === 'unknown') return null
   const text = status.kind === 'confirming' && status.confirmations !== null
     ? t(DEPOSIT_STATUS_KEY.confirming, { n: status.confirmations, of: status.needed })
-    : stateText
-  return (
-    <>
-      <p className="visually-hidden" role="status">{stateText}</p>
-      {status.kind !== 'unknown' && <p className={`rcv-status ${status.kind}`}>{text}</p>}
-    </>
-  )
+    : t(stateKeyOf(status))
+  return <p className={`rcv-status ${status.kind}`}>{text}</p>
 }
+
+/** The state's sentence without the count, so it speaks only when the state changes. It is the
+ *  first child of `<main>` in both of the screen's returns, so it is mounted empty from the first
+ *  render and stays one node when the vault answers: on the web the history and the balance can
+ *  answer first, and a region that appears already holding its sentence is not read out (#1333). */
+function StatusLive({ status }: { status: DepositStatus }) {
+  const t = useT()
+  return <p className="visually-hidden" role="status">{status.kind === 'unknown' ? '' : t(stateKeyOf(status))}</p>
+}
+
+const stateKeyOf = (status: Exclude<DepositStatus, { kind: 'unknown' }>) =>
+  status.kind === 'confirming' ? DEPOSIT_STATUS_KEY.confirmingUncounted : DEPOSIT_STATUS_KEY[status.kind]
 
 /** Whether the on-chain history is being read right now, and when it last answered. The list fills in
  *  from the coordinator's sync, which can take a while, so without this an empty list read as an
@@ -216,6 +220,7 @@ export default function Receive() {
   if (!vault) {
     return (
       <main className="page">
+        <StatusLive status={status} />
         <PageHeader title={t('receive.title')} />
         {!loaded ? <div className="rcv-grid"><SkeletonQr /><SkeletonDetail rows={3} status={false} /></div> : unread
           ? <ReadState title={t('receive.unreadTitle')} failure={unread} attempt={attempt} busy={retrying} onRetry={() => void retryVault()} holds={t('receive.holds')} />
@@ -226,6 +231,7 @@ export default function Receive() {
 
   return (
     <main className="page rcv">
+      <StatusLive status={status} />
       {/* Without an address, the lead's "send ZEC to the vault's address" has nothing to point at. */}
       <PageHeader title={t('receive.title')} subtitle={address ? t('receive.lead') : undefined} />
 
