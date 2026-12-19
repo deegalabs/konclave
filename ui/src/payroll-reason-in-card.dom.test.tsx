@@ -12,12 +12,14 @@ const en = (k: string): string => { const v = dict[k]; if (v === undefined) thro
  * reason at all. The reason now sits inside the card, beside the button it describes. */
 
 const readBalance = vi.hoisted(() => vi.fn())
+const actingAs = vi.hoisted(() => vi.fn())
+const createPayroll = vi.hoisted(() => vi.fn())
 vi.mock('./fee-estimate', async (orig) => ({
   ...(await orig<typeof import('./fee-estimate')>()),
   useFeeEstimate: () => ({ state: 'ready', estimate: () => 20_000 }),
 }))
 vi.mock('./api', async (orig) => ({
-  ...(await orig<typeof import('./api')>()), actingAs: async () => ({ ok: true, seat: 1, name: 'Alice' }),
+  ...(await orig<typeof import('./api')>()), actingAs, createPayroll,
   health: async () => true, getBeneficiaries: async () => [], getLedger: async () => [], getProposals: async () => [],
   getVault: async () => ({ id: 'v', name: 'Caixa', threshold: 2, total: 3, members: 3, member_list: [{ name: 'Alice' }, { name: 'Bob' }, { name: 'Carol' }], group_pubkey: 'v', orchard_address: 'u1' + 'q'.repeat(76) }),
   readBalance, IS_NET: true,
@@ -26,6 +28,7 @@ vi.mock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage'
 vi.mock('./toast', () => ({ useToast: () => ({ ok: () => {}, err: () => {}, warn: () => {}, info: () => {} }) }))
 
 const { default: NewPayroll } = await import('./screens/NewPayroll')
+const { ACTING_KEYS } = await import('./api')
 
 const ADDR = 'u1' + 'p'.repeat(76)
 const submit = () => screen.getByRole('button', { name: en('payroll.submitBtn') }) as HTMLButtonElement
@@ -50,6 +53,8 @@ describe('the reason Send is closed sits inside the card, beside the button (#12
   beforeEach(() => {
     localStorage.clear()
     localStorage.setItem('konclave.locale', 'en')
+    actingAs.mockReset().mockResolvedValue({ ok: true, seat: 1, name: 'Alice' })
+    createPayroll.mockReset().mockResolvedValue({ ok: false, error: 'stop here' })
     readBalance.mockResolvedValue({ configured: true, total_zat: 100_000_000, spendable_zat: 100_000_000, total_zec: '1', spendable_zec: '1' })
   })
   afterEach(() => { cleanup(); localStorage.clear() })
@@ -70,6 +75,30 @@ describe('the reason Send is closed sits inside the card, beside the button (#12
     render(<MemoryRouter><I18nProvider><NewPayroll /></I18nProvider></MemoryRouter>)
     await line(ADDR, '5')
     await waitFor(() => expectReasonInCard(en('payroll.warnExceeds')))
+  })
+
+  for (const why of ['locked', 'list-unread', 'no-seat-name'] as const) {
+    it(`with no proposer (${why}) the card says why, not only the top of the page`, async () => {
+      actingAs.mockResolvedValue({ ok: false, why })
+      render(<MemoryRouter><I18nProvider><NewPayroll /></I18nProvider></MemoryRouter>)
+      await line(ADDR, '0.01')
+      await waitFor(() => expectReasonInCard(en(ACTING_KEYS[why])))
+    })
+  }
+
+  it('the wallet-busy region is mounted inside the card', async () => {
+    render(<MemoryRouter><I18nProvider><NewPayroll /></I18nProvider></MemoryRouter>)
+    await screen.findAllByRole('combobox')
+    expect(card().querySelector('#payroll-busy[role="status"]')).not.toBeNull()
+  })
+
+  it('a failed submit says so inside the card', async () => {
+    render(<MemoryRouter><I18nProvider><NewPayroll /></I18nProvider></MemoryRouter>)
+    await line(ADDR, '0.01')
+    await waitFor(() => expect(submit().disabled).toBe(false))
+    fireEvent.click(submit())
+    await waitFor(() => expect(createPayroll).toHaveBeenCalled())
+    await waitFor(() => expect(card().querySelector('[role="alert"]')?.textContent).toBeTruthy())
   })
 
   it('the empty-draft reason is said in both languages', () => {
