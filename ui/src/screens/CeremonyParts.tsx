@@ -5,6 +5,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { copyText } from '../clipboard'
 import { useT } from '../i18n'
+import { GOV_LABEL_KEY, GOV_NOTE_KEY } from '../governance-words'
+import type { Governance } from '../storage'
 import encodeQR from '@paulmillr/qr'
 import { formatInvite, formatRoomPin, spokenRoomPin, inviteLink, MIN_PIN_LENGTH } from '../net'
 
@@ -179,12 +181,14 @@ export function confirmReady(checked: boolean[], mySeat: number): boolean {
 /** The code every member compares with every other before anything secret is sent. Confirm only
  *  unlocks once each other listed person is checked; a difference, a stranger or a missing person
  *  is a stop, not a retry. */
-export function CodeCheck({ code, names, quorum, total, vaultName, mySeat, onConfirm, onMismatch, pe }: {
+export function CodeCheck({ code, names, quorum, total, governance, vaultName, mySeat, onConfirm, onMismatch, pe }: {
   code: string
   names: string[]
   /** The ceremony's own t and n, which the code covers: read here, before anyone confirms (#1282). */
   quorum: number
   total: number
+  /** The governance mode, which the code also covers, named as the form and Settings name it (#1286). */
+  governance: Governance
   vaultName?: string
   mySeat: number
   onConfirm: () => void
@@ -207,6 +211,7 @@ export function CodeCheck({ code, names, quorum, total, vaultName, mySeat, onCon
         `${names.length} pessoas estão neste cofre: ${who}. É exatamente quem deveria estar aqui?`,
         `${names.length} people are in this vault: ${who}. Is that exactly who should be here?`)}</p>
       <p className="cv-headcount"><strong>{tr('vaults.quorumOf', { t: quorum, n: total })}.</strong> {tr(quorum === total ? 'ceremony.quorumHelpAll' : 'ceremony.quorumHelp', { t: quorum, n: total })}</p>
+      <p className="cv-headcount"><strong>{tr(GOV_LABEL_KEY[governance])}.</strong> {tr(GOV_NOTE_KEY[governance])}</p>
       <CodeText code={code} label={pe('Código de conferência', 'Check code')} className="cv-code-big" />
       <p className="cv-lead">{pe(
         'Ligue para cada pessoa da lista. Peça que ela leia o código de conferência dela primeiro; não leia o seu antes. Marque o nome só se todos os caracteres baterem. Se você não conhece um nome, não consegue falar com alguém, ou falta alguém que deveria estar, pare: nada foi enviado ainda.',
