@@ -70,6 +70,7 @@ describe('F: a copied line paying an address the registry does not hold', () => 
     fireEvent.focusOut(document.querySelector('.plr-to .rcb-x')!)
     await waitFor(() => expect(submit().disabled).toBe(true))
     expect(document.getElementById('payroll-block')!.textContent).toBe(en('payroll.blockUnvouched', { n: 1 }))
+    expect(document.querySelector('.payroll-foot #payroll-block'), 'the reason sits inside the card (#1214)').not.toBeNull()
     fireEvent.click(vouch()!)
     await waitFor(() => expect(submit().disabled).toBe(false))
     expect(vouch()).toBeNull()

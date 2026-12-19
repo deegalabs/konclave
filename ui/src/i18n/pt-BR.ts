@@ -959,6 +959,7 @@ export const ptBR: Record<string, string> = {
   'payroll.errCsvRead': 'Não foi possível ler o CSV (bridge local offline?).',
   'payroll.errCsvRows': '{count} linha(s) do CSV com erro foram ignoradas (ex.: linha {row}: {reason}).',
   'payroll.errNoRows': 'Adicione ao menos uma linha válida.',
+  'payroll.blockEmpty': 'Adicione uma linha para começar.',
   'payroll.errFixRows': 'Corrija as linhas marcadas antes de enviar para aprovação.',
   'payroll.errTitleChars': 'O nome da folha tem uma tabulação, uma quebra de linha ou uma marca de direção de texto, que costumam vir de uma planilha. Digite-o de novo sem elas.',
   'payroll.errTitleTooLong': 'O nome da folha (competência e descrição juntas) passa de {max} caracteres. Encurte-o.',
