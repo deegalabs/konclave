@@ -16,7 +16,7 @@ import { Identicon, memberSeed } from '../avatar'
 import { useI18n, useT, type TFn } from '../i18n'
 import CopyButton from '../CopyButton'
 import { useToast } from '../toast'
-import { fmtZecExact, zatToZec } from '../format'
+import { explorerTxUrl, fmtZecExact, zatToZec } from '../format'
 import { useVaultSigner } from '../VaultSigner'
 import { unlockFailKey, unlockOnDevice } from '../unlock'
 import { executeProposal, listProposals } from '../helper'
@@ -847,7 +847,7 @@ export default function SigningPanel() {
               {sent && (
                 <div className="p-meta mt-sm">
                   <div className="sign-txid mono"><code>{sent}</code></div>
-                  <a className="link" href={`https://mainnet.zcashexplorer.app/transactions/${sent}`} target="_blank" rel="noreferrer">{t('proposal.viewExplorer')}</a>
+                  <a className="link" href={explorerTxUrl(sent)} target="_blank" rel="noreferrer">{t('proposal.viewExplorer')}</a>
                 </div>
               )}
             </div>

@@ -17,7 +17,7 @@ import '../receive.css'
 import { historyReadKind, isHistoryAnswer, useVaultBalance } from '../useVaultBalance'
 import { depositStatus, DEPOSIT_STATUS_KEY, type DepositStatus } from '../deposit-status'
 import { useVaultReadable } from '../vault-readable'
-import { amountAmbiguous, fmtZecExact, typedAmountZat } from '../format'
+import { amountAmbiguous, explorerTxUrl, fmtZecExact, typedAmountZat } from '../format'
 import { copyText } from '../clipboard'
 
 // "Add funds" is the easy side of a vault: receiving needs no key and no signature. The vault
@@ -313,7 +313,7 @@ export default function Receive() {
                   <span className={'rcv-hist-state' + (x.mined_height ? ' ok' : '')}>
                     {x.mined_height ? t('receive.txConfirmed', { h: x.mined_height }) : t('receive.txPending')}
                   </span>
-                  <a className="link" href={`https://mainnet.zcashexplorer.app/transactions/${x.txid}`} target="_blank" rel="noreferrer">{t('receive.viewTx')} ↗</a>
+                  <a className="link" href={explorerTxUrl(x.txid)} target="_blank" rel="noreferrer">{t('receive.viewTx')} ↗</a>
                 </div>
               )
             })}

@@ -8,7 +8,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { Secret, SentenceWithSecret, SECRET_MARK, Dialog } from '../components'
 import { PageHeader } from '../page'
 import { Identicon, seedForName } from '../avatar'
-import { fmtZecExact, fmtDateTime, expiryLabel } from '../format'
+import { explorerTxUrl, fmtZecExact, fmtDateTime, expiryLabel } from '../format'
 import CopyButton from '../CopyButton'
 import { settlementOf, isConfirmed } from '../settlement'
 import { estimatorOf, useFeeEstimate } from '../fee-estimate'
@@ -481,7 +481,7 @@ export default function Proposal() {
               <div className="p-meta mt">
                 <div>{t('proposal.txid')}</div>
                 <div className="mt-xs"><code>{p.txid}</code></div>
-                <div className="mt-xs"><a className="link" href={`https://mainnet.zcashexplorer.app/transactions/${p.txid}`} target="_blank" rel="noreferrer">{t('proposal.viewExplorer')}</a></div>
+                <div className="mt-xs"><a className="link" href={explorerTxUrl(p.txid)} target="_blank" rel="noreferrer">{t('proposal.viewExplorer')}</a></div>
                 {/* The signing evidence that produced this txid lives one screen away; point at it. */}
                 <div className="mt-xs"><Link className="link" to="/activity" state={{ tab: 'evidence', txid: p.txid }}>{t('proposal.viewEvidence')}</Link></div>
               </div>
