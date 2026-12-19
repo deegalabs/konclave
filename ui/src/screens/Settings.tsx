@@ -529,7 +529,7 @@ export default function Settings() {
               {/* The mode's name from the one map the creation form and the code check use (#1286):
                   never "Open", which is the badge of an unprotected vault, and never "No quorum",
                   since moving funds needs the quorum in both modes. */}
-              <span className="set-v">{t(GOV_LABEL_KEY[gov])}</span>
+              <span className="set-v">{t(GOV_LABEL_KEY[gov === 'quorum' ? 'quorum' : 'open'])}</span>
             </div>
           </div>
         </>
