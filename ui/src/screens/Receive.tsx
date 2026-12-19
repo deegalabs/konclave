@@ -63,7 +63,7 @@ function StatusBand({ status }: { status: DepositStatus }) {
     : stateText
   return (
     <>
-      <p className="visually-hidden rcv-status-live" role="status">{stateText}</p>
+      <p className="visually-hidden" role="status">{stateText}</p>
       {status.kind !== 'unknown' && <p className={`rcv-status ${status.kind}`}>{text}</p>}
     </>
   )
