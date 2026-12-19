@@ -146,7 +146,6 @@ describe('joining: a 13-digit PIN with a wrong check digit', () => {
 describe('the PIN fields: errors and the own PIN', () => {
   const GOOD = '1234 5678 9012 3'
   const BAD = '1234 5678 9012 4'
-  const enPe = (_pt: string, e: string) => e
 
   it('the error lines are in the page, as status regions, before there is anything to say', () => {
     render(<MemoryRouter><I18nProvider><NetVault embedded initialJoin /></I18nProvider></MemoryRouter>)
@@ -194,7 +193,7 @@ describe('the PIN fields: errors and the own PIN', () => {
   })
 
   it('the invite card shows the digits on "show" and announces them apart from the visible lines', () => {
-    render(<InviteCard code="0123456789ABCDEFGHJKMNPQRS" pin="1234567890123" pe={enPe} />)
+    render(<I18nProvider><InviteCard code="0123456789ABCDEFGHJKMNPQRS" pin="1234567890123" /></I18nProvider>)
     const note = () => Array.from(document.querySelectorAll('[role="status"].sr-only'))[0]!
     expect(note().textContent).toBe('')
     expect(document.body.textContent).not.toMatch(/1234 5678 9012 3/)
