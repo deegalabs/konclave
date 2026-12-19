@@ -21,7 +21,8 @@ const { default: Receive } = await import('./screens/Receive')
 const mount = () => render(<MemoryRouter><I18nProvider><Routes><Route element={<Outlet context={{ locked: false, unlockNonce: 0, live: true }} />}><Route path="/" element={<Receive />} /></Route></Routes></I18nProvider></MemoryRouter>)
 const fill = (s: string, vars: Record<string, number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]))
 const band = () => document.querySelector('.rcv-status')
-const live = () => document.querySelector('.rcv-status-live')
+// The band's hidden status is the only <p> live region on the screen (the copy notice is a <span>).
+const live = () => document.querySelector('p.visually-hidden[role="status"]')
 /** A sentence that must exist: a missing key would make `undefined` match an absent band. */
 const say = (dict: Record<string, string>, k: string): string => { const v = dict[k]; if (v === undefined) throw new Error(`no key ${k}`); return v }
 
