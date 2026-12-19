@@ -1,7 +1,7 @@
 // How far money coming into the vault has got (#310): the one answer Receive gives above the QR, to
 // "did it arrive, and can I use it?". Decided here, once, from the history, the balance and the
 // chain tip. It counts confirmations with the Dashboard's arithmetic (`confirmationsOf`); which
-// block each screen counts from is not yet one function (see the follow-up issue).
+// block each screen counts from is not yet one function (#1335).
 //
 // What the coordinator's wallet can tell, and what it cannot (#1333 review): it scans blocks and
 // never the mempool, and it stores the vault's own payment before it broadcasts it. So a row with
