@@ -38,7 +38,7 @@ const reason = () => card().querySelector('#payroll-block')
 async function line(address: string, value: string) {
   const to = (await screen.findAllByRole('combobox'))[0]!
   fireEvent.change(to, { target: { value: address } })
-  fireEvent.blur(to)
+  fireEvent.mouseDown(document.body) // leaves the field, as a click elsewhere does (payroll-row.dom.test.tsx)
   fireEvent.change(screen.getAllByLabelText(en('payroll.colValue'))[0]!, { target: { value } })
 }
 
@@ -65,9 +65,11 @@ describe('the reason Send is closed sits inside the card, beside the button (#12
     await waitFor(() => expectReasonInCard(en('payroll.blockEmpty')))
   })
 
-  it('a flagged line says to fix it', async () => {
+  it('a line flagged for its address says to fix it', async () => {
     render(<MemoryRouter><I18nProvider><NewPayroll /></I18nProvider></MemoryRouter>)
-    await line('not-an-address', '0.01')
+    await line('zs1' + 'q'.repeat(75), '0.01')
+    // Flagged for its address, not for an empty one: typed text that is not an address stays a search.
+    await waitFor(() => expect(document.querySelector('.plr-issue')?.textContent).toContain(en('payroll.cellSapling').split(' · ')[0]!))
     await waitFor(() => expectReasonInCard(en('payroll.errFixRows')))
   })
 

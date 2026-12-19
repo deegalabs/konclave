@@ -14,7 +14,7 @@ import { costZat } from '../proposal-cost'
 import { useT, useTr } from '../i18n'
 import { useToast } from '../toast'
 import {
-  previewPayroll, createPayroll, getSelectedVault, getBeneficiaries, getLedger, getProposals, getProposalDetail, getVault, health, classifyAddress, addressRefusal, humanError, IS_NET,
+  previewPayroll, createPayroll, getSelectedVault, getBeneficiaries, getLedger, getProposals, getProposalDetail, getVault, health, classifyAddress, addressRefusal, humanError, IS_NET, ACTING_KEYS,
   type Beneficiary, type Proposal, type PayrollLine,
 } from '../api'
 import { useProposer } from '../use-proposer'
@@ -412,6 +412,9 @@ export default function NewPayroll() {
   const nameIssue = name ? titleProblem(name) : null
   const nameMsg = nameIssue === 'long' ? t('payroll.errTitleTooLong', { max: PAYROLL_TITLE_MAX }) : nameIssue === 'chars' ? t('payroll.errTitleChars') : null
   const blockMsg = (() => {
+    // No proposer closes Send whatever the sheet says (#1214): the same sentence as the notice at
+    // the top of the page, which on a long sheet is out of view. While it is still asked, nothing.
+    if (acting && !acting.ok) return t(ACTING_KEYS[acting.why])
     if (nameMsg) return nameMsg
     // A flagged line disables the button too; say so here, where the button points, instead of
     // leaving a greyed button and a red line to find above it.
@@ -653,15 +656,18 @@ export default function NewPayroll() {
 
           <div className="plf-act">
             <button className="btn ok" onClick={submit} disabled={!canSubmit} aria-describedby={[walletBusy && block === 'balance-unknown' ? 'payroll-busy' : null, blockMsg ? 'payroll-block' : null].filter(Boolean).join(' ') || undefined}>{busy ? t('payroll.sending') : t('payroll.submitBtn')}</button>
-            {/* The reason Send is closed sits here, beside the button it describes, inside the
-                sticky card (#1214): after the card it fell below the fold on a long sheet. Each
-                region stays mounted and the sentence swaps inside it, so a screen reader hears the
-                block appear, change and clear. The busy one names the wallet's gate, which fails
-                closed like the payment screen's. */}
+            {proposer && <span className="plf-note">{tr('payroll.pvApprovalValue', { proposer })}</span>}
+          </div>
+
+          {/* The reason Send is closed, inside the sticky card, on its own row under the button
+              (#1214): after the card it fell below the fold on a long sheet, and beside the button
+              it widened that column and squeezed the document's. Each region stays mounted and the
+              sentence swaps inside it, so a screen reader hears the block appear, change and clear.
+              The busy one names the wallet's gate, which fails closed like the payment screen's. */}
+          <div className={'plf-whys' + (walletBusy || blockMsg || error ? '' : ' empty')}>
             <div role="status" id="payroll-busy">{walletBusy && <div className="hint plf-why">{t(bal ? 'wallet.busyKept' : 'wallet.busyBlocked')}</div>}</div>
             <div role="status" id="payroll-block">{blockMsg && <div className="hint warn plf-why">{blockMsg}</div>}</div>
             {error && <div className="hint err plf-why" role="alert">{error}</div>}
-            {proposer && <span className="plf-note">{tr('payroll.pvApprovalValue', { proposer })}</span>}
           </div>
 
           <div className="plf-rate">
