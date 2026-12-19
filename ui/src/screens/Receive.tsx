@@ -49,16 +49,24 @@ export function AddressNotice({ differs, missing, gate, id }: { differs: boolean
 }
 
 /** The answer to "did it arrive, and can I use it?", above the QR (#310). Nothing until there is
- *  something to say. A status, so a change is read out once when it happens. */
+ *  something to say. The visible sentence is not a live region: while money confirms it changes with
+ *  every block, and would be read out up to ten times while the member reads the address (the same
+ *  decision as `HistoryStatus`). A hidden status, mounted empty from the first render so its first
+ *  sentence is announced, holds the state's sentence without the count: it speaks only when the
+ *  state changes. */
 function StatusBand({ status }: { status: DepositStatus }) {
   const t = useT()
-  if (status.kind === 'unknown') return null
-  const text = status.kind === 'confirming'
-    ? status.confirmations === null
-      ? t(DEPOSIT_STATUS_KEY.confirmingUncounted)
-      : t(DEPOSIT_STATUS_KEY.confirming, { n: Math.min(status.confirmations, status.needed), of: status.needed })
-    : t(DEPOSIT_STATUS_KEY[status.kind])
-  return <p className={`rcv-status ${status.kind}`} role="status">{text}</p>
+  const stateText = status.kind === 'unknown' ? ''
+    : t(status.kind === 'confirming' ? DEPOSIT_STATUS_KEY.confirmingUncounted : DEPOSIT_STATUS_KEY[status.kind])
+  const text = status.kind === 'confirming' && status.confirmations !== null
+    ? t(DEPOSIT_STATUS_KEY.confirming, { n: status.confirmations, of: status.needed })
+    : stateText
+  return (
+    <>
+      <p className="visually-hidden rcv-status-live" role="status">{stateText}</p>
+      {status.kind !== 'unknown' && <p className={`rcv-status ${status.kind}`}>{text}</p>}
+    </>
+  )
 }
 
 /** Whether the on-chain history is being read right now, and when it last answered. The list fills in
@@ -118,7 +126,9 @@ export default function Receive() {
   // The vault's OWN broadcast txids (from the ledger). A history tx whose id is in here is a SENT
   // (outgoing) payment this vault made; anything else is a RECEIVED deposit. This gives direction
   // client-side, without needing the tool's per-tx amount/direction fields (#125 v2 slice).
-  const [sentIds, setSentIds] = useState<Set<string>>(new Set())
+  // `null` until the ledger answers: before that no row can be told from the vault's own payment,
+  // and the status band gives no count (#1333 review).
+  const [sentIds, setSentIds] = useState<Set<string> | null>(null)
 
   // One read for the first load and for every retry (two copies of it drift).
   const loadVault = async (first: boolean) => {
@@ -293,7 +303,7 @@ export default function Receive() {
         ) : (
           <div className="rcv-hist-list">
             {txs.map((x) => {
-              const sent = sentIds.has(x.txid)
+              const sent = sentIds?.has(x.txid) ?? false
               return (
                 <div className="rcv-hist-row" key={x.txid}>
                   <span className={'rcv-hist-dir ' + (sent ? 'out' : 'in')}>

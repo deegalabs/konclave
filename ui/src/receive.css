@@ -113,7 +113,7 @@
 .rcv-qr-off{display:grid; place-items:center; text-align:center; padding:16px}
 
 /* How far money coming in has got (#310): the first thing under the header, before the QR. Plain
-   text on a quiet surface; the confirming state is marked by its border, not by color alone. */
+   text on a quiet surface. The sentence carries the state; the color only accompanies it. */
 .rcv-status {
   margin: 0 0 18px;
   padding: 10px 14px;
@@ -124,5 +124,5 @@
   font-size: 14px;
   text-wrap: pretty;
 }
-.rcv-status.arriving, .rcv-status.confirming { border-left-color: var(--warn-strong, var(--warn)); }
+.rcv-status.confirming { border-left-color: var(--warn-strong, var(--warn)); }
 .rcv-status.ready { border-left-color: var(--success); }
