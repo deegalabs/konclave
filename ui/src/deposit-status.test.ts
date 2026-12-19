@@ -5,8 +5,8 @@ import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
 
 // #310: Receive answered "what is the address" and left "did it arrive, and can I use it?" to a list
-// of hex strings at the bottom. The answer is one state, decided once, from what the screen already
-// reads: the history, the balance and the chain tip.
+// of hex strings at the bottom. The answer is one state, decided once, from the history, the balance
+// and the chain tip.
 
 const tx = (txid: string, mined_height: number | null) => ({ txid, mined_height })
 const bal = (total: number, spendable: number, tip = 1_000) => ({ configured: true, total_zat: total, spendable_zat: spendable, chain_tip_height: tip })
@@ -48,6 +48,13 @@ describe('how far a deposit has got (#310)', () => {
     expect(depositStatus(bal(10, 0, 1_100), [tx('dep', 900)], new Set()))
       .toEqual({ kind: 'confirming', confirmations: null, needed: 10 })
     expect(confirmationsOf(999, 1_000)).toBeNull()
+  })
+
+  it('a deposit at exactly 10 confirmations gives no count, and at 9 it does', () => {
+    expect(depositStatus(bal(10, 4, 1_009), [tx('dep', 1_000)], new Set()))
+      .toEqual({ kind: 'confirming', confirmations: null, needed: 10 })
+    expect(depositStatus(bal(10, 4, 1_008), [tx('dep', 1_000)], new Set()))
+      .toEqual({ kind: 'confirming', confirmations: 9, needed: 10 })
   })
 
   it('a history with no transactions but a balance with funds says nothing rather than "nothing arrived"', () => {
