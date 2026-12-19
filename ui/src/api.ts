@@ -35,7 +35,7 @@ import { fmtZecExact, zatToZec, parseZecToZat } from './format'
 import type { FailureCode } from './background-session'
 import { listVaults, updateVaultMeta, recordChangeReceiver, vaultIsFinished } from './storage'
 import { readLocal, updateLocal, discardUnreadable, REFUSE } from './vault-local'
-import { getUnlockedShare, setUnlockedShare } from './session'
+import { getUnlockedShare, rewriteUnlockedShare } from './session'
 import { signGovernanceWrite, type WriteProof } from './device-key'
 import { ensureWasm } from './wasm-ready'
 import { decodeBundle } from './signing'
@@ -835,8 +835,7 @@ export async function renameSelf(
     // unlocked share's myName, so a stale name there makes it fail to light your seat (and fall back
     // to guessing the first seat). Patch it in place so presence stays correct after a rename.
     try {
-      const share = getUnlockedShare(id)
-      if (share && share.myName !== nm) setUnlockedShare(id, { ...share, myName: nm })
+      rewriteUnlockedShare(id, (s) => (s.myName === nm ? s : { ...s, myName: nm }))
     } catch { /* nothing unlocked this session - nothing to sync */ }
   }
   return res
@@ -856,8 +855,7 @@ export async function adoptSelfName(shown: string | null, name: string): Promise
   if (!nm) return { error: 'empty name' }
   try { await updateVaultMeta(id, { myName: nm }) } catch { /* record absent */ }
   try {
-    const share = getUnlockedShare(id)
-    if (share && share.myName !== nm) setUnlockedShare(id, { ...share, myName: nm })
+    rewriteUnlockedShare(id, (s) => (s.myName === nm ? s : { ...s, myName: nm }))
   } catch { /* nothing unlocked */ }
   return { ok: true }
 }
