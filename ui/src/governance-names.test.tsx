@@ -48,8 +48,9 @@ describe('the governance mode has one name per mode (#1286)', () => {
     const net = codeOf('./screens/NetVault.tsx')
     const settings = codeOf('./screens/Settings.tsx')
     expect(net).toMatch(/GOV_LABEL_KEY\.(quorum|open)|GOV_LABEL_KEY\[/)
-    expect(settings).toMatch(/GOV_LABEL_KEY\[gov\]/)
+    expect(settings).toMatch(/GOV_LABEL_KEY\[gov === 'quorum' \? 'quorum' : 'open'\]/)
     expect((net.match(/<CodeCheck\b[^>]*\bgovernance=\{/g) ?? []).length).toBe((net.match(/<CodeCheck\b/g) ?? []).length)
+    expect(net).toMatch(/setCode\(\{[^}]*governance: cer\.config\?\.g \?\? governanceRef\.current \}\)/)
     for (const src of [net, settings]) expect(src).not.toMatch(/'(net\.create\.open|net\.create\.quorumGated|settings\.govQuorum|set\.govNoQuorum|net\.create\.govOpenNote|net\.create\.govQuorumNote)'/)
   })
 
