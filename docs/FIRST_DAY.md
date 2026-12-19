@@ -66,13 +66,15 @@ replace a lost seat or change the members of an existing vault
 
 1. Open **Add funds**. If the app first shows a **Viewing code**, compare it as in section 1.
    Then the screen shows the vault's address (it starts with `u1`), a QR code and a payment link.
-2. Send ZEC to that address from any Zcash wallet. Receiving needs no approval and no signature.
+2. Send ZEC to that address from a shielded Zcash wallet; the app's docs list which ones, under
+   **Where to send from**. Receiving needs no approval and no signature.
 3. The address is shielded: amounts and parties are encrypted on the chain. New funds arrive
    shielded, and the balance appears after the vault syncs
    ([GUIDE.md, UC-3](GUIDE.md#uc-3---fund--receive)).
-4. Check the **Vault history** list on the same screen. A deposit shows as "received", first
-   as "pending" and then with its block number; it can take a few minutes to appear. It can be
-   spent a few blocks after it is mined.
+4. The line above the QR says how far money coming in has got: confirming, with how many of the
+   10 confirmations a deposit needs it has, then confirmed. A deposit shows in the **Vault history**
+   list only once it is in a block, which can take a few minutes, and it can be spent 10
+   confirmations later.
 
 Keep in mind who can read the vault's books: the members, and also our hosted coordinator, which
 holds the vault's viewing key and can see the balance, the payments, the amounts, the memos and
