@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { codeOf } from './source-scan'
+import { en } from './i18n/en'
+import { ptBR } from './i18n/pt-BR'
 import { deriveRoom, generateRoomPin, formatRoomPin, dammCheckDigit, pinCheckFails, pinIsLongEnough, pinNeedsPlainDigits, pinLengthNote, PIN_MESSAGES } from './net'
 
 afterEach(() => vi.restoreAllMocks())
@@ -123,9 +125,10 @@ describe('a PIN that looks like the digits but is not plain digits', () => {
   })
 
   it('has its own words', () => {
-    expect(PIN_MESSAGES.digits).toEqual({ en: 'Type only the digits of the PIN.', pt: 'Digite só os dígitos do PIN.' })
-    expect(PIN_MESSAGES.own13.en).toBe('A PIN of 13 digits must end in its check digit. Choose another length, or use the PIN the app made.')
-    expect(PIN_MESSAGES.own13.pt).toBe('Um PIN de 13 dígitos precisa terminar no dígito de conferência. Escolha outro tamanho, ou use o PIN que o app gerou.')
+    expect(en[PIN_MESSAGES.digits]).toBe('Type only the digits of the PIN.')
+    expect(ptBR[PIN_MESSAGES.digits]).toBe('Digite só os dígitos do PIN.')
+    expect(en[PIN_MESSAGES.own13]).toBe('A PIN of 13 digits must end in its check digit. Choose another length, or use the PIN the app made.')
+    expect(ptBR[PIN_MESSAGES.own13]).toBe('Um PIN de 13 dígitos precisa terminar no dígito de conferência. Escolha outro tamanho, ou use o PIN que o app gerou.')
   })
 })
 
