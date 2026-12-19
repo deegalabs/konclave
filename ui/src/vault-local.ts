@@ -33,6 +33,7 @@ export const VAULT_KEYS = {
   seen: { prefix: 'konclave.seen.', policy: 'plain' },
   status: { prefix: 'konclave.status.', policy: 'plain' },
   prf: { prefix: 'konclave.prf.', policy: 'plain' },
+  checked: { prefix: 'konclave.backupCheckedAt.', policy: 'plain' },
 } as const satisfies Record<string, { prefix: string; policy: Policy }>
 export type VaultKeyName = keyof typeof VAULT_KEYS
 /** The unkeyed lists of earlier versions: whose vault they belong to cannot be known, so they are only dropped. */

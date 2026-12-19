@@ -288,9 +288,9 @@ export const SECTIONS: Section[] = [
         k: 'p',
         t: {
           'pt-BR':
-            'Se alguém do grupo se sente à vontade com um terminal, dá para conferir que um backup está completo sem o Konclave: `node scripts/open-export.mjs <arquivo>` (precisa do Node.js e de uma cópia desse arquivo de script) pede a frase-senha e diz se a chave de visualização e o bloco de escaneamento estão dentro.',
+            'Para conferir um backup, abra **Ajustes > Chaves e cópia reserva > Conferir uma cópia**: ela abre o arquivo com a frase-senha, neste aparelho, e diz se ele restauraria este cofre. Se alguém do grupo se sente à vontade com um terminal, dá para conferir também sem o Konclave: `node scripts/open-export.mjs <arquivo>` (precisa do Node.js e de uma cópia desse arquivo de script) pede a frase-senha e diz se a chave de visualização e o bloco de escaneamento estão dentro.',
           en:
-            'If someone in the group is comfortable with a terminal, they can check that a backup is complete without Konclave: `node scripts/open-export.mjs <file>` (it needs Node.js and a copy of that one script file) asks for the passphrase and says whether the viewing key and the scan block are inside.',
+            'To check a backup, open **Settings > Keys and spare copy > Check a backup**: it opens the file with its passphrase, on this device, and says whether it would restore this vault. If someone in the group is comfortable with a terminal, they can also check it without Konclave: `node scripts/open-export.mjs <file>` (it needs Node.js and a copy of that one script file) asks for the passphrase and says whether the viewing key and the scan block are inside.',
         },
       },
       {
@@ -823,8 +823,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'p',
         t: {
-          'pt-BR': 'Um backup que você nunca abriu é uma suposição. Em qualquer computador com Node, baixe o `open-export.mjs` do repositório do Konclave (github.com/deegalabs/konclave, pasta `scripts`), coloque ao lado do seu arquivo e rode:',
-          en: 'A backup you have never opened is an assumption. On any computer with Node, download `open-export.mjs` from the Konclave repository (github.com/deegalabs/konclave, folder `scripts`), put it next to your file and run:',
+          'pt-BR': 'Um backup que você nunca abriu é uma suposição. No app, **Ajustes > Chaves e cópia reserva > Conferir uma cópia** abre o arquivo com a frase-senha, neste aparelho, e diz se ele restauraria este cofre. Para conferir sem o Konclave, em qualquer computador com Node, baixe o `open-export.mjs` do repositório do Konclave (github.com/deegalabs/konclave, pasta `scripts`), coloque ao lado do seu arquivo e rode:',
+          en: 'A backup you have never opened is an assumption. In the app, **Settings > Keys and spare copy > Check a backup** opens the file with its passphrase, on this device, and says whether it would restore this vault. To check it without Konclave, on any computer with Node, download `open-export.mjs` from the Konclave repository (github.com/deegalabs/konclave, folder `scripts`), put it next to your file and run:',
         },
       },
       { k: 'code', t: 'node open-export.mjs konclave-backup-<date>.konclave.json' },
