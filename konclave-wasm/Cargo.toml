@@ -73,9 +73,9 @@ hybrid = ["dep:xwing-box"]
 wasm-bindgen = "0.2"
 js-sys = "0.3"
 
-# The zcash crates above are released crates.io versions (no workspace [patch.crates-io], zero git
-# sources in Cargo.lock); they stay in sync with konclave-signer / the engine so the v2 PCZT parses
-# byte-exact.
+# The zcash crates above are at crates.io's versions; since v0.27.2 the librustzcash ones among them
+# come from git at one full rev through the workspace [patch.crates-io] (NU8, see the root
+# Cargo.toml). They stay in sync with konclave-signer / the engine so the v2 PCZT parses byte-exact.
 
 [dev-dependencies]
 # Fixtures for the action bound's reader tests (`tests/support`): bundles made with orchard's public

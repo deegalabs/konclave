@@ -254,9 +254,9 @@ export const SECTIONS: Section[] = [
         items: [
           {
             'pt-BR':
-              '**Compare a impressão.** Todo membro deve ver o mesmo código curto. Se o código de alguém for diferente, essa pessoa não está neste cofre. O código confirma que vocês estão no mesmo cofre, não quem é cada membro: confira também com cada pessoa que ela entrou, e que o cofre tem tantos membros quanto pessoas. O código fica de novo em **Ajustes**.',
+              '**Compare a impressão do cofre.** Todo membro deve ver o mesmo código curto. Se o código de alguém for diferente, essa pessoa não está neste cofre. O código confirma que vocês estão no mesmo cofre, não quem é cada membro: confira também com cada pessoa que ela entrou, e que o cofre tem tantos membros quanto pessoas. O código fica de novo em **Ajustes**.',
             en:
-              '**Compare the fingerprint.** Every member should see the same short code. If one person’s code differs, that person is not in this vault. The code confirms you are all in the same vault, not who each member is, so also check with each person that they joined, and that the vault has as many members as there are people. You can find the code again in **Settings**.',
+              '**Compare the vault fingerprint.** Every member should see the same short code. If one person’s code differs, that person is not in this vault. The code confirms you are all in the same vault, not who each member is, so also check with each person that they joined, and that the vault has as many members as there are people. You can find the code again in **Settings**.',
           },
           {
             'pt-BR':
@@ -991,8 +991,8 @@ export const SECTIONS: Section[] = [
             en: '**5.** The vault appears under **On this device**, tagged **Shared**, already unlocked. Press its card to go in. From now on, this device opens the vault with the passphrase you just typed.',
           },
           {
-            'pt-BR': '**6.** Confira que é o mesmo cofre: em Ajustes, na seção **Este cofre**, leia o código da linha **Impressão** para outro membro. Os dois devem ver o mesmo código.',
-            en: '**6.** Check it is the same vault: in Settings, in the section **This vault**, read the code on the **Fingerprint** row to another member. You should both see the same code.',
+            'pt-BR': '**6.** Confira que é o mesmo cofre: em Ajustes, na seção **Este cofre**, leia o código da linha **Impressão do cofre** para outro membro. Os dois devem ver o mesmo código.',
+            en: '**6.** Check it is the same vault: in Settings, in the section **This vault**, read the code on the **Vault fingerprint** row to another member. You should both see the same code.',
           },
           {
             'pt-BR': '**7.** Opcional: em Ajustes, em **Acesso neste aparelho**, toque de novo em **Criar passkey**. A passkey nunca vai junto na exportação.',

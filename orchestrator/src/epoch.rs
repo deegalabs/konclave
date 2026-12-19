@@ -14,8 +14,9 @@
 //!   transaction dead because of an upgrade at all.
 //!
 //! On mainnet's table the latest row is NU8 (A = 3,685,000, ZIP 280), after NU7 (3,543,405). The pinned
-//! crates do not know NU8, so the first two act: the hold before A, and the branch check refuses the
-//! engine's NU7 build from A. The boot check keeps the cap off (see `read_engine_activation`).
+//! crates know NU8 (librustzcash 39f34953), so the hold pauses payments just before A and an engine
+//! built from them makes NU8 transactions from A, which the branch check lets through; an engine that
+//! still builds NU7 from A is refused. The boot check keeps the cap off (see `read_engine_activation`).
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,7 +53,7 @@ pub fn k_blocks(spacing_s: i64) -> u32 {
 /// What a member is told (drafts: the in-app wording is Daniel's to approve). Each is short enough
 /// for the screen to show verbatim, and carries the `epoch` reason so the app words it itself.
 pub const HOLD_TEXT: &str =
-    "the network is upgrading; payments are paused and resume once the coordinator is updated for it";
+    "the network is about to upgrade; payments are paused until just before the upgrade block";
 pub const CROSSING_HOLD_TEXT: &str =
     "this payment moves funds between pools and would be held by the network across the upgrade; send it after the upgrade";
 pub const NOT_UPDATED_TEXT: &str = "the coordinator has not been updated for the network upgrade";
@@ -278,9 +279,9 @@ pub const ENGINE_ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_
 
 /// Ask the engine for the next upgrade's activation height: `konclave-signer next-upgrade`, which
 /// prints `{"activation_height": <number|null>}`. The engine that runs today has no such command,
-/// and any failure to answer reads as "reports none": the cap stays off. (The command arrives with
-/// the engine move that carries a crate that knows the height, #638 commit 2: until then THIS commit
-/// alone does not turn the epoch cap on.) Run with no stdin and a deadline: a command that hangs
+/// and any failure to answer reads as "reports none": the cap stays off. (The command was planned
+/// for the engine move that carries a crate that knows the height, #638 commit 2. The move to the NU8
+/// backport (v0.27.2) adds no such command on purpose, so the cap stays off after it too.) Run with no stdin and a deadline: a command that hangs
 /// must not hold the coordinator's boot.
 ///
 /// TODO(#638, NU7 row PR): the table and the engine are two copies of OUR pinned constant, not an
@@ -629,12 +630,14 @@ mod tests {
     }
 
     #[test]
-    fn the_hold_text_ties_the_end_of_the_pause_to_the_coordinator_not_the_block() {
-        // Past the upgrade block, a coordinator still on the old crates refuses every build
-        // (not_updated), so "once the upgrade block is mined" would be false.
+    fn the_hold_text_says_the_pause_ends_just_before_the_upgrade_block() {
+        // The hold runs from A-192 to A-2; at A-1 a build is allowed again, and past A a coordinator
+        // on old crates answers not_updated with its own text. So the hold names neither the mined
+        // block nor the coordinator, only where the pause ends.
         assert!(!HOLD_TEXT.contains("upgrade block is mined"), "{HOLD_TEXT}");
+        assert!(!HOLD_TEXT.contains("coordinator"), "{HOLD_TEXT}");
         assert!(
-            HOLD_TEXT.contains("once the coordinator is updated"),
+            HOLD_TEXT.contains("paused until just before the upgrade block"),
             "{HOLD_TEXT}"
         );
     }

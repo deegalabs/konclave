@@ -1,6 +1,7 @@
 import { Letterhead } from '../components'
 import { useState } from 'react'
 import { copyText } from '../clipboard'
+import { blockchairTxUrl, explorerTxUrl } from '../format'
 import { useI18n, useT } from '../i18n'
 import { useToast } from '../toast'
 import { PROOF_RECORD_URL, PROOF_TXS, proofOriginCounts } from '../proof-record'
@@ -24,9 +25,6 @@ import '../proof.css'
 // the table in docs/PROOF.md, and no count is written on this screen or in its comments.
 
 type Locale = 'pt-BR' | 'en'
-
-const explorerZec = (txid: string) => `https://mainnet.zcashexplorer.app/transactions/${txid}`
-const explorerBlockchair = (txid: string) => `https://blockchair.com/zcash/transaction/${txid}`
 
 const TXT = {
   'pt-BR': {
@@ -156,12 +154,12 @@ export default function Proof() {
                   </div>
 
                   <div className="proof-links">
-                    <a className="proof-link" href={explorerZec(t.txid)} target="_blank" rel="noreferrer noopener">
+                    <a className="proof-link" href={explorerTxUrl(t.txid)} target="_blank" rel="noreferrer noopener">
                       {T.openZec}
                     </a>
                     <a
                       className="proof-link"
-                      href={explorerBlockchair(t.txid)}
+                      href={blockchairTxUrl(t.txid)}
                       target="_blank"
                       rel="noreferrer noopener"
                     >
