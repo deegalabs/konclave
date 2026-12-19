@@ -12,7 +12,7 @@ import { codeOf } from './source-scan'
 
 const CHECK = { en: 'check code', pt: 'código de conferência' }
 const render = (pe: (pt: string, en: string) => string) => renderToStaticMarkup(
-  <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={2} total={3} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} pe={pe} /></I18nProvider>,
+  <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={2} total={3} governance="quorum" mySeat={1} onConfirm={() => {}} onMismatch={() => {}} pe={pe} /></I18nProvider>,
 )
 
 describe('the one-off code is the check code (#1286)', () => {

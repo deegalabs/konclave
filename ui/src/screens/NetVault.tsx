@@ -57,6 +57,7 @@ import '../net.css'
 import { CREATION_PROTOCOL, creationVerdict } from '../creation-protocol'
 import { CREATE_DEVICE_CAP, noMarginWarning } from '../create-rule'
 import { WALLET_BUSY } from '../helper'
+import { GOV_LABEL_KEY, GOV_NOTE_KEY } from '../governance-words'
 import { HostNotice } from '../HostNotice'
 
 // The konclave.xyz network, made visible: two (or three) browser contexts create ONE vault by
@@ -244,7 +245,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
     ;(ownPin ? ownInputRef.current : newPinRef.current)?.focus()
   }, [ownPin])
   // The code the members compare before anything secret is sent, and the names it was computed over.
-  const [code, setCode] = useState<{ code: string; names: string[]; quorum: number; total: number; mySeat: number; vaultName: string } | null>(null)
+  const [code, setCode] = useState<{ code: string; names: string[]; quorum: number; total: number; mySeat: number; vaultName: string; governance: Governance } | null>(null)
   // After round 3: the members who have not yet proven they finished, and whether it is taking long.
   const [waiting, setWaiting] = useState<string[]>([])
   const [slowFinish, setSlowFinish] = useState(false)
@@ -749,7 +750,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
           // People take time to read a code to each other: the watchdog waits for them.
           if (ceremonyTimerRef.current) clearTimeout(ceremonyTimerRef.current)
           // The rule shown beside the code is the config the code was computed over, kept with it (#1282).
-          setCode({ code: c, names, quorum: cer.config?.t ?? 0, total: cer.config?.n ?? 0, mySeat: cer.mySeat, vaultName: cer.config?.vn ?? '' })
+          setCode({ code: c, names, quorum: cer.config?.t ?? 0, total: cer.config?.n ?? 0, mySeat: cer.mySeat, vaultName: cer.config?.vn ?? '', governance: cer.config?.g ?? governanceRef.current })
           setPhase('confirm')
         }
         ceremonyRef.current = cer
@@ -1246,17 +1247,15 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
                     <button type="button" role="radio" aria-checked={governance === 'quorum'}
                       className={'cv-segbtn' + (governance === 'quorum' ? ' on' : '')}
                       onClick={() => { setGovernance('quorum'); governanceRef.current = 'quorum' }}>
-                      {tt('net.create.quorumGated')}
+                      {tt(GOV_LABEL_KEY.quorum)}
                     </button>
                     <button type="button" role="radio" aria-checked={governance === 'open'}
                       className={'cv-segbtn' + (governance === 'open' ? ' on' : '')}
                       onClick={() => { setGovernance('open'); governanceRef.current = 'open' }}>
-                      {tt('net.create.open')}
+                      {tt(GOV_LABEL_KEY.open)}
                     </button>
                   </div>
-                  <span className="cv-govnote">{governance === 'quorum'
-                    ? tt('net.create.govQuorumNote')
-                    : tt('net.create.govOpenNote')}</span>
+                  <span className="cv-govnote">{tt(GOV_NOTE_KEY[governance])}</span>
                 </div>
 
               </>
@@ -1601,7 +1600,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
           </>
         )}
         {phase === 'confirm' && code && (
-          <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
+          <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} governance={code.governance} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
         )}
         {phase === 'dkg' && (
           <div className="cv-loading" role="status">
@@ -1725,7 +1724,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         </>
       )}
       {phase === 'confirm' && code && (
-        <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
+        <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} governance={code.governance} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
       )}
       {phase === 'dkg' && <h1 className="net-h1">{tt('net.creating.title')}</h1>}
       {phase === 'done' && <h1 className="net-h1">{tt('net.done.title')}</h1>}

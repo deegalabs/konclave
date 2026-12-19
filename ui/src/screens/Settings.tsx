@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { GOV_LABEL_KEY } from '../governance-words'
 import { useToast } from '../toast'
 import { copyText } from '../clipboard'
 import { Skeleton, SkeletonDetail } from '../skeleton'
@@ -525,10 +526,10 @@ export default function Settings() {
           <div className="set-list">
             <div className="set-row">
               <span className="set-k">{t('settings.governance')}<Hint>{t('settings.govNote')}</Hint></span>
-              {/* "Aberto" already means "anyone with the link reads your books" on the vault list.
-                  One word, two meanings, on adjacent screens - so the governance one is renamed.
-                  And an absent field is "no record", never an asserted policy. */}
-              <span className="set-v">{gov === 'quorum' ? t('settings.govQuorum') : t('set.govNoQuorum')}</span>
+              {/* The mode's name from the one map the creation form and the code check use (#1286):
+                  never "Open", which is the badge of an unprotected vault, and never "No quorum",
+                  since moving funds needs the quorum in both modes. */}
+              <span className="set-v">{t(GOV_LABEL_KEY[gov === 'quorum' ? 'quorum' : 'open'])}</span>
             </div>
           </div>
         </>
