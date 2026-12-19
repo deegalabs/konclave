@@ -21,6 +21,7 @@ const { default: Receive } = await import('./screens/Receive')
 const mount = () => render(<MemoryRouter><I18nProvider><Routes><Route element={<Outlet context={{ locked: false, unlockNonce: 0, live: true }} />}><Route path="/" element={<Receive />} /></Route></Routes></I18nProvider></MemoryRouter>)
 const fill = (s: string, vars: Record<string, number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]))
 const band = () => document.querySelector('.rcv-status')
+const live = () => document.querySelector('.rcv-status-live')
 /** A sentence that must exist: a missing key would make `undefined` match an absent band. */
 const say = (dict: Record<string, string>, k: string): string => { const v = dict[k]; if (v === undefined) throw new Error(`no key ${k}`); return v }
 
@@ -37,19 +38,19 @@ describe('Receive says how far a deposit has got, above the QR (#310)', () => {
       await waitFor(() => expect(band()?.textContent).toBe(fill(say(dict, 'receive.statusConfirming'), { n: 3, of: 10 })))
       const qr = document.querySelector('.rcv-grid')!
       expect(band()!.compareDocumentPosition(qr) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-      expect(band()!.getAttribute('role')).toBe('status')
+      // The visible sentence changes with every block, so it is not a live region: a hidden one
+      // announces only a change of state, without the count (#1333 review, point 3).
+      expect(band()!.getAttribute('role')).toBeNull()
+      await waitFor(() => expect(live()?.textContent).toBe(say(dict, 'receive.statusConfirmingUncounted')))
     })
 
-    it(`${lang}: empty, arriving and ready each say their sentence`, async () => {
+    it(`${lang}: empty and ready each say their sentence`, async () => {
       localStorage.setItem('konclave.locale', lang)
       readBalance.mockResolvedValue({ configured: true, total_zat: 0, spendable_zat: 0, chain_tip_height: 1_000 })
       readTransactions.mockResolvedValue([])
       mount()
       await waitFor(() => expect(band()?.textContent).toBe(say(dict, 'receive.statusEmpty')))
-      cleanup()
-      readTransactions.mockResolvedValue([{ txid: 'cd'.repeat(32), mined_height: null }])
-      mount()
-      await waitFor(() => expect(band()?.textContent).toBe(say(dict, 'receive.statusArriving')))
+      expect(live()?.textContent).toBe(say(dict, 'receive.statusEmpty'))
       cleanup()
       readBalance.mockResolvedValue({ configured: true, total_zat: 10, spendable_zat: 10, chain_tip_height: 1_000 })
       readTransactions.mockResolvedValue([{ txid: 'ef'.repeat(32), mined_height: 900 }])
@@ -57,6 +58,16 @@ describe('Receive says how far a deposit has got, above the QR (#310)', () => {
       await waitFor(() => expect(band()?.textContent).toBe(say(dict, 'receive.statusReady')))
     })
   }
+
+  it('the live region is there, empty, before anything is read, so its first sentence is announced', async () => {
+    localStorage.setItem('konclave.locale', 'en')
+    readTransactions.mockReturnValue(new Promise(() => {}))
+    readBalance.mockReturnValue(new Promise(() => {}))
+    mount()
+    await screen.findByText(dictEn['receive.historyTitle']!)
+    expect(live()?.getAttribute('role')).toBe('status')
+    expect(live()?.textContent).toBe('')
+  })
 
   it('nothing read: no band', async () => {
     localStorage.setItem('konclave.locale', 'en')

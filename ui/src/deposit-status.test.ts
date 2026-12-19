@@ -21,12 +21,37 @@ describe('how far a deposit has got (#310)', () => {
     expect(depositStatus(bal(0, 0), [], new Set())).toEqual({ kind: 'empty' })
   })
 
-  it('a received transaction not yet in a block is on its way, before anything else', () => {
-    expect(depositStatus(bal(5, 5), [tx('in', null), tx('old', 900)], new Set())).toEqual({ kind: 'arriving' })
+  // The coordinator's wallet scans blocks, never the mempool, and stores the vault's own payment
+  // before it broadcasts it: a row with no block is almost always the vault's payment, and a deposit
+  // shows only once it is mined. So no row with no block is called a deposit on its way (#1333
+  // review; telling received from sent is #125).
+  it('a row with no block is never said to be a deposit on its way', () => {
+    expect(depositStatus(bal(5, 5), [tx('x', null), tx('old', 900)], new Set())).toEqual({ kind: 'ready' })
+    expect(depositStatus(bal(10, 4, 1_003), [tx('x', null), tx('a', 1_000)], new Set()))
+      .toEqual({ kind: 'confirming', confirmations: 4, needed: 10 })
+    expect(DEPOSIT_STATUS_KEY).not.toHaveProperty('arriving')
   })
 
-  it("the vault's own payment not yet in a block is not a deposit", () => {
-    expect(depositStatus(bal(5, 5), [tx('out', null)], new Set(['out']))).toEqual({ kind: 'ready' })
+  it("the vault's own payment gives no count: its change needs 3, not 10", () => {
+    expect(depositStatus(bal(10, 4, 1_100), [tx('out', 1_099), tx('dep', 900)], new Set(['out'])))
+      .toEqual({ kind: 'confirming', confirmations: null, needed: 10 })
+    expect(depositStatus(bal(10, 4, 1_100), [tx('out', null), tx('dep', 900)], new Set(['out'])))
+      .toEqual({ kind: 'confirming', confirmations: null, needed: 10 })
+  })
+
+  it('until the ledger answers, no row can be told from the vault\'s own payment: no count', () => {
+    expect(depositStatus(bal(10, 4, 1_003), [tx('a', 1_000)], null))
+      .toEqual({ kind: 'confirming', confirmations: null, needed: 10 })
+  })
+
+  it('past the confirmations a deposit needs, the wait is not confirmations: no count', () => {
+    expect(depositStatus(bal(10, 0, 1_100), [tx('dep', 900)], new Set()))
+      .toEqual({ kind: 'confirming', confirmations: null, needed: 10 })
+    expect(confirmationsOf(999, 1_000)).toBeNull()
+  })
+
+  it('a history with no transactions but a balance with funds says nothing rather than "nothing arrived"', () => {
+    expect(depositStatus(bal(5, 5), [], new Set())).toEqual({ kind: 'unknown' })
   })
 
   it('money on the chain and not yet spendable is confirming, counted from the newest block', () => {
