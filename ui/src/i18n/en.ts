@@ -53,6 +53,7 @@ export const en: Record<string, string> = {
   'toast.vaultRemoved': '{name} removed from this device.',
   'toast.copyFailed': 'Could not copy. Select the text and copy it by hand.',
   'error.insufficient': 'The vault does not have enough balance for this amount (including the network fee).',
+  'error.sendUnclear': 'The app lost contact with the vault while sending. The payment may have reached the network; check the vault\'s history before you send it again.',
   'error.ceremony': 'The send could not be completed. Check your connection and try again in a moment; nothing was sent.',
   'error.share': 'One of the key shares failed to sign. Make sure the quorum members are available.',
   'error.expired': 'The proposal has expired. Create a new one.',
