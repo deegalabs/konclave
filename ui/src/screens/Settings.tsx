@@ -22,6 +22,7 @@ import { buildVaultBackup, incompleteNotices } from '../build-backup'
 import { ReleaseCheck } from '../release-check'
 import { sealAgain, stillInClear } from '../vault-local'
 import { getVault, health, shortAddr, deleteVault, IS_NET, type Vault } from '../api'
+import { vaultNetwork } from '../TestAmounts'
 import { getSelectedVault, pinnedAnswer, refusalKey, shownVault } from '../shown-vault'
 import { listVaults, type Governance, type VaultPublic } from '../storage'
 import { removeVaultFromDevice, clearVaultTraces } from '../remove-vault'
@@ -333,7 +334,7 @@ export default function Settings() {
   // The quorum as `getVault` gives it: the device's own record first, the server's answer only without one.
   const thr = vault?.threshold ?? 2
   const n = vault?.total ?? 3
-  const network = (vault as unknown as { network?: string } | null)?.network
+  const network = vaultNetwork(vault)
 
   // Two worlds, one control (#426). On the web the vault lives in THIS browser, so removing it is a
   // local delete - the record carries the sealed share, so dropping it gives up this device's ability

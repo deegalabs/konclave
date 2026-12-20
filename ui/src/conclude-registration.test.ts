@@ -40,7 +40,19 @@ vi.mock('./helper', async (orig) => ({
   },
 }))
 vi.mock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage')>()), listVaults: h.listVaults, updateVaultMeta: h.updateVaultMeta }))
-vi.mock('./session', async (orig) => ({ ...(await orig<typeof import('./session')>()), getUnlockedShare: h.getUnlockedShare, setUnlockedShare: h.setUnlockedShare }))
+vi.mock('./session', async (orig) => ({
+  ...(await orig<typeof import('./session')>()),
+  getUnlockedShare: h.getUnlockedShare,
+  setUnlockedShare: h.setUnlockedShare,
+  // The session's own rule (rewrite only what is held) is tested against the real session in
+  // session-rewrite.test.ts; here it writes through the stand-ins above.
+  rewriteUnlockedShare: (id: string, f: (v: unknown) => unknown) => {
+    const v = h.getUnlockedShare(id)
+    if (!v) return false
+    h.setUnlockedShare(id, f(v))
+    return true
+  },
+}))
 vi.mock('./vault-receivers', () => ({ adoptVaultReceivers: h.adopt }))
 vi.mock('./pin-digest', () => ({ ownPkpDigest: async () => h.digest }))
 vi.mock('./device-registration', () => ({ registerThisDevice: h.registerThisDevice }))

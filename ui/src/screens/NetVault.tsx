@@ -2,6 +2,7 @@ import { stopCreation } from '../stop-creation'
 import { CodeFirst } from './CodeFirst'
 import { ensureWasm } from '../wasm-ready'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { TestAmountsConfirm, useTestAmountsGate } from '../TestAmounts'
 import { proposalsReadable, type HostedState, type NetPhase } from '../net-proposals'
 import { Link, useNavigate } from 'react-router-dom'
 import { setSelectedVault, getSelectedVault, shortAddr } from '../api'
@@ -219,6 +220,10 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
   const [t, setT] = useState(2)
   const [showJoin, setShowJoin] = useState(!!initialJoin) // Join door opens straight into the join screen
   const [createStep, setCreateStep] = useState<1 | 2>(1) // create form is a 2-step flow (name -> rule)
+  // Test amounts only (TestAmounts.tsx): every form that starts or joins a vault shows the same box,
+  // and begin() refuses while it is unticked, so no button can skip it. Never stored: it is unticked
+  // again whenever the member changes form or step.
+  const { ok: testOk, setOk: setTestOk, okRef: testOkRef } = useTestAmountsGate(`${createStep}:${showJoin}`)
   const [advOpen, setAdvOpen] = useState(false) // governance behind an Advanced disclosure (the PIN is required, outside it)
   const [vaultName, setVaultName] = useState('') // user-given vault name (create modal)
   const vaultNameRef = useRef('') // read at register time (after DKG), avoids a stale closure
@@ -710,6 +715,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
   const begin = useCallback(
     async (asRole: 'create' | 'join', code: string, total: number, threshold: number, pin: string) => {
       if (startGuardRef.current) return
+      if (!testOkRef.current) return
       // A quorum the signing library would refuse never reaches the room (#589): the creator's
       // steppers cannot build one, but a hand-made call or an older client could.
       if (asRole === 'create' && !quorumIsPossible(threshold, total)) {
@@ -1129,11 +1135,13 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
           <span className="cv-govnote" id="cv-join-pin-note">{joinNote ? tt('net.join.pinShort', { n: joinNote }) : ''}</span>
           <PinErr id="cv-join-pin-err" text={joinProblem ? pe(joinProblem.pt, joinProblem.en) : ''} pe={pe} />
         </div>
+        <TestAmountsConfirm id="cv-join-testonly" checked={testOk} onChange={setTestOk} />
         {(() => {
           const missing = [
             !myName.trim() && tt('net.join.yourName'),
             !parseInvite(joinCode) && tt('net.join.theInvite'),
             !pinIsLongEnough(pin) && tt('net.join.theRoomPin'),
+            !testOk && tt('testAmounts.missingItem'),
           ].filter(Boolean) as string[]
           // Always in the page, emptied when nothing is missing: a live region inserted together with
           // its text is often not announced.
@@ -1143,7 +1151,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             </p>
           )
         })()}
-        <button className="rd-enter primary cv-primary" aria-describedby="cv-join-why" disabled={!myName.trim() || !parseInvite(joinCode) || !pinIsLongEnough(pin) || joinProblem !== null}
+        <button className="rd-enter primary cv-primary" aria-describedby="cv-join-why" disabled={!myName.trim() || !parseInvite(joinCode) || !pinIsLongEnough(pin) || joinProblem !== null || !testOk}
           onClick={() => { setRole('join'); void begin('join', parseInvite(joinCode)!, n, t, pin) }}>
           {tt('net.join.joinTheVault')}
         </button>
@@ -1278,7 +1286,9 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
               </button>
             </div>
 
-            <button className="rd-enter primary cv-primary" aria-describedby="cv-create-pin-help" disabled={!createPinOk}
+            <TestAmountsConfirm id="cv-create-testonly" checked={testOk} onChange={setTestOk} />
+            <p className="cv-govnote" id="cv-create-testonly-why" role="status">{testOk ? '' : tt('testAmounts.tickToStart')}</p>
+            <button className="rd-enter primary cv-primary" aria-describedby="cv-create-pin-help cv-create-testonly-why" disabled={!createPinOk || !testOk}
               onClick={() => { setRole('create'); setPin(createPin); void begin('create', newInviteCode(), n, t, createPin) }}>
               {tt('net.create.generateInvite')}
             </button>
@@ -1295,6 +1305,8 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         <p className="net-lead">{ttr('net.idle.lead')}</p>
         <p className="net-lead" style={{ fontSize: '.85rem', opacity: 0.8 }}>{ttr('net.idle.purpose')}</p>
 
+        <TestAmountsConfirm id="net-testonly" checked={testOk} onChange={setTestOk} />
+        <p className="cv-govnote" id="net-testonly-why" role="status">{testOk ? '' : tt('testAmounts.tickToStart')}</p>
         <div className="net-cards">
           <div className="net-card">
             <h3>{tt('net.idle.createTitle')}</h3>
@@ -1333,8 +1345,8 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             </button>
             <button
               className="net-btn primary"
-              aria-describedby="net-create-pin-hint"
-              disabled={!createPinOk}
+              aria-describedby="net-create-pin-hint net-testonly-why"
+              disabled={!createPinOk || !testOk}
               onClick={() => { setRole('create'); setPin(createPin); void begin('create', newInviteCode(), n, t, createPin) }}
             >
               {tt('net.idle.generateInvite')}
@@ -1360,8 +1372,8 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             <PinErr id="net-join-pin-err" text={joinProblem ? pe(joinProblem.pt, joinProblem.en) : ''} pe={pe} />
             <button
               className="net-btn"
-              aria-describedby="net-join-pin-hint"
-              disabled={!parseInvite(joinCode) || !pinIsLongEnough(pin) || joinProblem !== null}
+              aria-describedby="net-join-pin-hint net-testonly-why"
+              disabled={!parseInvite(joinCode) || !pinIsLongEnough(pin) || joinProblem !== null || !testOk}
               onClick={() => { setRole('join'); void begin('join', parseInvite(joinCode)!, n, t, pin) }}
             >
               {tt('net.idle.joinBtn')}

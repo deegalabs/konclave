@@ -88,7 +88,7 @@ pub struct SendConfig {
     /// never as a number: the builder reads the table.
     ///
     /// `serde(skip)`: only code sets it (`helper::send_config_for`), never a ceremony file. That is also
-    /// what makes `orchestrate_send` (the local bridge and the CLI, with no chain tip to guard against)
+    /// what makes `orchestrate_send_untracked` (the CLI, with no chain tip to guard against)
     /// legacy-only BY CONSTRUCTION: a config read from JSON always carries `false`.
     #[serde(skip)]
     pub zip2009_permitted: bool,
@@ -470,17 +470,54 @@ fn private_work_file(what: &str) -> Result<crate::secrets::PrivateOutPath, ToolE
     })
 }
 
-/// Run the full spend. On `dry_run` it stops after producing a signed PCZT and does not broadcast it.
-/// Nothing the run wrote stays on disk when it returns, so no signed transaction is left behind.
+/// Build, prove and sign with the local shares of `approvers`, and stop: nothing is broadcast. The
+/// dry run of the local bridge. Nothing the run wrote stays on disk when it returns, so no signed
+/// transaction is left behind.
+pub fn rehearse_send(
+    sc: &SendConfig,
+    plan: &SpendPlan,
+    approvers: &[String],
+) -> Result<SendOutcome, ToolError> {
+    let signed = prepare_local(sc, plan, approvers)?;
+    Ok(SendOutcome {
+        txid: None,
+        sighash: signed.sighash().to_string(),
+        signatures: signed.signatures().to_vec(),
+    })
+}
+
+/// The operator's command line: run the full spend and, unless `dry_run`, broadcast it with NO attempt
+/// record (there is no proposal to record it against). A proposal is sent through
+/// [`crate::send_record`] instead.
 ///
 /// Handles multi-note spends: a transaction may consume several input notes, each a real
 /// Orchard spend needing its own FROST signature (one ceremony round per randomizer).
-pub fn orchestrate_send(
+pub fn orchestrate_send_untracked(
     sc: &SendConfig,
     plan: &SpendPlan,
     approvers: &[String],
     dry_run: bool,
 ) -> Result<SendOutcome, ToolError> {
+    if dry_run {
+        return rehearse_send(sc, plan, approvers);
+    }
+    let signed = prepare_local(sc, plan, approvers)?;
+    let txid = broadcast_signed(sc, &signed)?;
+    Ok(SendOutcome {
+        txid: Some(txid),
+        sighash: signed.sighash().to_string(),
+        signatures: signed.signatures().to_vec(),
+    })
+}
+
+/// Build, prove and sign with the local shares of `approvers`, and stop BEFORE the broadcast. The
+/// local bridge sends a proposal through [`crate::send_record`] with this as its preparation, so a
+/// proposal's transaction leaves only after its attempt is on record.
+pub(crate) fn prepare_local(
+    sc: &SendConfig,
+    plan: &SpendPlan,
+    approvers: &[String],
+) -> Result<SignedSend, ToolError> {
     std::fs::create_dir_all(&sc.work_dir).map_err(ToolError::Io)?;
 
     // 5-D.3: the signing set is WHO APPROVED. Resolve the first `threshold` approvers to
@@ -597,19 +634,12 @@ pub fn orchestrate_send(
     let tx3_path = tx3_file.path().to_string_lossy().into_owned();
     signer::inject(&sc.konclave_signer, &tx2_path, &tx3_path, &signatures)?;
 
-    // 7) broadcast - unless this is a dry-run.
-    let txid = if dry_run {
-        None
-    } else {
-        let tx3 = std::fs::read(&tx3_path).map_err(ToolError::Io)?;
-        Some(broadcast_bytes(sc, &tx3)?)
-    };
-
-    Ok(SendOutcome {
-        txid,
-        sighash: sighash_hex,
-        signatures: signatures.iter().map(|(_, s)| hex_encode(s)).collect(),
-    })
+    // 7) describe it from the signed bytes. The broadcast is the caller's step.
+    SignedSend::describe(
+        &tx3_path,
+        &input.sighash,
+        signatures.iter().map(|(_, s)| hex_encode(s)).collect(),
+    )
 }
 
 /// A transaction that is built, proven and signed by the quorum, and not yet broadcast.
@@ -617,7 +647,8 @@ pub fn orchestrate_send(
 /// This is the seam between "signed" and "on the network". Its fields are private and nothing outside
 /// this module can build one, so the only way to broadcast a signed transaction is to hold one of
 /// these, and the only callers that take one are [`crate::send_record`] (which records the attempt
-/// first) and [`net_orchestrate_send_untracked`] (the operator's command line, which has no proposal).
+/// first, for the coordinator and the local bridge) and the operator's command line
+/// ([`orchestrate_send_untracked`], [`net_orchestrate_send_untracked`]), which has no proposal.
 #[derive(Clone)]
 pub struct SignedSend {
     txid: String,
@@ -707,8 +738,9 @@ impl SignedSend {
     }
 }
 
-/// Broadcast a signed transaction and return the txid the tool reports. `pub(crate)`: callers outside
-/// this crate cannot broadcast except through a path that records the attempt first.
+/// Broadcast a signed transaction and return the txid the tool reports. `pub(crate)`: outside this
+/// crate a transaction is broadcast only through the send record or through the two `_untracked`
+/// functions of the operator's command line, whose names say they keep no record.
 pub(crate) fn broadcast_signed(sc: &SendConfig, signed: &SignedSend) -> Result<String, ToolError> {
     broadcast_bytes(sc, &signed.tx3)
 }
@@ -1836,7 +1868,7 @@ mod tests {
             value_zat: 1000,
             memo: None,
         };
-        let out = orchestrate_send(&sc, &plan, &["ana".to_string()], true);
+        let out = rehearse_send(&sc, &plan, &["ana".to_string()]);
         assert_eq!(out.is_err(), fail_inject, "{out:?}");
         if let Ok(out) = out {
             assert!(out.txid.is_none(), "a dry run broadcasts nothing");
@@ -2753,7 +2785,7 @@ mod tests {
     }
 
     /// A ceremony file cannot turn the fee permission on: the fields are not read from JSON. So
-    /// `orchestrate_send` (no tip, no guard) can only ever build at the legacy fee, and nothing in
+    /// `orchestrate_send_untracked` (no tip, no guard) can only ever build at the legacy fee, and nothing in
     /// production code but the coordinator's own `send_config_for` assigns them.
     #[test]
     fn a_ceremony_file_cannot_grant_the_fee_permission() {

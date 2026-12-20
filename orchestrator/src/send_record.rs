@@ -305,6 +305,45 @@ pub(crate) trait SendSteps {
     }
 }
 
+// What a screen shows when a send did not finish cleanly. The web app turns any error it reads into
+// a message by keywords (`humanError`, ui/src/api.ts), and several keywords - "connection", "refused",
+// "timed out", "expired", "share", "signature" - become "nothing was sent". These cases are exactly
+// where the sender cannot say that, so the wording avoids every one of them and stays under the 140
+// characters the screen shows verbatim. The coordinator and the local bridge both answer with these.
+pub const UNSETTLED_TEXT: &str =
+    "an earlier attempt to send this payment is not settled; it may already be on the network, do not retry yet";
+pub const BROADCAST_TEXT: &str =
+    "the payment may or may not have reached the network; do not retry yet, check the vault's history first";
+pub const RECORD_TEXT: &str =
+    "this send could not be recorded, so nothing was sent; ask the operator to check its storage";
+
+/// The proposal a send is for, as [`send_with`] needs it: which vault and proposal its record is
+/// filed under, the state it reads now, and how a payment is recorded as made. The hosted
+/// coordinator's proposal and the local bridge's are two of these, so both go through one order.
+pub(crate) trait SendTarget {
+    fn vault_id(&self) -> &str;
+    fn proposal_id(&self) -> &str;
+    /// `"ready"`, `"sent"`, or any other state's name.
+    fn state(&self) -> String;
+    /// Record the payment as made with `txid`. Returns what could not be written.
+    fn mark_sent(self, vaults_dir: &Path, a: &Attempt, txid: &str) -> Vec<String>;
+}
+
+impl SendTarget for HelperProposal {
+    fn vault_id(&self) -> &str {
+        &self.vault_id
+    }
+    fn proposal_id(&self) -> &str {
+        &self.id
+    }
+    fn state(&self) -> String {
+        self.state.clone()
+    }
+    fn mark_sent(self, vaults_dir: &Path, a: &Attempt, txid: &str) -> Vec<String> {
+        mark_mined(vaults_dir, self, a, txid)
+    }
+}
+
 /// What a send ended in. The coordinator maps this to a status and a text in one place.
 #[derive(Debug)]
 pub enum SendResult<R> {
@@ -399,17 +438,17 @@ pub fn send_proposal<R>(
 ///    funding), which run before any room opens.
 /// 4. The volume is checked able to hold a record, then `prepare`, then the record, then the
 ///    broadcast. If the record cannot be written, nothing is broadcast.
-pub(crate) fn send_with<S: SendSteps, R>(
+pub(crate) fn send_with<S: SendSteps, P: SendTarget, R>(
     vaults_dir: &Path,
-    p: HelperProposal,
+    p: P,
     steps: &S,
-    preflight: impl FnOnce(&HelperProposal) -> Result<(), R>,
+    preflight: impl FnOnce(&P) -> Result<(), R>,
 ) -> SendResult<R> {
-    let vault = p.vault_id.clone();
-    let id = p.id.clone();
+    let vault = p.vault_id().to_string();
+    let id = p.proposal_id().to_string();
 
-    if p.state == "sent" {
-        return SendResult::NotReady { state: p.state };
+    if p.state() == "sent" {
+        return SendResult::NotReady { state: p.state() };
     }
 
     match load_attempt(vaults_dir, &vault, &id) {
@@ -456,7 +495,7 @@ pub(crate) fn send_with<S: SendSteps, R>(
                     // Told "your approval stands" only while the proposal is still ready: one that
                     // expired in the meantime falls to the state check below, as a dead attempt
                     // always did.
-                    if by_epoch && p.state == "ready" {
+                    if by_epoch && p.state() == "ready" {
                         log(
                             &vault,
                             &id,
@@ -486,8 +525,8 @@ pub(crate) fn send_with<S: SendSteps, R>(
         }
     }
 
-    if p.state != "ready" {
-        return SendResult::NotReady { state: p.state };
+    if p.state() != "ready" {
+        return SendResult::NotReady { state: p.state() };
     }
     if let Err(r) = preflight(&p) {
         return SendResult::Refused(r);
@@ -575,7 +614,7 @@ pub(crate) fn send_with<S: SendSteps, R>(
     };
 
     // The same function that settles a payment found mined: trail first, then the proposal.
-    problems.extend(mark_mined(vaults_dir, p, &attempt, &txid));
+    problems.extend(p.mark_sent(vaults_dir, &attempt, &txid));
     let record_error = if problems.is_empty() {
         None
     } else {
@@ -642,14 +681,14 @@ fn mark_mined(vaults_dir: &Path, mut p: HelperProposal, a: &Attempt, txid: &str)
 }
 
 /// An earlier attempt was found mined during a send: settle the proposal as `sent`.
-fn settle_as_sent<R>(
+fn settle_as_sent<P: SendTarget, R>(
     vaults_dir: &Path,
-    p: HelperProposal,
+    p: P,
     a: &Attempt,
     view: &WalletView,
 ) -> SendResult<R> {
     let txid = mined_txid(a, &view.mined).unwrap_or(&a.txid).to_string();
-    let problems = mark_mined(vaults_dir, p, a, &txid);
+    let problems = p.mark_sent(vaults_dir, a, &txid);
     SendResult::AlreadySent {
         txid,
         record_error: if problems.is_empty() {
@@ -1979,24 +2018,40 @@ mod tests {
             found.sort();
             found
         };
-        // `send.rs`: ONE call into the failover broadcast, which both paths (`send_proposal` and the
-        // operator's command line, local bridge included) go through. `lightclient.rs`: the one
+        // `send.rs`: ONE call into the failover broadcast, which every send goes through (the
+        // coordinator's and the local bridge's, both through `send_with`, and the operator's
+        // command line). `lightclient.rs`: the one
         // single-attempt call, made by that broadcast alone. This file names the calls only inside
         // this test, assembled from parts.
         let call = ["lightclient", "::broadcast("].concat();
         assert_eq!(scan(&call), vec![("send.rs".to_string(), 1)]);
         let call = ["pczt", "::send_on("].concat();
         assert_eq!(scan(&call), vec![("lightclient.rs".to_string(), 1)]);
-        // `send.rs`: the definition, the operator wrapper and the test that pins the bytes it hands
-        // the tool. `send_record.rs`: the live step `send_with` calls after the record exists.
+        // `send.rs`: the definition, the operator's two command-line sends and the test that pins
+        // the bytes it hands the tool. `send_record.rs` and `server.rs`: the coordinator's and the
+        // local bridge's step, each called by `send_with` only after the record exists.
         let call = ["broadcast", "_signed("].concat();
         assert_eq!(
             scan(&call),
             vec![
-                ("send.rs".to_string(), 3),
-                ("send_record.rs".to_string(), 1)
+                ("send.rs".to_string(), 4),
+                ("send_record.rs".to_string(), 1),
+                ("server.rs".to_string(), 1)
             ]
         );
+        // The sends that keep no record are named, imported or called (an alias included) from the
+        // operator's command line only, and the scan must find them there.
+        for f in ["orchestrate_send", "net_orchestrate_send"] {
+            let name = [f, "_untracked"].concat();
+            let found = scan(&name);
+            assert!(
+                !found.is_empty()
+                    && found
+                        .iter()
+                        .all(|(file, _)| file == "send.rs" || file == "main.rs"),
+                "{name} {found:?}"
+            );
+        }
     }
 
     #[test]
