@@ -10,7 +10,7 @@ import { getSelectedVault, getLedger, type Proposal } from '../api'
 import { proposalName } from '../proposal-name'
 import { vaultCeremonies, type CeremonyRecord } from '../helper'
 import { useVaultReadable } from '../vault-readable'
-import { fmtDate, fmtZec, shortAddr } from '../format'
+import { explorerTxUrl, fmtDate, fmtZec, shortAddr } from '../format'
 import { useLoading } from '../loading'
 
 /**
@@ -122,7 +122,7 @@ export default function Ceremonies({ embedded = false }: { embedded?: boolean })
             {c.txid ? (
               <div className="cer-receipt">
                 <code className="cer-txid">{shortAddr(c.txid, 10, 8)}</code>
-                <a className="link" href={`https://mainnet.zcashexplorer.app/transactions/${c.txid}`} target="_blank" rel="noreferrer">{t('ceremonies.viewOnChain')} ↗</a>
+                <a className="link" href={explorerTxUrl(c.txid)} target="_blank" rel="noreferrer">{t('ceremonies.viewOnChain')} ↗</a>
               </div>
             ) : (
               <div className="hint dim">{t('ceremonies.dryRunNote')}</div>

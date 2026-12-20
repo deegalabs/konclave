@@ -102,7 +102,7 @@ export default function Vaults() {
     setPrfMiss(null)
     try {
       const r = await unlockWithPasskey(row.v.id)
-      if (r !== 'unlocked') { if (r !== 'no-wrap') setPrfMiss(r); return }
+      if (r !== 'unlocked') { if (r !== 'no-wrap' && r !== 'removed') setPrfMiss(r); return }
       setUnlocking(null)
       nav('/dashboard')
     } finally {

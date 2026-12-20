@@ -156,6 +156,12 @@ export function explorerTxUrl(txid: string): string {
   return `https://mainnet.zcashexplorer.app/transactions/${txid}`
 }
 
+/** The second, independent explorer's page for a transaction, which the proof page offers beside the
+ *  first (#1201). Kept here with it, so the app writes no explorer address anywhere else. */
+export function blockchairTxUrl(txid: string): string {
+  return `https://blockchair.com/zcash/transaction/${txid}`
+}
+
 export const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 /** Pure: encode the first bytes of a digest as a 9-char code grouped 3-3-3 (≈45 bits).

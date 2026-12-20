@@ -792,7 +792,7 @@ pub(crate) const SENDING: &str = "Sending transaction...";
 /// The whole thing stops at [`BROADCAST_TOTAL`]. When no server accepted it and any attempt was stopped
 /// at the deadline, the error says the transaction may have reached the network: an attempt that timed out may
 /// have been received, and the attempt record the caller keeps is what a later settle reads.
-pub fn broadcast(
+pub(crate) fn broadcast(
     devtool: &Path,
     wallet_dir: &str,
     servers: &Servers,
@@ -1858,8 +1858,8 @@ mod tests {
         let prod = send.split("\n#[cfg(test)]\nmod tests").next().unwrap();
         assert_eq!(
             prod.matches("broadcast_bytes(sc,").count(),
-            2,
-            "both send paths use the one function"
+            1,
+            "every send path goes through `broadcast_signed`"
         );
     }
 
