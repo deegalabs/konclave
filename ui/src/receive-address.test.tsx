@@ -58,9 +58,10 @@ describe('the screens take the address from getVault and say what they know befo
     expect(receive.replaceAll("'receive.address'", '')).not.toMatch(/netGetVault|\.address\b/)
   })
 
+  // The address warning stays first; the deposit status (#310) and the test-amounts notice follow it, before the QR.
   it('Add funds puts the notice right under the header, and no QR, copy or note without an address', () => {
     expect(receive).toMatch(
-      /<PageHeader title=\{t\('receive\.title'\)\} subtitle=\{address \? t\('receive\.lead'\) : undefined\} \/>\s*<AddressNotice differs=\{!!vault\.served_address_differs\} missing=\{!address\} gate=\{vault\.address_gate\} id=\{noticeId\} \/>\s*\{vault\.address_gate === 'compare' && \([\s\S]{0,420}?\)\}\s*\{compareErr && \(\s*<p className="unlock-err" role="alert">\{compareErr\}<\/p>\s*\)\}\s*(?:(?:\{\s*(?:\/\*[^*]*\*\/)?\s*\}\s*)?\{!isTestnetVault\(vault\) && <TestAmountsNotice \/>\}\s*)?\{address && \(\s*<div className="rcv-grid">/,
+      /<PageHeader title=\{t\('receive\.title'\)\} subtitle=\{address \? t\('receive\.lead'\) : undefined\} \/>\s*<AddressNotice differs=\{!!vault\.served_address_differs\} missing=\{!address\} gate=\{vault\.address_gate\} id=\{noticeId\} \/>\s*\{vault\.address_gate === 'compare' && \([\s\S]{0,420}?\)\}\s*\{compareErr && \(\s*<p className="unlock-err" role="alert">\{compareErr\}<\/p>\s*\)\}\s*<StatusBand status=\{status\} \/>\s*(?:(?:\{\s*(?:\/\*[^*]*\*\/)?\s*\}\s*)?\{!isTestnetVault\(vault\) && <TestAmountsNotice \/>\}\s*)?\{address && \(\s*<div className="rcv-grid">/,
     )
     expect(receive).toMatch(/\{address && <p className="rcv-note">\{t\('receive\.note'\)\}<\/p>\}/)
   })
