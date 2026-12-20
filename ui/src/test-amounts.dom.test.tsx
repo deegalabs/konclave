@@ -106,6 +106,11 @@ describe('the notice by the balance', () => {
     // daira's pronoun is ze (ZIP 0): the text names hir and uses no pronoun
     const item = (text.match(/\*\*Test amounts only\.\*\*[^"]*/) ?? [''])[0] + (text.match(/\*\*Só valores de teste\.\*\*[^"]*/) ?? [''])[0]
     expect(item).toContain('Daira-Emma Hopwood')
+    // the notice is on mainnet vaults only, and the pt names no gender
+    expect(item).toContain('So every mainnet vault shows this notice')
+    expect(item).toContain('Por isso cada cofre de mainnet mostra esse aviso')
+    expect(item).toContain('uma das pessoas que escreveram a especificação')
+    expect(item).not.toMatch(/autoras|autora\b/)
     expect(item).not.toMatch(/\b(she|her|hers)\b/i)
     expect(item).not.toMatch(/\b(ela|dela)\b/i)
     expect(text).not.toMatch(/supports ZIP 2005|suporte a recuperação|planned change|mudança planejada/)

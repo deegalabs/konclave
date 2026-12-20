@@ -1,4 +1,4 @@
-- **Every vault says it is for test amounts only, and nobody starts or joins one without saying so
+- **Every mainnet vault says it is for test amounts only, and nobody starts or joins one without saying so
   too.** One of the authors of the Zcash protocol specification strongly recommends against any
   further deployment of this kind of vault: funds still in one when Zcash deploys its interim
   post-quantum protocol, or when the Ironwood pool is frozen in an emergency, will likely be frozen

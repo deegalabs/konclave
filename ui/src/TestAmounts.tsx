@@ -5,7 +5,7 @@ import { useT } from './i18n'
 // This kind of vault is not expected to keep its funds when Zcash deploys its interim post-quantum protocol: a
 // Zcash protocol designer wrote, on pqzcash#49 (2026-12-20), that funds still in one when that
 // protocol is deployed, or when the Ironwood pool is frozen in an emergency, "will likely be
-// frozen". So every vault says so on its Dashboard and where it receives, and nobody starts or joins
+// frozen". So every mainnet vault says so on its Dashboard and where it receives, and nobody starts or joins
 // one without ticking that it is for test amounts. A limit, never a capability claim (ADR-0013).
 
 /** The vault's network as its record carries it, or undefined when the record does not say.
