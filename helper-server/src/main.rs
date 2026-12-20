@@ -1654,17 +1654,9 @@ fn not_ready_resp(state: &str) -> Resp {
     )
 }
 
-// What the screen shows when a send did not finish cleanly. The web app turns any error it reads into
-// a message by keywords (`humanError`, ui/src/api.ts), and several keywords - "connection", "refused",
-// "timed out", "expired", "share", "signature" - become "nothing was sent". These cases are exactly
-// where the coordinator cannot say that, so the wording avoids every one of them and stays under the
-// 140 characters the screen shows verbatim. `send_error_texts_stay_clear_of_the_screens_keywords` pins it.
-const UNSETTLED_TEXT: &str =
-    "an earlier attempt to send this payment is not settled; it may already be on the network, do not retry yet";
-const BROADCAST_TEXT: &str =
-    "the payment may or may not have reached the network; do not retry yet, check the vault's history first";
-const RECORD_TEXT: &str =
-    "the coordinator could not record this send, so nothing was sent; ask the operator to check its storage";
+// What the screen shows when a send did not finish cleanly: one set of texts for every path that
+// sends, kept where the send record is. `send_error_texts_stay_clear_of_the_screens_keywords` pins it.
+use orchestrator::send_record::{BROADCAST_TEXT, RECORD_TEXT, UNSETTLED_TEXT};
 
 /// The one place a send's result becomes a status and a body.
 fn send_result_resp(result: SendResult<Resp>) -> Resp {
