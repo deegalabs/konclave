@@ -31,6 +31,7 @@ async function toInvite(page: import('@playwright/test').Page) {
   await page.locator('#cv-join-name').fill('Bia')
   await page.locator('#cv-join-invite').fill('0123456789ABCDEFGHJKMNPQRS')
   await page.locator('#cv-join-pin').fill('482193')
+  await page.getByRole('checkbox', { name: /test amounts only/i }).check()
   await page.getByRole('button', { name: /join the vault/i }).click()
   await expect(page.locator('.cv-cancel')).toBeVisible()
 }
@@ -117,6 +118,10 @@ test('a member joins only with a name and the PIN', async ({ page }) => {
   await page.locator('#cv-join-name').fill('   ')
   await expect(join).toBeDisabled()
   await page.locator('#cv-join-name').fill('Bia')
+  // and that the vault is for test amounts only, asked of every member who joins
+  await expect(join).toBeDisabled()
+  await expect(page.locator('#cv-join-why')).toContainText(/test amounts/i)
+  await page.getByRole('checkbox', { name: /test amounts only/i }).check()
   await expect(join).toBeEnabled()
 })
 
@@ -141,6 +146,7 @@ test('join: a short PIN keeps Join disabled and says why', async ({ page }) => {
   await page.goto('/#/vaults?join=0123456789ABCDEFGHJKMNPQRS')
   const join = page.getByRole('button', { name: /join the vault/i })
   await page.locator('#cv-join-name').fill('Bia')
+  await page.getByRole('checkbox', { name: /test amounts only/i }).check()
   for (const pin of ['48219', '      ', '48219     ', '\t48219\n']) {
     await page.locator('#cv-join-pin').fill(pin)
     await expect(join, `pin ${JSON.stringify(pin)}`).toBeDisabled()
@@ -159,6 +165,7 @@ test('create: a short PIN keeps Generate invite disabled', async ({ page }) => {
   await page.locator('#cv-create-name').fill('Ana')
   await page.locator('.create-card button.cv-primary').first().click()
   const gen = page.getByRole('button', { name: /generate invite/i })
+  await page.getByRole('checkbox', { name: /test amounts only/i }).check()
   // The app's own PIN is the default; a PIN of the member's own is the exception under the minimum.
   await page.getByRole('button', { name: /choose my own pin instead/i }).click()
   for (const pin of ['48219', '      ', '48219     ']) {
@@ -178,6 +185,10 @@ test('create: the app makes the PIN, so Generate invite is enabled without typin
   await page.locator('#cv-create-name').fill('Ana')
   await page.locator('.create-card button.cv-primary').first().click()
   await expect(page.locator('#cv-create-pin-made [aria-hidden]')).toHaveText(/^\d{4} \d{4} \d{4} \d$/)
+  // Enabled without typing, once the member confirms the vault is for test amounts only.
+  await expect(page.getByRole('button', { name: /generate invite/i })).toBeDisabled()
+  await expect(page.getByRole('button', { name: /generate invite/i })).toHaveAccessibleDescription(/test amounts/i)
+  await page.getByRole('checkbox', { name: /test amounts only/i }).check()
   await expect(page.getByRole('button', { name: /generate invite/i })).toBeEnabled()
   await expect(page.locator('#cv-create-pin')).toHaveCount(0)
 })

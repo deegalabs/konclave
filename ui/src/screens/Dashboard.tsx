@@ -17,6 +17,7 @@ import { participation } from '../participation'
 import { monthShort } from '../period'
 import { usdEnabled, setUsdEnabled, cachedRate, rateIsStale, fetchRate, zecToUsd, type Rate } from '../price'
 import { CONFIRMATIONS_UNTRUSTED, getSelectedVault, mySeat } from '../api'
+import { TestAmountsNotice, isTestnetVault } from '../TestAmounts'
 import { proposalName } from '../proposal-name'
 import { WALLET_BUSY } from '../helper'
 import { approvalsShown, countedNames } from '../stance'
@@ -413,6 +414,9 @@ export default function Dashboard() {
         {secured === false && (
           <BannerWarn>{t('dashboard.openBanner')}</BannerWarn>
         )}
+
+        {/* Test amounts only (TestAmounts.tsx): on every vault not known to be testnet, by its balance. */}
+        {!isTestnetVault(vault) && <TestAmountsNotice />}
 
         {/* #821, #588: this device's seat is not registered (refused, or no answer), so it cannot
             sign or vote from here. Shown, not only logged, with a Try again. */}

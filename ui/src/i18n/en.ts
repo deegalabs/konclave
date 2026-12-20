@@ -283,6 +283,12 @@ export const en: Record<string, string> = {
   'dashboard.evictionBackup': "Keep your backup somewhere only you can reach, so a wipe costs you an import and not your seat.",
   'dashboard.evictionCta': "Back up this vault",
   'dashboard.openBanner': 'Open vault: anyone with the link can read this vault (balance, history, members) through the server. The blockchain itself stays encrypted. Protecting it means re-creating the vault and moving the funds with a signed send; not automatic.',
+  // Test amounts only (pqzcash#49): the standing notice, the box before a vault starts, and its reason in the missing list.
+  'testAmounts.notice': 'Funds in this kind of vault will likely be frozen at Zcash\u2019s post-quantum upgrade, or earlier in an emergency freeze. Keep only amounts the members can afford to lose.',
+  'testAmounts.why': 'Why',
+  'testAmounts.confirm': 'I understand this vault is for test amounts only. Funds still in it at Zcash\u2019s post-quantum upgrade, or at an earlier emergency freeze, will likely be frozen.',
+  'testAmounts.missingItem': 'the test amounts confirmation',
+  'testAmounts.tickToStart': 'Tick the test amounts confirmation to continue.',
   'dashboard.securedNote': 'Private vault: a leaked link opens neither the books nor the signing room.',
   'vaults.membersCount': '{n} members',
   'vaults.receive': 'receive',
