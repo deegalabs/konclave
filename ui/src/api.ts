@@ -35,7 +35,7 @@ import { fmtZecExact, zatToZec, parseZecToZat } from './format'
 import type { FailureCode } from './background-session'
 import { listVaults, updateVaultMeta, recordChangeReceiver, vaultIsFinished } from './storage'
 import { readLocal, updateLocal, discardUnreadable, REFUSE } from './vault-local'
-import { getUnlockedShare, setUnlockedShare } from './session'
+import { getUnlockedShare, rewriteUnlockedShare } from './session'
 import { signGovernanceWrite, type WriteProof } from './device-key'
 import { ensureWasm } from './wasm-ready'
 import { decodeBundle } from './signing'
@@ -705,7 +705,12 @@ export function tooLargeText(t: TFn, tl: TooLarge): string {
   return tl.plan === 'payroll' ? t('error.tooLargePayroll', vars) : t('error.tooLargePayment', vars)
 }
 
+/** A real send whose answer never came back: it may have reached the network. */
+export const SEND_UNCLEAR = 'send unclear'
+
 export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: TooLarge): string {
+  // Before every rule that reads the detail: a real send with no answer has its own wording.
+  if (error === SEND_UNCLEAR) return t('error.sendUnclear')
   // #821. Before every rule that reads text: the counts are the message, and its detail must never be
   // mistaken for another refusal.
   if (tooLarge) return tooLargeText(t, tooLarge)
@@ -835,8 +840,7 @@ export async function renameSelf(
     // unlocked share's myName, so a stale name there makes it fail to light your seat (and fall back
     // to guessing the first seat). Patch it in place so presence stays correct after a rename.
     try {
-      const share = getUnlockedShare(id)
-      if (share && share.myName !== nm) setUnlockedShare(id, { ...share, myName: nm })
+      rewriteUnlockedShare(id, (s) => (s.myName === nm ? s : { ...s, myName: nm }))
     } catch { /* nothing unlocked this session - nothing to sync */ }
   }
   return res
@@ -856,8 +860,7 @@ export async function adoptSelfName(shown: string | null, name: string): Promise
   if (!nm) return { error: 'empty name' }
   try { await updateVaultMeta(id, { myName: nm }) } catch { /* record absent */ }
   try {
-    const share = getUnlockedShare(id)
-    if (share && share.myName !== nm) setUnlockedShare(id, { ...share, myName: nm })
+    rewriteUnlockedShare(id, (s) => (s.myName === nm ? s : { ...s, myName: nm }))
   } catch { /* nothing unlocked */ }
   return { ok: true }
 }
@@ -1262,9 +1265,10 @@ export async function sendProposal(id: string, dryRun: boolean): Promise<SendRes
     }
     return { ok: false, error: (data.error as string) ?? `HTTP ${res.status}`, detail: data.detail as string }
   } catch (e) {
-    // A network drop mid-broadcast must never dump a raw exception at the user. 'send failed'
-    // is matched by humanError -> a calm, human message; the raw cause stays in detail for logs.
-    return { ok: false, error: 'send failed', detail: String(e) }
+    // A network drop must never dump a raw exception at the user; the raw cause stays in detail for
+    // logs. A real send with no answer has its own wording; humanError reads 'send unclear' before
+    // any other rule.
+    return { ok: false, error: dryRun ? 'send failed' : SEND_UNCLEAR, detail: String(e) }
   }
 }
 

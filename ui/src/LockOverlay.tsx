@@ -66,7 +66,7 @@ export default function LockOverlay({ vaultId, vaultName, src, onUnlocked, onCan
       if (r === 'unlocked') { onUnlocked(); return }
       // Quiet, and pointing at the field that IS on screen. Saying nothing at all was the old
       // behaviour and it read as broken: a minute of "waiting", then the same locked dialog.
-      if (r !== 'no-wrap') setPrfMiss(r)
+      if (r !== 'no-wrap' && r !== 'removed') setPrfMiss(r)
     } finally {
       setPrfBusy(false)
     }

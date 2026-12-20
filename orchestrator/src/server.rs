@@ -1716,9 +1716,7 @@ struct SendReq {
 /// unless `dry_run`, broadcast. On a real send the proposal transitions Ready→Sent with
 /// the txid recorded. This moves real funds; the caller (UI) confirms explicitly first.
 fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
-    use crate::proposal::Proposal;
-    use crate::send::orchestrate_send;
-    use std::collections::BTreeSet;
+    use crate::send::rehearse_send;
 
     // A body that is empty, does not parse, or leaves `dry_run` out is refused and nothing
     // is sent. A default here would turn a malformed dry run into a real send.
@@ -1740,7 +1738,7 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
         );
     };
 
-    let mut store = match open_store(cfg) {
+    let store = match open_store(cfg) {
         Ok(s) => s,
         Err(r) => return r,
     };
@@ -1754,14 +1752,10 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
             )
         }
     };
-    if rec.state != crate::proposal::ProposalState::Ready {
-        return Response::json(
-            409,
-            &serde_json::json!({
-                "error": "not ready",
-                "detail": format!("the proposal is {:?}; only a proposal that reached quorum (Ready) can be sent", rec.state)
-            }),
-        );
+    // A real send checks the state inside `send_with`, AFTER it settles any earlier attempt: a
+    // payment that went out may read another state by now.
+    if dry_run && rec.state != crate::proposal::ProposalState::Ready {
+        return not_ready(&format!("{:?}", rec.state));
     }
     // Vault-binding guard: this server drives ONE ceremony, configured for a single vault
     // (sc.group). A proposal from a DIFFERENT vault must never be signed from the configured
@@ -1835,62 +1829,203 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
         }
     };
 
-    // 5-D.3: the ceremony signs with the shares of WHO APPROVED (rec.approvals).
-    let outcome = orchestrate_send(sc, &plan, &rec.approvals, dry_run);
-    let outcome = match outcome {
-        Ok(o) => o,
-        Err(e) => {
+    if !dry_run {
+        return send_for_real(cfg, sc, store, rec, &plan);
+    }
+
+    // 5-D.3: the ceremony signs with the shares of WHO APPROVED (rec.approvals). A dry run signs and
+    // stops: nothing leaves, so nothing is recorded.
+    match rehearse_send(sc, &plan, &rec.approvals) {
+        Ok(outcome) => Response::json(
+            200,
+            &serde_json::json!({
+                "dry_run": true, "sighash": outcome.sighash
+            }),
+        ),
+        Err(e) => Response::json(
+            502,
+            &serde_json::json!({"error": "send failed", "detail": e.to_string()}),
+        ),
+    }
+}
+
+fn not_ready(state: &str) -> Response {
+    Response::json(
+        409,
+        &serde_json::json!({
+            "error": "not ready",
+            "detail": format!("the proposal is {state}; only a proposal that reached quorum (Ready) can be sent")
+        }),
+    )
+}
+
+/// Where the bridge keeps its send records: beside its database, one directory per vault.
+fn send_records_dir(cfg: &Config) -> PathBuf {
+    PathBuf::from(format!("{}.sends", cfg.db_path))
+}
+
+/// The bridge's engine steps: the ceremony with this device's shares, then the broadcast. Driven only
+/// by [`crate::send_record::send_with`], which records the attempt between the two.
+struct BridgeSend<'a> {
+    sc: &'a crate::send::SendConfig,
+    plan: &'a crate::send::SpendPlan,
+    approvers: &'a [String],
+    records: &'a Path,
+    vault: &'a str,
+}
+
+impl crate::send_record::SendSteps for BridgeSend<'_> {
+    fn prepare(&self) -> Result<crate::send::SignedSend, crate::tools::ToolError> {
+        crate::send::prepare_local(self.sc, self.plan, self.approvers)
+    }
+    fn broadcast(
+        &self,
+        signed: &crate::send::SignedSend,
+    ) -> Result<String, crate::tools::ToolError> {
+        crate::send::broadcast_signed(self.sc, signed)
+    }
+    fn settle_wallet(&self) -> Result<crate::helper::WalletView, crate::tools::ToolError> {
+        crate::helper::settle_wallet(
+            &self.sc.devtool,
+            &self.sc.wallet_dir,
+            &self.sc.lightwalletd,
+            self.records,
+            self.vault,
+            crate::helper::now_secs,
+        )
+    }
+    /// The bridge builds with no expiry hold (`epoch.rs`), so an attempt is never judged dead by the
+    /// epoch rule here: only by the chain or its expiry.
+    fn epoch_rules(&self) -> (konclave_seal::epochs::Table, bool) {
+        (konclave_seal::epochs::MAINNET, false)
+    }
+}
+
+/// A bridge proposal as the send record sees it. Its records are filed under a file-safe form of the
+/// vault id.
+struct BridgeTarget<'a> {
+    store: &'a mut Store,
+    rec: ProposalRecord,
+    vault: String,
+}
+
+impl crate::send_record::SendTarget for BridgeTarget<'_> {
+    fn vault_id(&self) -> &str {
+        &self.vault
+    }
+    fn proposal_id(&self) -> &str {
+        &self.rec.id
+    }
+    fn state(&self) -> String {
+        use crate::proposal::ProposalState;
+        match self.rec.state {
+            ProposalState::Ready => "ready".into(),
+            // Both mean the payment left: nothing is sent again.
+            ProposalState::Sent | ProposalState::Confirmed => "sent".into(),
+            other => format!("{other:?}").to_lowercase(),
+        }
+    }
+    /// The payment is on the network (or found mined): the proposal is `Sent` with its txid, whatever
+    /// it reads now, as the coordinator records one.
+    fn mark_sent(
+        mut self,
+        _dir: &Path,
+        _a: &crate::send_record::Attempt,
+        txid: &str,
+    ) -> Vec<String> {
+        self.rec.state = crate::proposal::ProposalState::Sent;
+        self.rec.txid = Some(txid.to_string());
+        match self.store.update_proposal(&self.rec) {
+            Ok(()) => Vec::new(),
+            Err(e) => vec![format!("proposal record: {e}")],
+        }
+    }
+}
+
+/// A real send from the bridge: through the one function that records an attempt before its
+/// broadcast and settles an earlier one before anything is built.
+fn send_for_real(
+    cfg: &Config,
+    sc: &crate::send::SendConfig,
+    mut store: Store,
+    rec: ProposalRecord,
+    plan: &crate::send::SpendPlan,
+) -> Response {
+    use crate::send_record::{send_with, SendResult};
+    let records = send_records_dir(cfg);
+    let vault = crate::helper::proposal_file_stem(&rec.vault_id);
+    let id = rec.id.clone();
+    let approvers = rec.approvals.clone();
+    let steps = BridgeSend {
+        sc,
+        plan,
+        approvers: &approvers,
+        records: &records,
+        vault: &vault,
+    };
+    let target = BridgeTarget {
+        store: &mut store,
+        rec,
+        vault: vault.clone(),
+    };
+    let result = send_with(&records, target, &steps, |_| Ok::<(), ()>(()));
+    let (txid, record_error) = match result {
+        SendResult::Sent {
+            txid, record_error, ..
+        }
+        | SendResult::AlreadySent { txid, record_error } => (txid, record_error),
+        SendResult::NotReady { state } => return not_ready(&state),
+        SendResult::Unsettled { .. } => {
+            return Response::json(
+                409,
+                &serde_json::json!({"error": crate::send_record::UNSETTLED_TEXT, "state": "ready"}),
+            )
+        }
+        SendResult::BroadcastFailed { txid, error } => {
+            eprintln!("konclave serve: broadcast errored, the attempt stays on record: {error}");
+            return Response::json(
+                502,
+                &serde_json::json!({"error": crate::send_record::BROADCAST_TEXT, "txid": txid}),
+            );
+        }
+        SendResult::PrepareFailed(e) => {
             return Response::json(
                 502,
                 &serde_json::json!({"error": "send failed", "detail": e.to_string()}),
             )
         }
-    };
-
-    if dry_run {
-        return Response::json(
-            200,
-            &serde_json::json!({
-                "dry_run": true, "sighash": outcome.sighash
-            }),
-        );
-    }
-
-    // Real broadcast succeeded → transition Ready→Sent via the state machine, record txid.
-    let vault = match store.get_vault(&rec.vault_id) {
-        Ok(Some(v)) => v,
-        _ => {
+        SendResult::RecordFailed(why) => {
+            eprintln!("konclave serve: the send was not recorded, so nothing was sent: {why}");
             return Response::json(
                 500,
-                &serde_json::json!({"error": "store", "detail": "vault is missing"}),
+                &serde_json::json!({"error": crate::send_record::RECORD_TEXT}),
+            );
+        }
+        SendResult::NeedsNewSignature { .. } => {
+            return Response::json(
+                409,
+                &serde_json::json!({"error": crate::send_record::UNSETTLED_TEXT, "state": "ready"}),
+            )
+        }
+        SendResult::Refused(()) => return not_ready("refused"),
+    };
+    if let Some(e) = &record_error {
+        eprintln!("konclave serve: sent, but a record was not written: {e}");
+    }
+    let updated = match store.get_proposal(&id) {
+        Ok(Some(r)) => r,
+        _ => {
+            return Response::json(
+                200,
+                &serde_json::json!({"txid": txid, "record_error": record_error}),
             )
         }
     };
-    let approvals: BTreeSet<String> = rec.approvals.iter().cloned().collect();
-    let refusals: BTreeSet<String> = rec.refusals.iter().cloned().collect();
-    let mut p = Proposal::from_parts(
-        rec.proposer.clone(),
-        vault.quorum,
-        approvals,
-        refusals,
-        rec.state,
-    );
-    let _ = p.broadcast(); // Ready→Sent (state already verified above)
-
-    let mut updated = rec;
-    updated.state = p.state();
-    updated.txid = outcome.txid.clone();
-    if let Err(e) = store.update_proposal(&updated) {
-        return Response::json(
-            500,
-            &serde_json::json!({"error": "store", "detail": e.to_string()}),
-        );
-    }
     Response::json(
         200,
         &serde_json::json!({
             "proposal": ProposalDto::with_store(updated, &store),
-            "txid": outcome.txid
+            "txid": txid
         }),
     )
 }
@@ -4131,6 +4266,322 @@ mod tests {
         assert_eq!(body_json(&s)["error"], "send failed");
     }
 
+    /// Removes its directory when dropped, panics included.
+    #[cfg(unix)]
+    struct SendDir(std::path::PathBuf);
+    #[cfg(unix)]
+    impl Drop for SendDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A ceremony whose tools are scripts in `dir`: the signer builds, extracts and injects a real
+    /// signed vector, one member ("Alice") signs alone, and the engine answers `pczt send` and every
+    /// wallet command with `send` and `wallet` (shell bodies). Every signer call is logged.
+    #[cfg(unix)]
+    fn scripted_ceremony(
+        dir: &std::path::Path,
+        send: &str,
+        wallet: &str,
+    ) -> (
+        crate::send::SendConfig,
+        std::path::PathBuf,
+        std::net::TcpListener,
+    ) {
+        const VECTOR: &[u8] =
+            include_bytes!("../../konclave-signer/tests/vectors/ironwood_single_spend.proven.pczt");
+        const PROVEN: &[u8] = include_bytes!(
+            "../../konclave-signer/tests/vectors/ironwood_zero_value_spend.proven.pczt"
+        );
+        std::fs::create_dir_all(dir).unwrap();
+        let vector = dir.join("signed.pczt");
+        std::fs::write(&vector, VECTOR).unwrap();
+        let proven = dir.join("proven.pczt");
+        std::fs::write(&proven, PROVEN).unwrap();
+        let log = dir.join("tools.log");
+        let script = |name: &str, body: String| {
+            let path = dir.join(name);
+            crate::test_exec::write_script(&path, &format!("#!/bin/sh\n{body}\n"));
+            path
+        };
+        let devtool = script(
+            "devtool",
+            format!(
+                "case \"$1 $4\" in \"pczt prove\") cat >/dev/null; cat {};; \"pczt send\") cat >/dev/null; {send};; wallet*) {wallet};; *) exit 1;; esac",
+                proven.display()
+            ),
+        );
+        let signer = script(
+            "signer",
+            format!(
+                "echo \"$@\" >> {}\nout=; prev=; for a in \"$@\"; do [ \"$prev\" = --out ] && out=\"$a\"; prev=\"$a\"; done\ncase \"$1\" in build-payroll) cp {} \"$out\";; extract) echo 'SIGHASH {}'; echo 'RANDOMIZER 0 {}';; inject) cp {} \"$3\";; esac",
+                log.display(),
+                proven.display(),
+                "332de126200c22131337474ae50367218ec87815c23d297dcdc8278ecb8903b0",
+                "11".repeat(32),
+                vector.display(),
+            ),
+        );
+        let frost = script(
+            "frost-client",
+            "cat >/dev/null\nif [ \"$1\" = coordinator ]; then out=; prev=; for a in \"$@\"; do [ \"$prev\" = -o ] && out=\"$a\"; prev=\"$a\"; done; head -c 64 /dev/zero > \"$out\"; fi".to_string(),
+        );
+        let frostd = script("frostd", "sleep 30".to_string());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let sc: crate::send::SendConfig = serde_json::from_value(serde_json::json!({
+            "devtool": devtool, "wallet_dir": dir.join("wallet"), "lightwalletd": "zec.rocks:443",
+            "account": "acc", "konclave_signer": signer, "frostd": frostd, "frost_client": frost,
+            "members": [{"name": "Alice", "pubkey": "aa", "config": "/c"}], "threshold": 1,
+            "group": SLICE_GROUP, "frostd_cert": "c", "frostd_key": "k", "frostd_ip": "127.0.0.1",
+            "frostd_port": port, "server_url": "s", "work_dir": dir.join("work"),
+        }))
+        .unwrap();
+        (sc, log, listener)
+    }
+
+    /// A ready payroll on the seeded vault; returns its id.
+    fn ready_payroll(cfg: &Config) -> String {
+        let r = handle(
+            cfg,
+            "POST",
+            "/api/payroll",
+            br#"{"proposer":"Alice","lines":[{"address":"u1a","value_zec":"0.0002"}]}"#,
+        );
+        assert_eq!(r.status, 201);
+        let id = body_json(&r)["proposal"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let a = handle(
+            cfg,
+            "POST",
+            &format!("/api/proposals/{id}/approve"),
+            br#"{"member":"Bob"}"#,
+        );
+        assert_eq!(body_json(&a)["proposal"]["state"], "ready");
+        id
+    }
+
+    /// The next Send of a proposal builds nothing until the earlier attempt is settled against the
+    /// chain.
+    #[cfg(unix)]
+    #[test]
+    fn a_repeated_send_is_answered_in_order() {
+        let dir = std::env::temp_dir().join(format!("konclave-held-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let (sc, log, listener) =
+            scripted_ceremony(&dir, "echo 'Sending transaction...'; exit 1", "exit 1");
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db, None);
+        cfg.ceremony = Some(sc);
+        let id = ready_payroll(&cfg);
+        let send = format!("/api/proposals/{id}/send");
+
+        let first = handle(&cfg, "POST", &send, br#"{"dry_run":false}"#);
+        assert_eq!(
+            first.status,
+            502,
+            "{}",
+            String::from_utf8_lossy(&first.body)
+        );
+        assert_eq!(
+            body_json(&first)["error"],
+            crate::send_record::BROADCAST_TEXT
+        );
+        let second = handle(&cfg, "POST", &send, br#"{"dry_run":false}"#);
+        assert_eq!(
+            second.status,
+            409,
+            "{}",
+            String::from_utf8_lossy(&second.body)
+        );
+        assert_eq!(
+            body_json(&second)["error"],
+            crate::send_record::UNSETTLED_TEXT
+        );
+        let builds = std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("build-payroll"))
+            .count();
+        assert_eq!(builds, 1, "one build for one approval");
+        let p = handle(&cfg, "GET", &format!("/api/proposals/{id}"), b"");
+        assert_eq!(body_json(&p)["proposal"]["state"], "ready");
+        drop(listener);
+    }
+
+    /// A proposal already sent, or found mined, is not sent again.
+    #[cfg(unix)]
+    #[test]
+    fn a_finished_proposal_keeps_its_state() {
+        let dir = std::env::temp_dir().join(format!("konclave-sent-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let txid = "cd".repeat(32);
+        let (sc, log, listener) = scripted_ceremony(
+            &dir,
+            &format!("echo 'Sending transaction...'; echo {txid}"),
+            "exit 1",
+        );
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db.clone(), None);
+        cfg.ceremony = Some(sc);
+        for state in [
+            crate::proposal::ProposalState::Sent,
+            crate::proposal::ProposalState::Confirmed,
+        ] {
+            let id = ready_payroll(&cfg);
+            let mut store = Store::open(&db).unwrap();
+            let mut rec = store.get_proposal(&id).unwrap().unwrap();
+            rec.state = state;
+            rec.txid = Some(txid.clone());
+            store.update_proposal(&rec).unwrap();
+            drop(store);
+
+            let r = handle(
+                &cfg,
+                "POST",
+                &format!("/api/proposals/{id}/send"),
+                br#"{"dry_run":false}"#,
+            );
+            assert_eq!(
+                r.status,
+                409,
+                "{state:?}: {}",
+                String::from_utf8_lossy(&r.body)
+            );
+            assert_eq!(body_json(&r)["error"], "not ready", "{state:?}");
+            let p = handle(&cfg, "GET", &format!("/api/proposals/{id}"), b"");
+            assert_eq!(
+                body_json(&p)["proposal"]["txid"],
+                txid.as_str(),
+                "{state:?}"
+            );
+        }
+        let builds = std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("build-payroll"))
+            .count();
+        assert_eq!(builds, 0);
+        drop(listener);
+    }
+
+    /// A rehearsal signs and stops: nothing goes to the network and nothing is put on record.
+    #[cfg(unix)]
+    #[test]
+    fn a_dry_run_answers_as_a_dry_run() {
+        let dir = std::env::temp_dir().join(format!("konclave-rehearse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let marker = dir.join("went-out");
+        let (sc, _log, listener) = scripted_ceremony(
+            &dir,
+            &format!("touch {}; echo {}", marker.display(), "ab".repeat(32)),
+            "exit 1",
+        );
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db, None);
+        cfg.ceremony = Some(sc);
+        let id = ready_payroll(&cfg);
+
+        let r = handle(
+            &cfg,
+            "POST",
+            &format!("/api/proposals/{id}/send"),
+            br#"{"dry_run":true}"#,
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(body_json(&r)["dry_run"], true);
+        assert!(!marker.exists(), "a dry run reached the network");
+        let records = std::fs::read_dir(send_records_dir(&cfg))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|v| std::fs::read_dir(v.path().join("send-attempts")).ok())
+            .flatten()
+            .count();
+        assert_eq!(records, 0, "a dry run is not put on record");
+        let p = handle(&cfg, "GET", &format!("/api/proposals/{id}"), b"");
+        assert_eq!(body_json(&p)["proposal"]["state"], "ready");
+        drop(listener);
+    }
+
+    /// A send that goes out marks the proposal sent with the txid the engine reported, and a second
+    /// Send builds nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_send_records_its_txid() {
+        let dir = std::env::temp_dir().join(format!("konclave-sent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        // The id of the signed vector, as the engine reports it for those bytes.
+        let txid = "b00389cb8e27c8cd7d293dc21578c88e216703e54a47371313220c2026e12d33".to_string();
+        let (sc, log, listener) = scripted_ceremony(
+            &dir,
+            &format!("echo 'Sending transaction...'; echo {txid}"),
+            "exit 1",
+        );
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db, None);
+        cfg.ceremony = Some(sc);
+        let id = ready_payroll(&cfg);
+        let send = format!("/api/proposals/{id}/send");
+
+        let first = handle(&cfg, "POST", &send, br#"{"dry_run":false}"#);
+        assert_eq!(
+            first.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&first.body)
+        );
+        let b = body_json(&first);
+        assert_eq!(b["txid"], txid.as_str());
+        assert_eq!(b["proposal"]["state"], "sent");
+        assert_eq!(b["proposal"]["txid"], txid.as_str());
+        let records = send_records_dir(&cfg);
+        let on_record = std::fs::read_dir(&records)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|v| std::fs::read_dir(v.path().join("send-attempts")).ok())
+            .flatten()
+            .flatten()
+            .filter_map(|f| std::fs::read_to_string(f.path()).ok())
+            .filter(|t| t.contains(&txid))
+            .count();
+        assert_eq!(on_record, 1, "the send is on record with its txid");
+        let second = handle(&cfg, "POST", &send, br#"{"dry_run":false}"#);
+        assert_eq!(
+            second.status,
+            409,
+            "{}",
+            String::from_utf8_lossy(&second.body)
+        );
+        let builds = std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("build-payroll"))
+            .count();
+        assert_eq!(builds, 1);
+        drop(listener);
+    }
+
     // ---- send guards (the ceremony itself is validated live, not in unit tests) ----
 
     fn dummy_ceremony() -> crate::send::SendConfig {
@@ -4244,6 +4695,81 @@ mod tests {
         );
         assert_eq!(r.status, 409);
         assert_eq!(body_json(&r)["error"], "not ready");
+    }
+
+    #[test]
+    fn a_dry_run_needs_a_ready_proposal() {
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db, None);
+        cfg.ceremony = Some(dummy_ceremony());
+        let id = create_one(&cfg);
+        let r = handle(
+            &cfg,
+            "POST",
+            &format!("/api/proposals/{id}/send"),
+            br#"{"dry_run":true}"#,
+        );
+        assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(body_json(&r)["error"], "not ready");
+    }
+
+    /// An earlier attempt is settled before a new send, whatever the proposal reads by now.
+    #[cfg(unix)]
+    #[test]
+    fn the_bridge_send_follows_the_coordinators_steps() {
+        for (n, state, want) in [
+            (
+                0,
+                crate::proposal::ProposalState::Expired,
+                crate::send_record::UNSETTLED_TEXT,
+            ),
+            (1, crate::proposal::ProposalState::Confirmed, "not ready"),
+        ] {
+            let dir =
+                std::env::temp_dir().join(format!("konclave-earlier-{n}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let _guard = SendDir(dir.clone());
+            let (sc, log, listener) =
+                scripted_ceremony(&dir, "echo 'Sending transaction...'; exit 1", "exit 1");
+            let db = tmp_db();
+            let mut store = Store::open(&db).unwrap();
+            seed_demo(&mut store).unwrap();
+            drop(store);
+            let mut cfg = cfg_with(db.clone(), None);
+            cfg.ceremony = Some(sc);
+            let id = ready_payroll(&cfg);
+            let send = format!("/api/proposals/{id}/send");
+            let first = handle(&cfg, "POST", &send, br#"{"dry_run":false}"#);
+            assert_eq!(
+                first.status,
+                502,
+                "{}",
+                String::from_utf8_lossy(&first.body)
+            );
+            let mut store = Store::open(&db).unwrap();
+            let mut rec = store.get_proposal(&id).unwrap().unwrap();
+            rec.state = state;
+            store.update_proposal(&rec).unwrap();
+            drop(store);
+            let second = handle(&cfg, "POST", &send, br#"{"dry_run":false}"#);
+            assert_eq!(
+                second.status,
+                409,
+                "{state:?} {}",
+                String::from_utf8_lossy(&second.body)
+            );
+            assert_eq!(body_json(&second)["error"], want, "{state:?}");
+            let builds = std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.starts_with("build-payroll"))
+                .count();
+            assert_eq!(builds, 1, "{state:?}");
+            drop(listener);
+        }
     }
 
     // A send body that does not read as a SendReq, or does not say dry_run, must not fall

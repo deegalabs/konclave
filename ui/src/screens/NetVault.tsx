@@ -2,6 +2,7 @@ import { stopCreation } from '../stop-creation'
 import { CodeFirst } from './CodeFirst'
 import { ensureWasm } from '../wasm-ready'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { TestAmountsConfirm, useTestAmountsGate } from '../TestAmounts'
 import { proposalsReadable, type HostedState, type NetPhase } from '../net-proposals'
 import { Link, useNavigate } from 'react-router-dom'
 import { setSelectedVault, getSelectedVault, shortAddr } from '../api'
@@ -57,6 +58,7 @@ import '../net.css'
 import { CREATION_PROTOCOL, creationVerdict } from '../creation-protocol'
 import { CREATE_DEVICE_CAP, noMarginWarning } from '../create-rule'
 import { WALLET_BUSY } from '../helper'
+import { GOV_LABEL_KEY, GOV_NOTE_KEY } from '../governance-words'
 import { HostNotice } from '../HostNotice'
 
 // The konclave.xyz network, made visible: two (or three) browser contexts create ONE vault by
@@ -218,6 +220,10 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
   const [t, setT] = useState(2)
   const [showJoin, setShowJoin] = useState(!!initialJoin) // Join door opens straight into the join screen
   const [createStep, setCreateStep] = useState<1 | 2>(1) // create form is a 2-step flow (name -> rule)
+  // Test amounts only (TestAmounts.tsx): every form that starts or joins a vault shows the same box,
+  // and begin() refuses while it is unticked, so no button can skip it. Never stored: it is unticked
+  // again whenever the member changes form or step.
+  const { ok: testOk, setOk: setTestOk, okRef: testOkRef } = useTestAmountsGate(`${createStep}:${showJoin}`)
   const [advOpen, setAdvOpen] = useState(false) // governance behind an Advanced disclosure (the PIN is required, outside it)
   const [vaultName, setVaultName] = useState('') // user-given vault name (create modal)
   const vaultNameRef = useRef('') // read at register time (after DKG), avoids a stale closure
@@ -244,7 +250,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
     ;(ownPin ? ownInputRef.current : newPinRef.current)?.focus()
   }, [ownPin])
   // The code the members compare before anything secret is sent, and the names it was computed over.
-  const [code, setCode] = useState<{ code: string; names: string[]; quorum: number; total: number; mySeat: number; vaultName: string } | null>(null)
+  const [code, setCode] = useState<{ code: string; names: string[]; quorum: number; total: number; mySeat: number; vaultName: string; governance: Governance } | null>(null)
   // After round 3: the members who have not yet proven they finished, and whether it is taking long.
   const [waiting, setWaiting] = useState<string[]>([])
   const [slowFinish, setSlowFinish] = useState(false)
@@ -709,6 +715,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
   const begin = useCallback(
     async (asRole: 'create' | 'join', code: string, total: number, threshold: number, pin: string) => {
       if (startGuardRef.current) return
+      if (!testOkRef.current) return
       // A quorum the signing library would refuse never reaches the room (#589): the creator's
       // steppers cannot build one, but a hand-made call or an older client could.
       if (asRole === 'create' && !quorumIsPossible(threshold, total)) {
@@ -749,7 +756,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
           // People take time to read a code to each other: the watchdog waits for them.
           if (ceremonyTimerRef.current) clearTimeout(ceremonyTimerRef.current)
           // The rule shown beside the code is the config the code was computed over, kept with it (#1282).
-          setCode({ code: c, names, quorum: cer.config?.t ?? 0, total: cer.config?.n ?? 0, mySeat: cer.mySeat, vaultName: cer.config?.vn ?? '' })
+          setCode({ code: c, names, quorum: cer.config?.t ?? 0, total: cer.config?.n ?? 0, mySeat: cer.mySeat, vaultName: cer.config?.vn ?? '', governance: cer.config?.g ?? governanceRef.current })
           setPhase('confirm')
         }
         ceremonyRef.current = cer
@@ -1128,11 +1135,13 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
           <span className="cv-govnote" id="cv-join-pin-note">{joinNote ? tt('net.join.pinShort', { n: joinNote }) : ''}</span>
           <PinErr id="cv-join-pin-err" text={joinProblem ? pe(joinProblem.pt, joinProblem.en) : ''} pe={pe} />
         </div>
+        <TestAmountsConfirm id="cv-join-testonly" checked={testOk} onChange={setTestOk} />
         {(() => {
           const missing = [
             !myName.trim() && tt('net.join.yourName'),
             !parseInvite(joinCode) && tt('net.join.theInvite'),
             !pinIsLongEnough(pin) && tt('net.join.theRoomPin'),
+            !testOk && tt('testAmounts.missingItem'),
           ].filter(Boolean) as string[]
           // Always in the page, emptied when nothing is missing: a live region inserted together with
           // its text is often not announced.
@@ -1142,7 +1151,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             </p>
           )
         })()}
-        <button className="rd-enter primary cv-primary" aria-describedby="cv-join-why" disabled={!myName.trim() || !parseInvite(joinCode) || !pinIsLongEnough(pin) || joinProblem !== null}
+        <button className="rd-enter primary cv-primary" aria-describedby="cv-join-why" disabled={!myName.trim() || !parseInvite(joinCode) || !pinIsLongEnough(pin) || joinProblem !== null || !testOk}
           onClick={() => { setRole('join'); void begin('join', parseInvite(joinCode)!, n, t, pin) }}>
           {tt('net.join.joinTheVault')}
         </button>
@@ -1246,17 +1255,15 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
                     <button type="button" role="radio" aria-checked={governance === 'quorum'}
                       className={'cv-segbtn' + (governance === 'quorum' ? ' on' : '')}
                       onClick={() => { setGovernance('quorum'); governanceRef.current = 'quorum' }}>
-                      {tt('net.create.quorumGated')}
+                      {tt(GOV_LABEL_KEY.quorum)}
                     </button>
                     <button type="button" role="radio" aria-checked={governance === 'open'}
                       className={'cv-segbtn' + (governance === 'open' ? ' on' : '')}
                       onClick={() => { setGovernance('open'); governanceRef.current = 'open' }}>
-                      {tt('net.create.open')}
+                      {tt(GOV_LABEL_KEY.open)}
                     </button>
                   </div>
-                  <span className="cv-govnote">{governance === 'quorum'
-                    ? tt('net.create.govQuorumNote')
-                    : tt('net.create.govOpenNote')}</span>
+                  <span className="cv-govnote">{tt(GOV_NOTE_KEY[governance])}</span>
                 </div>
 
               </>
@@ -1279,7 +1286,9 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
               </button>
             </div>
 
-            <button className="rd-enter primary cv-primary" aria-describedby="cv-create-pin-help" disabled={!createPinOk}
+            <TestAmountsConfirm id="cv-create-testonly" checked={testOk} onChange={setTestOk} />
+            <p className="cv-govnote" id="cv-create-testonly-why" role="status">{testOk ? '' : tt('testAmounts.tickToStart')}</p>
+            <button className="rd-enter primary cv-primary" aria-describedby="cv-create-pin-help cv-create-testonly-why" disabled={!createPinOk || !testOk}
               onClick={() => { setRole('create'); setPin(createPin); void begin('create', newInviteCode(), n, t, createPin) }}>
               {tt('net.create.generateInvite')}
             </button>
@@ -1296,6 +1305,8 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         <p className="net-lead">{ttr('net.idle.lead')}</p>
         <p className="net-lead" style={{ fontSize: '.85rem', opacity: 0.8 }}>{ttr('net.idle.purpose')}</p>
 
+        <TestAmountsConfirm id="net-testonly" checked={testOk} onChange={setTestOk} />
+        <p className="cv-govnote" id="net-testonly-why" role="status">{testOk ? '' : tt('testAmounts.tickToStart')}</p>
         <div className="net-cards">
           <div className="net-card">
             <h3>{tt('net.idle.createTitle')}</h3>
@@ -1334,8 +1345,8 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             </button>
             <button
               className="net-btn primary"
-              aria-describedby="net-create-pin-hint"
-              disabled={!createPinOk}
+              aria-describedby="net-create-pin-hint net-testonly-why"
+              disabled={!createPinOk || !testOk}
               onClick={() => { setRole('create'); setPin(createPin); void begin('create', newInviteCode(), n, t, createPin) }}
             >
               {tt('net.idle.generateInvite')}
@@ -1361,8 +1372,8 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             <PinErr id="net-join-pin-err" text={joinProblem ? pe(joinProblem.pt, joinProblem.en) : ''} pe={pe} />
             <button
               className="net-btn"
-              aria-describedby="net-join-pin-hint"
-              disabled={!parseInvite(joinCode) || !pinIsLongEnough(pin) || joinProblem !== null}
+              aria-describedby="net-join-pin-hint net-testonly-why"
+              disabled={!parseInvite(joinCode) || !pinIsLongEnough(pin) || joinProblem !== null || !testOk}
               onClick={() => { setRole('join'); void begin('join', parseInvite(joinCode)!, n, t, pin) }}
             >
               {tt('net.idle.joinBtn')}
@@ -1601,7 +1612,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
           </>
         )}
         {phase === 'confirm' && code && (
-          <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
+          <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} governance={code.governance} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
         )}
         {phase === 'dkg' && (
           <div className="cv-loading" role="status">
@@ -1725,7 +1736,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         </>
       )}
       {phase === 'confirm' && code && (
-        <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
+        <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} governance={code.governance} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
       )}
       {phase === 'dkg' && <h1 className="net-h1">{tt('net.creating.title')}</h1>}
       {phase === 'done' && <h1 className="net-h1">{tt('net.done.title')}</h1>}
