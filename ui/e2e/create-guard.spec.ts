@@ -187,7 +187,7 @@ test('create: the app makes the PIN, so Generate invite is enabled without typin
   await expect(page.locator('#cv-create-pin-made [aria-hidden]')).toHaveText(/^\d{4} \d{4} \d{4} \d$/)
   // Enabled without typing, once the member confirms the vault is for test amounts only.
   await expect(page.getByRole('button', { name: /generate invite/i })).toBeDisabled()
-  await expect(page.getByRole('button', { name: /generate invite/i })).toHaveAccessibleDescription(/test amounts/i)
+  await expect(page.getByRole('button', { name: /generate invite/i })).toHaveAccessibleDescription(/tick the box above/i)
   await page.getByRole('checkbox', { name: /test amounts only/i }).check()
   await expect(page.getByRole('button', { name: /generate invite/i })).toBeEnabled()
   await expect(page.locator('#cv-create-pin')).toHaveCount(0)

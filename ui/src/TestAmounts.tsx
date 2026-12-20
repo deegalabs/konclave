@@ -1,11 +1,12 @@
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useT } from './i18n'
 
 // This kind of vault is not expected to keep its funds through Zcash's post-quantum upgrade: a
 // Zcash protocol designer wrote, on pqzcash#49 (2026-12-20), that funds still in one when that
 // protocol is deployed, or when the Ironwood pool is frozen in an emergency, "will likely be
-// frozen". So every vault says so where its balance is, and nobody starts or joins one without
-// ticking that it is for test amounts. A limit, never a capability claim (ADR-0013).
+// frozen". So every vault says so on its Dashboard and where it receives, and nobody starts or joins
+// one without ticking that it is for test amounts. A limit, never a capability claim (ADR-0013).
 
 /** The vault's network as its record carries it, or undefined when the record does not say.
  *  The one reader: Settings' badge and the Dashboard's notice both ask here. */
@@ -26,18 +27,28 @@ export function isTestnetVault(vault: unknown): boolean {
  *  is there the moment the notice is, whatever the repository's main branch says. */
 export const TEST_AMOUNTS_WHY = '/docs/security'
 
-/** The standing one-line notice. Not dismissible: it is a limit of the vault, not news. */
+/** The standing notice. Not dismissible: it is a limit of the vault, not news. Its own tag and a
+ *  warning edge, so it does not read as one more tip. */
 export function TestAmountsNotice() {
   const t = useT()
   return (
     <p className="dash-testonly" role="note">
-      <span className="dp-ic" aria-hidden="true">◆</span>
-      <span>
-        {t('testAmounts.notice')}{' '}
-        <Link to={TEST_AMOUNTS_WHY}>{t('testAmounts.why')}</Link>
-      </span>
+      <span className="testonly-tag">{t('testAmounts.tag')}</span>{' '}
+      {t('testAmounts.notice')}{' '}
+      <Link to={TEST_AMOUNTS_WHY}>{t('testAmounts.why')}</Link>
     </p>
   )
+}
+
+/** The one place the box's state lives, for every screen that starts or joins a vault. Unticked
+ *  again whenever `resetKey` changes (a new step or form), and never stored. `okRef` is for the
+ *  function that starts the vault, which must refuse while it reads false. */
+export function useTestAmountsGate(resetKey: string) {
+  const [ok, setOk] = useState(false)
+  const okRef = useRef(false)
+  okRef.current = ok
+  useEffect(() => { setOk(false) }, [resetKey])
+  return { ok, setOk, okRef }
 }
 
 /** The box a member ticks before a vault is started or joined. Its state belongs to the screen
@@ -46,8 +57,11 @@ export function TestAmountsConfirm({ id, checked, onChange }: { id: string; chec
   const t = useT()
   return (
     <div className="testonly-confirm">
-      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <label htmlFor={id}>{t('testAmounts.confirm')}</label>
+      <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} aria-describedby={`${id}-detail`} />
+      <div>
+        <label htmlFor={id}>{t('testAmounts.confirm')}</label>
+        <p className="testonly-detail" id={`${id}-detail`}>{t('testAmounts.confirmDetail')}</p>
+      </div>
     </div>
   )
 }

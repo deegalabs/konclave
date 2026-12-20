@@ -411,12 +411,13 @@ export default function Dashboard() {
           actions={<Seal t={thr} n={n} />}
         />
 
+        {/* Test amounts only (TestAmounts.tsx): on every vault not known to be testnet, first under
+            the header, so it is never below the other notices. */}
+        {!isTestnetVault(vault) && <TestAmountsNotice />}
+
         {secured === false && (
           <BannerWarn>{t('dashboard.openBanner')}</BannerWarn>
         )}
-
-        {/* Test amounts only (TestAmounts.tsx): on every vault not known to be testnet, by its balance. */}
-        {!isTestnetVault(vault) && <TestAmountsNotice />}
 
         {/* #821, #588: this device's seat is not registered (refused, or no answer), so it cannot
             sign or vote from here. Shown, not only logged, with a Try again. */}

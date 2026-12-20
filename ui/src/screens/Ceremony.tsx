@@ -5,7 +5,7 @@ import { Letterhead, Stepper } from '../components'
 import CopyButton from '../CopyButton'
 import { useT, useTr } from '../i18n'
 import { createVaultDkg, setSelectedVault, markVaultUnlocked, shortAddr, humanError, type Vault } from '../api'
-import { TestAmountsConfirm } from '../TestAmounts'
+import { TestAmountsConfirm, useTestAmountsGate } from '../TestAmounts'
 import { vaultFingerprint } from '../format'
 import { quorumIsPossible } from '../dkg-ceremony'
 
@@ -30,8 +30,8 @@ export default function Ceremony() {
   const [wordCopyFailed, setWordCopyFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Test amounts only (TestAmounts.tsx). The network of a vault this screen creates is known only
-  // once it exists, so the box is asked here whatever the network; unticked on each visit to step 2.
-  const [testOk, setTestOk] = useState(false)
+  // once it exists, so the box is asked here whatever the network; unticked whenever the step changes.
+  const { ok: testOk, setOk: setTestOk } = useTestAmountsGate(String(step))
   // The vault fingerprint: the PUBLIC anti-impostor code members compare out of band. Surfaced here
   // at creation - the moment it matters most (confirm everyone joined the SAME vault) - and again in
   // Settings (#160). Fingerprints the group verifying key, matching the identity Settings uses.
@@ -56,7 +56,6 @@ export default function Ceremony() {
     if (names.length < 2) { setError(t('ceremony.errMinMembers')); return }
     if (!quorumIsPossible(threshold, names.length)) { setError(t('ceremony.errBadQuorum')); return }
     if (threshold > n) setThreshold(n)
-    setTestOk(false)
     setStep(2)
   }
 
