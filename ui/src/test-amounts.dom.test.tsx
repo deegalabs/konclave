@@ -24,7 +24,7 @@ const wrap = (ui: React.ReactNode) => render(<MemoryRouter><I18nProvider>{ui}</I
 const box = () => screen.getByRole('checkbox', { name: /test amounts only/i }) as HTMLInputElement
 const btn = (name: RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
 
-// pqzcash#49 (2026-12-20): funds still in this kind of vault if Zcash deploys its interim post-quantum protocol, or
+// pqzcash#49 (2026-12-20): funds still in this kind of vault when Zcash deploys its interim post-quantum protocol, or
 // when the Ironwood pool is frozen in an emergency, will likely be frozen. Every vault says so, and every way to
 // start or join one asks first.
 describe('which vaults are testnet', () => {
@@ -71,7 +71,10 @@ describe('the notice by the balance', () => {
       expect(ptBR[k]).toMatch(/^Os fundos que ainda estiverem /)
       expect(en[k]).not.toMatch(/earlier/)
       expect(ptBR[k]).not.toMatch(/\bantes\b/)
-      expect(en[k]).toMatch(/interim post-quantum protocol/)
+      expect(en[k]).toMatch(/when Zcash deploys its interim post-quantum protocol/)
+      expect(ptBR[k]).toMatch(/quando o Zcash implantar/)
+      expect(en[k]).not.toMatch(/\bif Zcash\b/)
+      expect(ptBR[k]).not.toMatch(/\bse o Zcash\b/)
       expect(en[k]).toMatch(/emergency freeze/)
       expect(en[k]).toMatch(/will likely be frozen/)
       expect(ptBR[k]).toMatch(/protocolo pós-quântico provisório/)
@@ -95,10 +98,16 @@ describe('the notice by the balance', () => {
     expect(text).not.toMatch(/or earlier if|ou antes, se/)
     // what to do, in daira's terms: out to an ordinary single-signature wallet, not another vault,
     // with no promise that any wallet is recoverable and no wallet named
-    expect(text).toContain('to an ordinary single-signature shielded wallet')
+    expect(text).toContain('To keep funds, Daira-Emma Hopwood advises moving them out now, with a normal payment, to an ordinary single-signature shielded wallet.')
+    expect(text).toContain('Para manter os fundos, Daira-Emma Hopwood recomenda tirá-los agora, com um pagamento normal, para uma carteira blindada comum, de uma só assinatura.')
     expect(text).toContain('para uma carteira blindada comum, de uma só assinatura')
     expect(text).toContain('Moving them to another Konclave vault does not help.')
     expect(text).toContain('Mandá-los para outro cofre Konclave não adianta.')
+    // daira's pronoun is ze (ZIP 0): the text names hir and uses no pronoun
+    const item = (text.match(/\*\*Test amounts only\.\*\*[^"]*/) ?? [''])[0] + (text.match(/\*\*Só valores de teste\.\*\*[^"]*/) ?? [''])[0]
+    expect(item).toContain('Daira-Emma Hopwood')
+    expect(item).not.toMatch(/\b(she|her|hers)\b/i)
+    expect(item).not.toMatch(/\b(ela|dela)\b/i)
     expect(text).not.toMatch(/supports ZIP 2005|suporte a recuperação|planned change|mudança planejada/)
   })
 })
