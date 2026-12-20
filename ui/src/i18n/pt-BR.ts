@@ -284,11 +284,11 @@ export const ptBR: Record<string, string> = {
   'dashboard.evictionCta': "Fazer backup deste cofre",
   'dashboard.openBanner': 'Cofre aberto: quem tiver o link lê este cofre (saldo, histórico, membros) pelo servidor. A blockchain em si continua cifrada. Proteger exige re-criar o cofre e mover os fundos com um envio assinado; não é automático.',
   // Só valores de teste (pqzcash#49): o aviso fixo, a confirmação antes de um cofre começar e o motivo na lista do que falta.
-  'testAmounts.notice': 'Os fundos que ainda estiverem neste cofre na atualização pós-quântica do Zcash, ou num congelamento de emergência, provavelmente serão congelados. Guarde só valores que os membros possam perder.',
+  'testAmounts.notice': 'Os fundos que ainda estiverem neste cofre se o Zcash implantar seu protocolo pós-quântico provisório, ou num congelamento de emergência, provavelmente serão congelados. Guarde só valores que os membros possam perder.',
   'testAmounts.tag': 'Só valores de teste',
   'testAmounts.why': 'Por que este limite',
   'testAmounts.confirm': 'Entendo que este cofre é só para valores de teste.',
-  'testAmounts.confirmDetail': 'Os fundos que ainda estiverem nele na atualização pós-quântica do Zcash, ou num congelamento de emergência, provavelmente serão congelados.',
+  'testAmounts.confirmDetail': 'Os fundos que ainda estiverem nele se o Zcash implantar seu protocolo pós-quântico provisório, ou num congelamento de emergência, provavelmente serão congelados.',
   'testAmounts.missingItem': 'a confirmação de valores de teste',
   'testAmounts.tickToStart': 'Marque a caixa acima para continuar.',
   'dashboard.securedNote': 'Cofre privado: um link vazado não abre os livros nem a sala de assinatura.',

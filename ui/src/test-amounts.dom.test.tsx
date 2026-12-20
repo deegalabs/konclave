@@ -24,7 +24,7 @@ const wrap = (ui: React.ReactNode) => render(<MemoryRouter><I18nProvider>{ui}</I
 const box = () => screen.getByRole('checkbox', { name: /test amounts only/i }) as HTMLInputElement
 const btn = (name: RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
 
-// pqzcash#49 (2026-12-20): funds still in this kind of vault at Zcash's post-quantum upgrade, or
+// pqzcash#49 (2026-12-20): funds still in this kind of vault if Zcash deploys its interim post-quantum protocol, or
 // when the Ironwood pool is frozen in an emergency, will likely be frozen. Every vault says so, and every way to
 // start or join one asks first.
 describe('which vaults are testnet', () => {
@@ -71,10 +71,10 @@ describe('the notice by the balance', () => {
       expect(ptBR[k]).toMatch(/^Os fundos que ainda estiverem /)
       expect(en[k]).not.toMatch(/earlier/)
       expect(ptBR[k]).not.toMatch(/\bantes\b/)
-      expect(en[k]).toMatch(/post-quantum upgrade/)
+      expect(en[k]).toMatch(/interim post-quantum protocol/)
       expect(en[k]).toMatch(/emergency freeze/)
       expect(en[k]).toMatch(/will likely be frozen/)
-      expect(ptBR[k]).toMatch(/atualização pós-quântica/)
+      expect(ptBR[k]).toMatch(/protocolo pós-quântico provisório/)
       expect(ptBR[k]).toMatch(/congelamento de emergência/)
       expect(ptBR[k]).toMatch(/provavelmente serão congelados/)
       for (const word of [/FROST/, /DKG/, /ZIP/]) { expect(en[k]).not.toMatch(word); expect(ptBR[k]).not.toMatch(word) }
@@ -93,6 +93,13 @@ describe('the notice by the balance', () => {
     expect(text).toContain('recomenda fortemente')
     expect(text).not.toMatch(/interim protocol initially|protocolo provisório no início/)
     expect(text).not.toMatch(/or earlier if|ou antes, se/)
+    // what to do, in daira's terms: out to an ordinary single-signature wallet, not another vault,
+    // with no promise that any wallet is recoverable and no wallet named
+    expect(text).toContain('to an ordinary single-signature shielded wallet')
+    expect(text).toContain('para uma carteira blindada comum, de uma só assinatura')
+    expect(text).toContain('Moving them to another Konclave vault does not help.')
+    expect(text).toContain('Mandá-los para outro cofre Konclave não adianta.')
+    expect(text).not.toMatch(/supports ZIP 2005|suporte a recuperação|planned change|mudança planejada/)
   })
 })
 
