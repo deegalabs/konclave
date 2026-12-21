@@ -609,14 +609,13 @@ fn main() -> Result<()> {
             selection,
             single_change,
         )
-        .or_else(|e| match e.downcast_ref::<ExpiredDestination>() {
+        .inspect_err(|e| {
             // The one line the coordinator reads, then the status that says to read it (#1053).
-            Some(ExpiredDestination(d)) => {
+            if let Some(ExpiredDestination(d)) = e.downcast_ref::<ExpiredDestination>() {
                 println!("{}", d.to_line());
                 eprintln!("Error: {e:#}");
                 std::process::exit(konclave_seal::build_status::BUILD_EXIT_DESTINATION_EXPIRED);
             }
-            None => Err(e),
         }),
     }
 }
