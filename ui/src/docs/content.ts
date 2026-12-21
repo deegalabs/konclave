@@ -467,7 +467,7 @@ export const SECTIONS: Section[] = [
           { 'pt-BR': 'A Nighthawk deixou de enviar ZEC.', en: 'Nighthawk no longer sends ZEC.' },
         ],
       },
-      { k: 'h', t: { 'pt-BR': 'Vindo de uma corretora', en: 'Coming from an exchange' } },
+      { k: 'h', t: { 'pt-BR': 'Corretoras', en: 'Exchanges' } },
       {
         k: 'p',
         t: {
