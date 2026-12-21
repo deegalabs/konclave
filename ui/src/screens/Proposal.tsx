@@ -1,4 +1,3 @@
-import { expiredWithin } from '../destination-expired'
 import { useEffect, useState } from 'react'
 import { SkeletonDetail } from '../skeleton'
 import ReadState from '../ReadState'
@@ -195,7 +194,7 @@ export default function Proposal() {
       // #1053: a line is named only if the proposal has it.
       // The plan this page shows, read the one way (`readPlan`); no plan names no line.
       const shown = readPlan(p.id, p, { proposal: p, lines })
-      const expired = res.expired && expiredWithin(res.expired, shown?.kind === 'payroll' ? shown.lines.length : 0)
+      const expired = res.expired && { refusal: res.expired, lines: shown?.kind === 'payroll' ? shown.lines.length : 0 }
       setError(humanError(t, res.error, res.detail, undefined, expired))
       return
     }

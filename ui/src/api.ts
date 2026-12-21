@@ -742,14 +742,22 @@ export function tooLargeText(t: TFn, tl: TooLarge): string {
 /** A real send whose answer never came back: it may have reached the network. */
 export const SEND_UNCLEAR = 'send unclear'
 
-export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: TooLarge, expired?: DestinationExpired, labelOf?: (line: number) => string | undefined): string {
+/** An expired-address refusal with what the words need: how many lines the request had, and the
+ *  label of a line when the screen holds them. */
+export interface ExpiredRefusal {
+  refusal: DestinationExpired
+  lines: number
+  labelOf?: (line: number) => string | undefined
+}
+
+export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: TooLarge, expired?: ExpiredRefusal): string {
   // Before every rule that reads the detail: a real send with no answer has its own wording.
   if (error === SEND_UNCLEAR) return t('error.sendUnclear')
   // #821. Before every rule that reads text: the counts are the message, and its detail must never be
   // mistaken for another refusal.
   if (tooLarge) return tooLargeText(t, tooLarge)
   // #1053. Before every rule that reads text: which way the address expired, and on which line.
-  if (expired) return destinationExpiredText(t, expired, labelOf)
+  if (expired) return destinationExpiredText(t, expired.refusal, expired.lines, expired.labelOf)
   if (error === DESTINATION_EXPIRED) return t('error.destinationExpired')
   const refused = refusalFromError(error)
   if (refused) return t(refusalKey(refused, 'payment'))

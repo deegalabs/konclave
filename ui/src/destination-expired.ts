@@ -23,9 +23,12 @@ export function destinationExpiredOf(body: unknown): DestinationExpired | undefi
   return { expiry: b.expiry, line: b.line }
 }
 
-/** The sentence for an expired destination. `labelOf` names a payroll line when the screen holds
- *  the lines; a line with no label is named by its number alone. */
-export function destinationExpiredText(t: TFn, e: DestinationExpired, labelOf?: (line: number) => string | undefined): string {
+/** The sentence for an expired destination. `lines` is how many lines the request had (0 for a
+ *  payment), and the bound is applied here, so no caller can word a line the request did not have.
+ *  `labelOf` names a payroll line when the screen holds the lines; a line with no label is named by
+ *  its number alone. */
+export function destinationExpiredText(t: TFn, refusal: DestinationExpired, lines: number, labelOf?: (line: number) => string | undefined): string {
+  const e = expiredWithin(refusal, lines)
   const soon = e.expiry === 'expires_too_soon'
   if (e.line === undefined) return t(soon ? 'error.destinationExpiresSoon' : 'error.destinationExpired')
   const label = labelOf?.(e.line)?.trim()

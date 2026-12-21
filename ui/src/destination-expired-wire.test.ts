@@ -53,14 +53,14 @@ describe('an expired destination reaches the screen as its case, on every path',
     const res = await createProposal('a'.repeat(64), { proposer: 'alice', to_address: 'u1x', value_zec: '0.01' })
     expect(res).toEqual({ ok: false, error: 'destination_expired', detail: PAY, expired: { expiry: 'expired' } })
     if (res.ok) throw new Error('unreachable')
-    expect(humanError(t, res.error, res.detail, res.tooLarge, res.expired)).toBe(en['error.destinationExpired'])
+    expect(humanError(t, res.error, res.detail, res.tooLarge, res.expired && { refusal: res.expired, lines: 0 })).toBe(en['error.destinationExpired'])
   })
 
   it('an address that expires before the payment could be mined is told apart', async () => {
     answer = { status: 422, body: refusal('expires_too_soon') }
     const res = await createProposal('a'.repeat(64), { proposer: 'alice', to_address: 'u1x', value_zec: '0.01' })
     if (res.ok) throw new Error('unreachable')
-    expect(humanError(t, res.error, res.detail, res.tooLarge, res.expired)).toBe(en['error.destinationExpiresSoon'])
+    expect(humanError(t, res.error, res.detail, res.tooLarge, res.expired && { refusal: res.expired, lines: 0 })).toBe(en['error.destinationExpiresSoon'])
   })
 
   it('a payroll refused at creation names its line', async () => {
@@ -68,8 +68,9 @@ describe('an expired destination reaches the screen as its case, on every path',
     const res = await createPayroll('a'.repeat(64), 'alice', [{ address: 'u1x', value_zec: '0.01' }, { address: 'u1y', value_zec: '0.01' }])
     expect(res).toMatchObject({ ok: false, error: 'destination_expired', expired: { expiry: 'expired', line: 2 } })
     if (res.ok) throw new Error('unreachable')
-    expect(humanError(t, res.error, res.detail, res.tooLarge, res.expired)).toBe(t('error.destinationExpiredLine', { n: 2 }))
-    expect(humanError(t, res.error, res.detail, res.tooLarge, res.expired, () => 'Ana')).toBe(t('error.destinationExpiredLineNamed', { n: 2, label: 'Ana' }))
+    const refusal2 = res.expired!
+    expect(humanError(t, res.error, res.detail, res.tooLarge, { refusal: refusal2, lines: 2 })).toBe(t('error.destinationExpiredLine', { n: 2 }))
+    expect(humanError(t, res.error, res.detail, res.tooLarge, { refusal: refusal2, lines: 2, labelOf: () => 'Ana' })).toBe(t('error.destinationExpiredLineNamed', { n: 2, label: 'Ana' }))
   })
 
   it('a send refused at its last gate, in the signing panel and on /net, in both languages', async () => {
@@ -77,8 +78,15 @@ describe('an expired destination reaches the screen as its case, on every path',
     const r = await executeProposal({ vault: 'gp', proposalId: 'p1', relayBase: 'https://relay.invalid', room: 'r', dryRun: false })
     expect(r).toMatchObject({ expired: { expiry: 'expires_too_soon', line: 3 } })
     const text = t('error.destinationExpiresSoonLine', { n: 3 })
-    expect(panelStep(readReply(r), t)).toEqual({ do: 'fail', text, raw: r && 'error' in r ? r.error : '' })
-    expect(netReplyText(readReply(r))).toEqual({ en: text, pt: tPt('error.destinationExpiresSoonLine', { n: 3 }), stop: true })
+    const raw = r && 'error' in r ? r.error : ''
+    expect(panelStep(readReply(r), t, 3)).toEqual({ do: 'fail', text, raw })
+    expect(netReplyText(readReply(r), 3)).toEqual({ en: text, pt: tPt('error.destinationExpiresSoonLine', { n: 3 }), stop: true })
+    // The coordinator's line is its word: a request that had fewer lines, or a payment, names none.
+    const unnamed = t('error.destinationExpiresSoon')
+    expect(panelStep(readReply(r), t, 2)).toEqual({ do: 'fail', text: unnamed, raw })
+    expect(panelStep(readReply(r), t, 0)).toEqual({ do: 'fail', text: unnamed, raw })
+    expect(netReplyText(readReply(r), 0).en).toBe(unnamed)
+    expect(humanError(t, 'destination_expired', PAY, undefined, { refusal: { expiry: 'expired', line: 3 }, lines: 0 })).toBe(en['error.destinationExpired'])
   })
 
   it('the local bridge answers it the same way', () => {
@@ -102,7 +110,7 @@ describe('reading the answer', () => {
   })
 
   it('a line with a blank label is named by its number', () => {
-    expect(destinationExpiredText(t, { expiry: 'expired', line: 4 }, () => '  ')).toBe(t('error.destinationExpiredLine', { n: 4 }))
+    expect(destinationExpiredText(t, { expiry: 'expired', line: 4 }, 4, () => '  ')).toBe(t('error.destinationExpiredLine', { n: 4 }))
   })
 })
 

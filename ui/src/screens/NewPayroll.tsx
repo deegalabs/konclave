@@ -457,7 +457,7 @@ export default function NewPayroll() {
     } else {
       // #1053: an expired address is named by the row the member sees, and by its label.
       const expired = res.expired && expiredOnScreen(res.expired, sent, rows)
-      const msg = humanError(t, res.error, res.detail, res.tooLarge, expired, (n) => rows[n - 1]?.label)
+      const msg = humanError(t, res.error, res.detail, res.tooLarge, expired && { refusal: expired, lines: rows.length, labelOf: (n) => rows[n - 1]?.label })
       setError(msg)
       toast.err(msg)
     }
