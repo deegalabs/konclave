@@ -46,6 +46,9 @@ this section from f063376f at the latest.
 
 ### Security
 
+- **The record of each payment the coordinator sends is kept more durably.** Nothing changes
+  for members in ordinary use. The full account follows once the hosted coordinator runs this.
+
 - **The coordinator checks requests, and the actions members sign, more strictly.** Nothing
   changes for members in ordinary use. The full account follows once the hosted coordinator runs
   this.
