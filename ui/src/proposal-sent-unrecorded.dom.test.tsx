@@ -23,6 +23,8 @@ vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()), getProposalDetail, getProposals, getVault, getBalance, readTransactions, sendProposal, IS_NET: false,
 }))
 vi.mock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage')>()), listVaults: async () => [] }))
+const readableNow = vi.hoisted(() => ({ v: true }))
+vi.mock('./vault-readable', async (orig) => ({ ...(await orig<typeof import('./vault-readable')>()), useVaultReadable: () => readableNow.v }))
 vi.mock('./VaultSigner', () => ({ useVaultSigner: () => ({ open: () => {} }) }))
 vi.mock('./toast', () => ({ useToast: () => ({ ok: () => {}, err: () => {}, warn: () => {}, info: () => {} }) }))
 
@@ -34,9 +36,10 @@ const payment = withStances({
   approvals_count: 2, state: 'ready', created_at: 1759300000, memo: null, to_address: U1[0], value_zat: 1000, value_zec: '0.00001',
 })
 
-const mount = () => render(
-  <MemoryRouter initialEntries={[{ pathname: '/proposal', state: { id: 'p1' } }]}><I18nProvider><Proposal /></I18nProvider></MemoryRouter>,
+const tree = () => (
+  <MemoryRouter initialEntries={[{ pathname: '/proposal', state: { id: 'p1' } }]}><I18nProvider><Proposal /></I18nProvider></MemoryRouter>
 )
+const mount = () => render(tree())
 const sendForReal = async () => {
   fireEvent.click(await screen.findByRole('button', { name: en('proposal.signSendPayment') }))
   fireEvent.click(await screen.findByRole('button', { name: en('proposal.confirmSend') }))
@@ -53,7 +56,7 @@ describe('proposal: a send that went out but was not recorded', () => {
     getProposals.mockResolvedValue([payment])
     getProposalDetail.mockResolvedValue({ proposal: payment, lines: [] })
   })
-  afterEach(() => { cleanup(); localStorage.clear() })
+  afterEach(() => { cleanup(); localStorage.clear(); readableNow.v = true })
 
   it('the proposal still reads ready and the record error is named: sent, with its txid and the warning', async () => {
     sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: false, txid: TXID, proposal: payment, recordError: 'proposal record: disk full' })
@@ -129,6 +132,72 @@ describe('proposal: a send that went out but was not recorded', () => {
     await sendForReal()
     expect(await screen.findByText(TXID)).toBeTruthy()
     release({ proposal: payment, lines: [] })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByText(TXID)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en('proposal.signSendPayment') })).toBeNull()
+  })
+
+  // A read of the proposal held open from before the send; `release` ends it with the given answer.
+  const lateRead = async () => {
+    let release: (v: unknown) => void = () => {}
+    const before = getProposalDetail.mock.calls.length
+    getProposalDetail.mockImplementationOnce(() => new Promise((r) => { release = r }))
+    fireEvent(window, new Event('focus'))
+    await waitFor(() => expect(getProposalDetail.mock.calls.length).toBeGreaterThan(before))
+    return (v: unknown) => release(v)
+  }
+
+  it('a real send answered as a practice run, with a txid, is still unclear and shows no txid', async () => {
+    sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: true, txid: TXID, sighash: 'ab', proposal: { ...payment, state: 'sent', txid: TXID } })
+    mount()
+    await sendForReal()
+    expect(await screen.findByText(en('error.sendUnclear'))).toBeTruthy()
+    expect(screen.queryByText(TXID)).toBeNull()
+  })
+
+  it('a late read does not undo a send that was recorded either', async () => {
+    mount()
+    await screen.findByRole('button', { name: en('proposal.signSendPayment') })
+    const release = await lateRead()
+    sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: false, txid: TXID, proposal: { ...payment, state: 'sent', txid: TXID } })
+    await sendForReal()
+    expect(await screen.findByText(TXID)).toBeTruthy()
+    release({ proposal: payment, lines: [] })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByRole('button', { name: en('proposal.signSendPayment') })).toBeNull()
+  })
+
+  it('a late read that says the payment is confirmed is still shown', async () => {
+    mount()
+    await screen.findByRole('button', { name: en('proposal.signSendPayment') })
+    const release = await lateRead()
+    sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: false, txid: TXID, proposal: payment, recordError: 'proposal record: disk full' })
+    await sendForReal()
+    expect(await screen.findByText(TXID)).toBeTruthy()
+    expect(document.querySelector('.stamp.st-confirmed')).toBeNull()
+    release({ proposal: { ...payment, state: 'confirmed', txid: TXID }, lines: [] })
+    await waitFor(() => expect(document.querySelector('.stamp.st-confirmed')).not.toBeNull())
+  })
+
+  it('an answer that says confirmed, with a record error, stays confirmed', async () => {
+    sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: false, proposal: { ...payment, state: 'confirmed', txid: TXID }, recordError: 'send record: disk full' })
+    mount()
+    await sendForReal()
+    expect(await screen.findByText(TXID)).toBeTruthy()
+    expect(document.querySelector('.stamp.st-confirmed')).not.toBeNull()
+  })
+
+  it('reading the proposal again after a lock and unlock does not undo the send either', async () => {
+    sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: false, txid: TXID, proposal: payment, recordError: 'proposal record: disk full' })
+    const view = mount()
+    await sendForReal()
+    expect(await screen.findByText(TXID)).toBeTruthy()
+    const before = getProposalDetail.mock.calls.length
+    readableNow.v = false
+    view.rerender(tree())
+    readableNow.v = true
+    view.rerender(tree())
+    await waitFor(() => expect(getProposalDetail.mock.calls.length).toBeGreaterThan(before))
     await new Promise((r) => setTimeout(r, 20))
     expect(screen.getByText(TXID)).toBeTruthy()
     expect(screen.queryByRole('button', { name: en('proposal.signSendPayment') })).toBeNull()

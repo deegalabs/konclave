@@ -80,6 +80,11 @@ export default function Proposal() {
   const [book, setBook] = useState<Book | undefined>(undefined)
   const unusual = useUnusual(readable ? p : null, lines, book)
 
+  // Set once this screen has seen its payment leave: a read that started before the send, or a
+  // record the bridge could not write, never shows it as sendable again here. Every read of the
+  // proposal goes through `mayReplace`, the first load and the poll alike.
+  const wentOut = useRef(false)
+  const mayReplace = (q: { state: string } | null | undefined) => !wentOut.current || (!!q && ['sent', 'confirmed'].includes(q.state))
   useEffect(() => {
     if (!readable) return
     let on = true
@@ -101,7 +106,7 @@ export default function Proposal() {
       // note's own read.
       let opened: Book | undefined
       try { opened = detail?.book?.() } catch { opened = undefined }
-      if (on) {
+      if (on && mayReplace(detail?.proposal)) {
         setBook(opened)
         setPid(id ?? null)
         setP(detail?.proposal ?? null)
@@ -126,15 +131,11 @@ export default function Proposal() {
   // Confirmation is not lost by stopping: it is a fact about the CHAIN, and `settlement.ts` derives
   // it from the transaction list. Polling the proposal for it was asking the wrong source.
   const terminal = !!p && ['sent', 'confirmed', 'rejected', 'expired', 'cancelled', 'superseded'].includes(p.state)
-  // Set once this screen has seen its payment leave: a read that started before the send, or a
-  // record the bridge could not write, never shows it as sendable again here.
-  const wentOut = useRef(false)
   usePoll(() => {
     if (busy || sending) return
     void (async () => {
       const detail = pid ? await getProposalDetail(pid) : null
-      if (wentOut.current && !(detail?.proposal && ['sent', 'confirmed'].includes(detail.proposal.state))) return
-      if (detail?.proposal) { setP(detail.proposal); setLines(detail.lines ?? []) }
+      if (detail?.proposal && mayReplace(detail.proposal)) { setP(detail.proposal); setLines(detail.lines ?? []) }
     })()
   }, 8000, !!pid && !terminal)
 

@@ -67,4 +67,10 @@ describe('a send that went out', () => {
     if (!r.ok) throw new Error('unreachable')
     expect(r.txid).toBeUndefined()
   })
+  it('a sighash that is not text is dropped too', async () => {
+    fetched.mockResolvedValueOnce(new Response(JSON.stringify({ dry_run: true, sighash: { x: 1 } }), { status: 200 }))
+    const r = await api.sendProposal('p1', true)
+    if (!r.ok) throw new Error('unreachable')
+    expect(r.sighash).toBeUndefined()
+  })
 })
