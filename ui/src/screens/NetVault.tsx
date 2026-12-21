@@ -1094,7 +1094,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
   if (phase === 'error' && ceremonyRef.current?.aborted) {
     return (
       <Shell error="" embedded={embedded}>
-        <StopPanel message={error} pe={pe} />
+        <StopPanel message={error} />
       </Shell>
     )
   }
@@ -1240,7 +1240,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             {n === t && (
               <div className="cv-warn" role="note">
                 <span className="cv-warn-tag">{tt('net.create.noRecoveryMargin')}</span>
-                {noMarginWarning(t, pe)}
+                {noMarginWarning(t, tt)}
               </div>
             )}
 
@@ -1451,7 +1451,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
   const passLocked = saveState !== 'idle'
   const saveWait = saveState === 'saving' ? tt('net.save.saving')
     : saveState !== 'saved' ? ''
-    : waiting.length > 0 ? saveWaitText(total, waiting, pe)
+    : waiting.length > 0 ? saveWaitText(total, waiting, tt)
     : !backup && hostedState === 'registering' ? tt('net.restore.registering')
     : ''
 
@@ -1593,7 +1593,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             {role === 'create' && (
               <>
                 <p className="cv-lead">{tt('net.gather.shareLead')}</p>
-                <InviteCard code={room} pin={pin} pe={pe} />
+                <InviteCard code={room} pin={pin} />
               </>
             )}
             <div className="cv-seats">
@@ -1612,7 +1612,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
           </>
         )}
         {phase === 'confirm' && code && (
-          <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} governance={code.governance} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
+          <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} governance={code.governance} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} />
         )}
         {phase === 'dkg' && (
           <div className="cv-loading" role="status">
@@ -1727,7 +1727,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         <>
           <h1 className="net-h1">{tt('net.invite.title')}</h1>
           <p className="net-lead">{tt('net.invite.lead')}</p>
-          <InviteCard code={room} pin={pin} pe={pe} />
+          <InviteCard code={room} pin={pin} />
         </>
       )}
       {role === 'join' && phase === 'roster' && (
@@ -1736,7 +1736,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         </>
       )}
       {phase === 'confirm' && code && (
-        <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} governance={code.governance} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} pe={pe} />
+        <CodeCheck code={code.code} names={code.names} quorum={code.quorum} total={code.total} vaultName={code.vaultName} governance={code.governance} mySeat={code.mySeat} onConfirm={() => void doConfirm()} onMismatch={doMismatch} />
       )}
       {phase === 'dkg' && <h1 className="net-h1">{tt('net.creating.title')}</h1>}
       {phase === 'done' && <h1 className="net-h1">{tt('net.done.title')}</h1>}
@@ -1840,7 +1840,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             {saveState === 'saved' ? (
               <>
                 <p className="net-tip" tabIndex={-1} ref={savedNoteRef}>{L.saved}</p>
-                <WaitLine busy={!finished && waiting.length > 0}>{!finished && waiting.length > 0 ? saveWaitText(total, waiting, pe) : ''}</WaitLine>
+                <WaitLine busy={!finished && waiting.length > 0}>{!finished && waiting.length > 0 ? saveWaitText(total, waiting, tt) : ''}</WaitLine>
               </>
             ) : (
               <>
