@@ -2090,6 +2090,24 @@ mod tests {
     }
 
     #[test]
+    fn every_missing_level_above_the_records_root_is_synced_after_it_is_made() {
+        // The first send may make more than the root: each new level is a new name in its parent.
+        let base = vaults();
+        let root = base.join("state").join("db.sends");
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&root, &attempt(TXID, 5_000), |p| {
+            assert!(p.is_dir(), "{p:?} synced before it exists");
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        for d in [&base, &base.join("state"), &root, &root.join(VAULT)] {
+            assert!(synced.contains(d), "{d:?} not in {synced:?}");
+        }
+    }
+
+    #[test]
     fn an_existing_record_directory_is_still_synced_at_every_level() {
         // Existing is not being durable: an earlier call may have made it and failed before its sync.
         let dir = vaults();
