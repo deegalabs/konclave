@@ -216,3 +216,74 @@ fn each_refusal_has_one_stable_code_and_text() {
         }
     }
 }
+
+/// `address` with its unified payload written again under `hrp`: the library picks the prefix from
+/// the items and will not write these, so they are written here by ZIP 316's own steps (F4Jumble
+/// over the raw encoding padded with the prefix, then Bech32m without the length limit).
+fn under_hrp(address: &str, hrp: &str) -> String {
+    use bech32::primitives::decode::CheckedHrpstring;
+    use zcash_address::unified::Bech32mZip316;
+    let parsed = CheckedHrpstring::new::<Bech32mZip316>(address).unwrap();
+    let old = parsed.hrp().to_string();
+    let mut raw = f4jumble::f4jumble_inv(&parsed.byte_iter().collect::<Vec<u8>>()).unwrap();
+    let mut padding = [0u8; 16];
+    padding[..old.len()].copy_from_slice(old.as_bytes());
+    assert_eq!(raw.split_off(raw.len() - 16), padding);
+    let mut padding = [0u8; 16];
+    padding[..hrp.len()].copy_from_slice(hrp.as_bytes());
+    raw.extend(padding);
+    bech32::encode::<Bech32mZip316>(
+        bech32::Hrp::parse(hrp).unwrap(),
+        &f4jumble::f4jumble(&raw).unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn the_rewritten_prefix_is_read_back_as_the_same_address() {
+    // The writer above is checked on an address the library itself accepts under both prefixes.
+    let zu = ua(Revision::R2, vec![o()], Main);
+    assert_eq!(under_hrp(&zu, "zu"), zu);
+    let tu = ua(Revision::R2, vec![p2pkh(), o()], Main);
+    assert_eq!(under_hrp(&tu, "tu"), tu);
+}
+
+#[test]
+fn a_zu_address_with_a_transparent_item_is_malformed() {
+    // M7: ZIP 316 forbids a transparent item under the `zu` prefix, so this breaks the encoding
+    // rule, with or without an Orchard receiver beside it.
+    for items in [vec![p2pkh(), o()], vec![p2pkh()]] {
+        let tu = ua(Revision::R2, items, Main);
+        let zu = under_hrp(&tu, "zu");
+        assert!(zu.starts_with("zu1"), "{zu}");
+        assert_eq!(
+            verdict(&zu, Main),
+            Verdict::Refused(Refusal::Malformed),
+            "{zu}"
+        );
+        assert!(orchard_receiver(&zu, Main).is_err());
+    }
+}
+
+#[test]
+fn a_revision_0_address_with_transparent_items_only_is_malformed() {
+    // M6: ZIP 316 Revision 0 requires a shielded item, so a `u1` address of only P2PKH breaks it.
+    let tu = ua(Revision::R2, vec![p2pkh()], Main);
+    let u = under_hrp(&tu, "u");
+    assert!(u.starts_with("u1"), "{u}");
+    assert_eq!(
+        verdict(&u, Main),
+        Verdict::Refused(Refusal::Malformed),
+        "{u}"
+    );
+}
+
+#[test]
+fn transparent_receivers_with_an_unknown_item_are_transparent() {
+    // M5: the unknown 0x04 item beside a P2PKH receiver is ignored, as it is beside Orchard.
+    let tu = ua(Revision::R2, vec![p2pkh(), pq()], Main);
+    assert!(tu.starts_with("tu1"), "{tu}");
+    assert_eq!(verdict(&tu, Main), Verdict::Transparent);
+    let r0 = ua(Revision::R0, vec![p2pkh(), pq()], Main);
+    assert_eq!(verdict(&r0, Main), Verdict::Transparent);
+}
