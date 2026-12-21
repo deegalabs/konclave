@@ -40,12 +40,8 @@ const C = U1[2]
 const SAVED = U1[10]
 
 const mount = async () => {
-  // A seeded draft is restored asynchronously (through the vault's own storage): wait for its rows.
-  let seeded = 0
-  try { seeded = (JSON.parse(localStorage.getItem(DRAFT) ?? 'null')?.rows ?? []).length } catch { /* none */ }
   const r = render(<MemoryRouter><I18nProvider><NewPayroll /></I18nProvider></MemoryRouter>)
   await screen.findByRole('button', { name: dict['payroll.addRow'] })
-  if (seeded > 0) await waitFor(() => expect(r.container.querySelectorAll('.plr-line').length).toBe(seeded))
   return r
 }
 const lines = (c: HTMLElement) => Array.from(c.querySelectorAll<HTMLElement>('.plr-line'))

@@ -297,6 +297,17 @@ impl std::error::Error for SignatureRejected {}
 #[derive(Debug)]
 struct ExpiredDestination(konclave_seal::build_status::DestinationExpired);
 
+/// What `main` says for a build the wallet library refused for an address's expiry (#1053): the one
+/// line the coordinator reads on stdout, and the status that tells it to read that line. Any other
+/// failure is `None`, and ends as an ordinary error.
+fn expired_report(e: &anyhow::Error) -> Option<(String, i32)> {
+    let ExpiredDestination(d) = e.downcast_ref::<ExpiredDestination>()?;
+    Some((
+        d.to_line(),
+        konclave_seal::build_status::BUILD_EXIT_DESTINATION_EXPIRED,
+    ))
+}
+
 impl std::fmt::Display for ExpiredDestination {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use konclave_seal::build_status::Expiry;
@@ -610,11 +621,10 @@ fn main() -> Result<()> {
             single_change,
         )
         .inspect_err(|e| {
-            // The one line the coordinator reads, then the status that says to read it (#1053).
-            if let Some(ExpiredDestination(d)) = e.downcast_ref::<ExpiredDestination>() {
-                println!("{}", d.to_line());
+            if let Some((line, status)) = expired_report(e) {
+                println!("{line}");
                 eprintln!("Error: {e:#}");
-                std::process::exit(konclave_seal::build_status::BUILD_EXIT_DESTINATION_EXPIRED);
+                std::process::exit(status);
             }
         }),
     }
@@ -1351,6 +1361,36 @@ mod note_order {
     }
 
     /// The refusal a build of these lines ends with, read the way `main` reads it.
+    /// `main`'s answer for an expired address is the coordinator's reader in reverse: the line it
+    /// prints parses back to the same refusal, with the status that says to read it, also through
+    /// a context; any other failure has no answer and ends as an ordinary error.
+    #[test]
+    fn main_reports_an_expired_destination_in_the_form_the_coordinator_reads() {
+        use konclave_seal::build_status::{
+            DestinationExpired, Expiry, BUILD_EXIT_DESTINATION_EXPIRED,
+        };
+        for d in [
+            DestinationExpired {
+                line: 3,
+                expiry: Expiry::Expired,
+            },
+            DestinationExpired {
+                line: 1,
+                expiry: Expiry::ExpiresTooSoon,
+            },
+        ] {
+            for e in [
+                anyhow::Error::new(ExpiredDestination(d)),
+                anyhow::Error::new(ExpiredDestination(d)).context("building the payroll"),
+            ] {
+                let (line, status) = expired_report(&e).expect("an expired address is reported");
+                assert_eq!(status, BUILD_EXIT_DESTINATION_EXPIRED);
+                assert_eq!(DestinationExpired::from_stdout(&line), Some(d));
+            }
+        }
+        assert!(expired_report(&anyhow::anyhow!("insufficient funds")).is_none());
+    }
+
     fn expired_line(lines: &[Line]) -> Option<konclave_seal::build_status::DestinationExpired> {
         let w = Wallet::of(vec![notes(&[ZEC])]);
         match build_lines_err(&w, lines, Selection::Largest, false) {
