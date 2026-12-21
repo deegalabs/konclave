@@ -146,11 +146,6 @@ export async function stillInClear(id: string): Promise<VaultKeyName[]> {
  *  data back. */
 const removals = new Map<string, number>()
 const removalsOf = (id: string): number => removals.get(id) ?? 0
-/** A check taken now: true while `id` has not been removed from this device since. */
-export function stillHere(id: string): () => boolean {
-  const at = removalsOf(id)
-  return () => removalsOf(id) === at
-}
 /** The most recent removals in this browser, by any tab: a random token per removal, newest last, no
  *  vault id. A change reads it just before it writes, so a change queued in one tab does not write back a
  *  vault removed in another. A removal another tab made stops every change queued here, whatever its

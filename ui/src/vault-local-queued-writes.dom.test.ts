@@ -19,6 +19,8 @@ import { updateLocal, writeSealed, readLocal, clearLocal, keepAside, whileKept }
 import { rememberBalance, rememberProposals, statusKey } from './vault-status'
 import { writeSeen, seenKey } from './seen-store'
 import { savePrfWrap, prfKey } from './prf-store'
+import { unlockWith, type UnlockDeps } from './unlock'
+import { unlockWithPasskeyUsing, type PasskeyUnlockDeps } from './passkey-unlock'
 
 vi.mock('./share-check', () => ({ assertShareIsThisSeats: async () => {} }))
 
@@ -40,7 +42,7 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('a queued change does not land after the vault is locked', () => {
-  it('(6) S set again without a lock (a rename, a registration) does not stop a change queued then', async () => {
+  it('(6) S set again without a lock (a second unlock) does not stop a change queued then', async () => {
     await saveVault(ID, data(S), PASS)
     const v = await loadVault(ID, PASS)
     setUnlockedShare(ID, v)
@@ -288,5 +290,43 @@ describe('what a screen writes straight to storage after a wait does not bring b
     clearVaultTraces(ID)
     writeAll(whileKept(ID))
     expect(keys().every((v) => v !== null)).toBe(true)
+  })
+})
+
+describe('an unlock under way when another tab removes the vault does not open it', () => {
+  const otherTab = async () => { vi.resetModules(); return import('./remove-vault') }
+  const held = () => { let release = () => {}; const gate = new Promise<void>((r) => { release = r }); return { gate, release: () => release() } }
+  it('(23) with the passphrase', async () => {
+    const other = await otherTab()
+    const h = held()
+    const opened: string[] = []
+    const deps = {
+      loadVault: async () => { await h.gate; return { share: 'x' } },
+      setUnlockedShare: () => { opened.push('share') },
+      markVaultUnlocked: () => { opened.push('mark') },
+      unlockVault: async () => ({ ok: true }),
+      registerThisDevice: async () => true,
+    } as unknown as UnlockDeps
+    const done = unlockWith(deps, ID, 'net', 'right')
+    other.clearVaultTraces(ID)
+    h.release()
+    expect((await done).ok).toBe(false)
+    expect(opened).toEqual([])
+  })
+  it('(24) with the passkey', async () => {
+    const other = await otherTab()
+    const h = held()
+    const opened: string[] = []
+    const deps = {
+      loadPrfWrap: () => ({ credentialId: 'AQID', salt: 'aa', iv: 'bb', cipher: 'cc' }),
+      openPrf: async () => { await h.gate; return new Uint8Array(32).fill(7) },
+      setReadSecret: () => { opened.push('secret') },
+      markVaultUnlocked: () => { opened.push('mark') },
+    } as unknown as PasskeyUnlockDeps
+    const done = unlockWithPasskeyUsing(deps, ID, 'localhost', {} as never)
+    other.clearVaultTraces(ID)
+    h.release()
+    expect(await done).toBe('removed')
+    expect(opened).toEqual([])
   })
 })
