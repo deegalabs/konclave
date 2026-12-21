@@ -1801,4 +1801,112 @@ mod note_order {
         }
         assert!(opened > 0, "the shapes include an output of no value");
     }
+
+    // ---- Leaving a vault: what "Max" asks the builder for, by note count -------------------------
+    //
+    // The payment screen's Max is the free balance minus the fee estimate for ONE destination
+    // (`ui/src/fee-estimate.ts` -> `konclave_seal::epochs::estimated_fee`, at the highest rate a
+    // device accepts, 5,000 a action: two actions, 10,000). The coordinator checks it by building it
+    // at the legacy rate (`funding_check`, PROBE_MARGINAL). In Ironwood a spend shares an action with
+    // an output, so a payment that spends n notes carries max(n, 2) actions and costs
+    // 5,000 x max(n, 2). Each test below is one row of the table in the exit plan: what the builder
+    // answers to Max for a vault of n equal notes, and what it answers to "the spendable minus the
+    // real fee" (the workaround the help gives until Max is fixed).
+
+    /// What one equal note holds in these rows (0.01 ZEC): large enough that none is dust.
+    const EXIT_NOTE: u64 = 1_000_000;
+
+    /// The Max the payment screen offers today for a vault whose free balance is `spendable`.
+    fn screen_max(spendable: u64) -> u64 {
+        let fee = konclave_seal::epochs::conventional_fee(
+            PROBE_MARGINAL,
+            konclave_seal::epochs::estimated_actions(1),
+        )
+        .unwrap();
+        spendable - fee
+    }
+
+    /// The fee of a payment that spends `n` notes to one outside address and leaves no change.
+    fn real_exit_fee(n: usize) -> u64 {
+        PROBE_MARGINAL * (n as u64).max(2)
+    }
+
+    /// Builds a payment of `pay` from a vault of `n` equal notes.
+    fn exit_build(n: usize, pay: u64) -> Result<Pczt, String> {
+        build(
+            &Wallet::of(vec![notes(&vec![EXIT_NOTE; n])]),
+            1,
+            pay,
+            Selection::Largest,
+        )
+    }
+
+    /// The shortfall the library reports, as (available, required).
+    fn shortfall(e: &str) -> (u64, u64) {
+        let num = |key: &str| -> u64 {
+            let i = e.find(key).unwrap_or_else(|| panic!("no {key} in {e}")) + key.len();
+            let t = &e[i..];
+            let open = t.find('(').unwrap() + 1;
+            let close = t[open..].find(')').unwrap();
+            t[open..open + close].trim().parse().unwrap()
+        };
+        assert!(e.contains("InsufficientFunds"), "{e}");
+        (num("available:"), num("required:"))
+    }
+
+    /// Row n = 1: Max empties the vault. One spend, one output: two actions, the 10,000 reserved.
+    #[test]
+    fn exit_max_from_one_note_empties_the_vault() {
+        let p = exit_build(1, screen_max(EXIT_NOTE)).unwrap();
+        assert_eq!(spent(&p), vec![EXIT_NOTE]);
+        assert_eq!(actions(&p), 2);
+    }
+
+    /// Row n = 2: Max empties the vault. Two spends pair with the output and a padding output:
+    /// still two actions, still the 10,000 reserved.
+    #[test]
+    fn exit_max_from_two_notes_empties_the_vault() {
+        let p = exit_build(2, screen_max(2 * EXIT_NOTE)).unwrap();
+        assert_eq!(spent(&p), vec![EXIT_NOTE; 2]);
+        assert_eq!(actions(&p), 2);
+    }
+
+    /// Row n = 3: Max is refused. Three spends need a third action, so the fee is 15,000 and the
+    /// screen reserved 10,000: the builder reports a shortfall of exactly one action's fee.
+    #[test]
+    fn exit_max_from_three_notes_is_short_by_one_action() {
+        let spendable = 3 * EXIT_NOTE;
+        let e = exit_build(3, screen_max(spendable)).unwrap_err();
+        let (available, required) = shortfall(&e);
+        assert_eq!(available, spendable);
+        assert_eq!(required - available, real_exit_fee(3) - screen_max_fee());
+        assert_eq!(required - available, PROBE_MARGINAL);
+    }
+
+    /// Row n = 5: Max is refused, short by three actions' fee (25,000 needed, 10,000 reserved).
+    #[test]
+    fn exit_max_from_five_notes_is_short_by_three_actions() {
+        let spendable = 5 * EXIT_NOTE;
+        let e = exit_build(5, screen_max(spendable)).unwrap_err();
+        let (available, required) = shortfall(&e);
+        assert_eq!(available, spendable);
+        assert_eq!(required - available, 3 * PROBE_MARGINAL);
+    }
+
+    /// The workaround the help gives, for every row: the spendable minus the real fee empties the
+    /// vault, spending every note, with no change output.
+    #[test]
+    fn exit_spendable_minus_the_real_fee_empties_the_vault_for_every_row() {
+        for n in [1usize, 2, 3, 5] {
+            let spendable = n as u64 * EXIT_NOTE;
+            let p = exit_build(n, spendable - real_exit_fee(n))
+                .unwrap_or_else(|e| panic!("{n} notes: {e}"));
+            assert_eq!(spent(&p), vec![EXIT_NOTE; n], "{n} notes");
+            assert_eq!(actions(&p), n.max(2), "{n} notes");
+        }
+    }
+
+    fn screen_max_fee() -> u64 {
+        EXIT_NOTE - screen_max(EXIT_NOTE)
+    }
 }
