@@ -1549,7 +1549,10 @@ fn send_plan_for(cfg: &HelperConfig, p: &HelperProposal) -> Result<SpendPlan, Re
         let mut dests = Vec::with_capacity(p.lines.len());
         for l in &p.lines {
             if let Err(e) = payment_plan(&l.to, l.amount_zat, l.memo.clone(), cfg.network_type()) {
-                return Err(resp(400, json!({ "error": e.to_string() }).to_string()));
+                return Err(resp(
+                    400,
+                    json!({ "error": e.to_string(), "reason": e.reason() }).to_string(),
+                ));
             }
             dests.push(PayrollDest {
                 address: l.to.clone(),
@@ -1559,8 +1562,12 @@ fn send_plan_for(cfg: &HelperConfig, p: &HelperProposal) -> Result<SpendPlan, Re
         }
         Ok(SpendPlan::Payroll { lines: dests })
     } else {
-        payment_plan(&p.to, p.amount_zat, p.memo.clone(), cfg.network_type())
-            .map_err(|e| resp(400, json!({ "error": e.to_string() }).to_string()))
+        payment_plan(&p.to, p.amount_zat, p.memo.clone(), cfg.network_type()).map_err(|e| {
+            resp(
+                400,
+                json!({ "error": e.to_string(), "reason": e.reason() }).to_string(),
+            )
+        })
     }
 }
 
@@ -1837,7 +1844,10 @@ fn handle_create_proposal(state: &HelperState, cfg: &HelperConfig, body: &[u8]) 
         req.memo.clone(),
         cfg.network_type(),
     ) {
-        return resp(400, json!({ "error": e.to_string() }).to_string());
+        return resp(
+            400,
+            json!({ "error": e.to_string(), "reason": e.reason() }).to_string(),
+        );
     }
     // The vault must be able to PAY it, not merely address it. Asked of the wallet, which is the
     // only thing that knows its own note selection, and asked HERE: before a single member is shown
@@ -1857,7 +1867,12 @@ fn handle_create_proposal(state: &HelperState, cfg: &HelperConfig, body: &[u8]) 
             // same as a vault that cannot pay, and the send path asks again anyway.
             Err(_) => {}
         },
-        Err(e) => return resp(400, json!({ "error": e.to_string() }).to_string()),
+        Err(e) => {
+            return resp(
+                400,
+                json!({ "error": e.to_string(), "reason": e.reason() }).to_string(),
+            )
+        }
     }
 
     let now = now_unix();
@@ -1982,7 +1997,10 @@ fn handle_create_payroll(state: &HelperState, cfg: &HelperConfig, body: &[u8]) -
     let mut lines = Vec::with_capacity(req.lines.len());
     for l in req.lines {
         if let Err(e) = payment_plan(&l.to, l.amount_zat, l.memo.clone(), cfg.network_type()) {
-            return resp(400, json!({ "error": e.to_string() }).to_string());
+            return resp(
+                400,
+                json!({ "error": e.to_string(), "reason": e.reason() }).to_string(),
+            );
         }
         total = match total.checked_add(l.amount_zat) {
             Some(t) => t,
@@ -8059,6 +8077,29 @@ mod tests {
         assert_eq!(r.status, 400, "{}", r.body);
         let b: serde_json::Value = serde_json::from_str(&r.body).unwrap();
         assert_eq!(b["error"], NOT_ORCHARD_TEXT, "{}", r.body);
+        assert_eq!(b["reason"], "sapling_destination", "{}", r.body);
+    }
+
+    /// #1187/#1292: the refusal carries its case, so a screen names it instead of matching text,
+    /// and the text stays the one app versions already installed word from.
+    #[test]
+    fn a_payment_to_a_tex_address_is_refused_by_name() {
+        let c = mainnet(cfg());
+        let st = HelperState::new();
+        seed(&st, "aaaa");
+        let body = r#"{"vault":"aaaa","proposer":"alice","to":"tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte","amount_zat":1000}"#;
+        let r = handle(
+            &st,
+            &c,
+            &Method::Post,
+            "/api/vault/proposals",
+            body.as_bytes(),
+        );
+        assert_eq!(r.status, 400, "{}", r.body);
+        let b: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+        assert_eq!(b["error"], NOT_ORCHARD_TEXT, "{}", r.body);
+        assert_eq!(b["reason"], "tex_address", "{}", r.body);
+        no_proposal_stored(&c, "aaaa");
     }
 
     fn no_proposal_stored(c: &HelperConfig, vault: &str) {

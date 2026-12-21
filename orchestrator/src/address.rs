@@ -7,16 +7,16 @@
 //! transaction builder would then try to pay, locking the funds (destructive-suite §8:
 //! "Sapling address instead of Orchard → risk of locked funds").
 //!
-//! This module does the real decode via `zcash_address` (bech32m / base58 + checksum),
-//! inspects the receiver pools, and confirms the network. It is the gate the send path
-//! uses when real funds are at stake.
+//! This module reads the one verdict on a destination, `konclave_seal::destination::verdict`, which
+//! the screen (through the wasm) and the device read too (#1187, #1292). It decodes for real
+//! (bech32m / base58 + checksum), reads the receivers of any unified revision, and checks the network.
+//! It keeps its own shape for the callers that already use it; it does not decide anything itself.
 
 use std::fmt;
-use std::str::FromStr;
 
-use zcash_address::{unified, ConversionError, TryFromAddress, ZcashAddress};
+use konclave_seal::destination::verdict;
+pub use konclave_seal::destination::{Refusal, Verdict};
 use zcash_protocol::consensus::NetworkType;
-use zcash_protocol::PoolType;
 
 /// Why a destination is rejected outright (before any pool-capability policy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,64 +45,31 @@ impl fmt::Display for AddressError {
 
 impl std::error::Error for AddressError {}
 
-/// The authoritative verdict for a mainnet destination: which pools it can receive in.
+/// The verdict for a destination that decodes on the vault's network, in the shape its callers read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddressReport {
-    /// Can receive Orchard funds (the shielded default this vault sends). Preferred.
+    /// Has an Orchard receiver (the shielded default this vault sends, into Ironwood). Preferred.
     pub orchard: bool,
-    /// Only transparent receivers are recognized → paying it is PUBLIC (warned exception).
+    /// Every receiver is transparent: paying it is PUBLIC (warned exception).
     pub transparent_only: bool,
-    /// Can carry an encrypted memo (a Sapling or Orchard receiver is present).
+    /// Can carry an encrypted memo: only a destination the vault pays shielded.
     pub memo: bool,
+    /// Why a valid address of this network is not payable (Sapling, no Orchard receiver, TEX,
+    /// Sprout); `None` when it is.
+    pub refused: Option<Refusal>,
 }
 
 impl AddressReport {
-    /// Whether an Orchard-funded vault can actually pay this destination without locking
-    /// funds: an Orchard receiver (shielded) or a transparent one (public, warned). A
-    /// Sapling-only or unknown-only address is NOT payable by this tooling (§8).
+    /// Whether an Orchard-funded vault can pay this destination without locking funds: an Orchard
+    /// receiver (shielded) or transparent receivers only (public, warned). A Sapling-only,
+    /// unknown-only, TEX (#1292) or Sprout address is NOT payable (§8).
     pub fn is_payable(self) -> bool {
-        self.orchard || self.transparent_only
+        self.refused.is_none() && (self.orchard || self.transparent_only)
     }
 
     /// Whether paying this destination reveals the payment on-chain (transparent-only).
     pub fn is_public(self) -> bool {
         self.transparent_only
-    }
-}
-
-/// Accept-any visitor, used only to probe an address's network through
-/// [`ZcashAddress::convert_if_network`]. Every address kind resolves to `Accept`, so the
-/// only way the conversion can fail is a network mismatch - exactly what we test for.
-struct Accept;
-
-impl TryFromAddress for Accept {
-    type Error = std::convert::Infallible;
-    fn try_from_sprout(_: NetworkType, _: [u8; 64]) -> Result<Self, ConversionError<Self::Error>> {
-        Ok(Accept)
-    }
-    fn try_from_sapling(_: NetworkType, _: [u8; 43]) -> Result<Self, ConversionError<Self::Error>> {
-        Ok(Accept)
-    }
-    fn try_from_unified(
-        _: NetworkType,
-        _: unified::Address,
-    ) -> Result<Self, ConversionError<Self::Error>> {
-        Ok(Accept)
-    }
-    fn try_from_transparent_p2pkh(
-        _: NetworkType,
-        _: [u8; 20],
-    ) -> Result<Self, ConversionError<Self::Error>> {
-        Ok(Accept)
-    }
-    fn try_from_transparent_p2sh(
-        _: NetworkType,
-        _: [u8; 20],
-    ) -> Result<Self, ConversionError<Self::Error>> {
-        Ok(Accept)
-    }
-    fn try_from_tex(_: NetworkType, _: [u8; 20]) -> Result<Self, ConversionError<Self::Error>> {
-        Ok(Accept)
     }
 }
 
@@ -115,28 +82,35 @@ pub fn validate_recipient(addr: &str) -> Result<AddressReport, AddressError> {
     validate_recipient_on(addr, NetworkType::Main)
 }
 
-/// Decode and validate a destination for a send on a specific network.
-///
-/// [`validate_recipient`] is the mainnet default (the production path, unchanged). This
-/// network-parameterized form is the readiness hook for a testnet run (e.g. validating
-/// against Ironwood/NU6.3 on testnet): pass [`NetworkType::Test`] and a `utest…` address
-/// is accepted while a mainnet address becomes [`AddressError::WrongNetwork`]. The pool
-/// capability checks (Orchard / transparent-only / memo) are network-independent.
+/// Decode and validate a destination for a send on a specific network: the verdict of
+/// `konclave_seal::destination`, mapped to this module's shape.
 pub fn validate_recipient_on(
     addr: &str,
     network: NetworkType,
 ) -> Result<AddressReport, AddressError> {
-    let parsed = ZcashAddress::from_str(addr).map_err(|_| AddressError::Malformed)?;
-    // Capability checks borrow `parsed`; do them before the network probe consumes it.
-    let report = AddressReport {
-        orchard: parsed.can_receive_as(PoolType::ORCHARD),
-        transparent_only: parsed.is_transparent_only(),
-        memo: parsed.can_receive_memo(),
+    let none = AddressReport {
+        orchard: false,
+        transparent_only: false,
+        memo: false,
+        refused: None,
     };
-    if parsed.convert_if_network::<Accept>(network).is_err() {
-        return Err(AddressError::WrongNetwork);
+    match verdict(addr, network) {
+        Verdict::Shielded => Ok(AddressReport {
+            orchard: true,
+            memo: true,
+            ..none
+        }),
+        Verdict::Transparent => Ok(AddressReport {
+            transparent_only: true,
+            ..none
+        }),
+        Verdict::Refused(Refusal::Malformed) => Err(AddressError::Malformed),
+        Verdict::Refused(Refusal::WrongNetwork) => Err(AddressError::WrongNetwork),
+        Verdict::Refused(r) => Ok(AddressReport {
+            refused: Some(r),
+            ..none
+        }),
     }
-    Ok(report)
 }
 
 #[cfg(test)]
@@ -247,5 +221,32 @@ mod tests {
     #[test]
     fn empty_is_malformed() {
         assert_eq!(validate_recipient(""), Err(AddressError::Malformed));
+    }
+    // ZIP 320's own example: a valid mainnet TEX address.
+    const TEX: &str = "tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte";
+    // #1186 b: a mainnet unified address whose only item is the draft post-quantum typecode 0x04.
+    const ONLY_UNKNOWN: &str = "u14vcwzjzdrkahe2v9klpg8a2fujpsr9v000lu23vk734u90uhn6rllz97vf4pw5aacuvvat2yk7c8y3w26gc0wk6c";
+    // #1186 c: P2PKH + Orchard + 0x04.
+    const P2PKH_ORCHARD_UNKNOWN: &str = "u14zv4rvcrg4a9yky3xxgfr6kk5nustrwswe09sd3ywkn0r8s4g44yn54utvr43p8cphg9t37gy0swp0p0upzgaqqeq47lgl26nvzqjt70xls7r69l0z5xsnz55nqyyjlrr7mxkfay4kfcear5jyhesdzk0c8alhy6wkps6wl3nk94a0r78p4n40p22wx7z36fe2k";
+
+    /// #1292: zcash_address counts TEX as transparent-only, and this used to call it payable.
+    #[test]
+    fn a_tex_address_is_not_payable() {
+        let r = validate_recipient(TEX).expect("a valid mainnet TEX address");
+        assert!(
+            !r.is_payable(),
+            "a vault spends shielded notes; TEX needs transparent inputs"
+        );
+        assert_eq!(r.refused, Some(Refusal::Tex));
+    }
+
+    /// #1186: an unknown item beside an Orchard receiver is ignored; alone, it is not payable.
+    #[test]
+    fn an_unknown_item_neither_adds_nor_removes_a_receiver() {
+        let c = validate_recipient(P2PKH_ORCHARD_UNKNOWN).unwrap();
+        assert!(c.orchard && !c.transparent_only && c.is_payable() && !c.is_public());
+        let b = validate_recipient(ONLY_UNKNOWN).unwrap();
+        assert!(!b.is_payable());
+        assert_eq!(b.refused, Some(Refusal::NoOrchardReceiver));
     }
 }
