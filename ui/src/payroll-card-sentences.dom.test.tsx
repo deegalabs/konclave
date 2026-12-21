@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
+import { U1 } from './test-addresses'
 
 /* #1213: two sentences on New payroll's summary card lost the words they were written beside. With
  * an empty draft the card read "0 in a single transaction, approved once", and the approval line
@@ -25,7 +26,7 @@ vi.mock('./toast', () => ({ useToast: () => ({ ok: () => {}, err: () => {}, warn
 
 const { default: NewPayroll } = await import('./screens/NewPayroll')
 
-const ADDR = 'u1' + 'q'.repeat(76)
+const ADDR = U1[9]
 const plain = (s: string) => s.replace(/\*\*/g, '')
 const sub = () => document.querySelector('.plf-sub')!.textContent
 const note = () => document.querySelector('.plf-note')?.textContent

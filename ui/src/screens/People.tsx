@@ -1,3 +1,4 @@
+import { useDestinationReader } from '../destination'
 import { useEffect, useRef, useState } from 'react'
 import { useToast } from '../toast'
 import { SkeletonRoster } from '../skeleton'
@@ -105,6 +106,7 @@ export default function People() {
     })()
   }, [])
 
+  useDestinationReader()
   const kind = address.trim().length > 1 ? classifyAddress(address.trim()) : null
 
   function startEdit(b: Beneficiary) {

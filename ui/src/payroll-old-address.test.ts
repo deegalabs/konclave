@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { rowIssue } from './screens/NewPayroll'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
+import { SAPLING, U1 } from './test-addresses'
 
 /* (#294): a payroll line with an older shielded (Sapling) address is refused on the line.
  *
@@ -14,13 +15,13 @@ const row = (address: string) => ({ label: 'Ana', address, value: '0.001', memo:
 
 describe('a Sapling line is a problem of the line', () => {
   it('names it with the text written for it', () => {
-    expect(rowIssue(row('zs1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq'))).toBe('payroll.cellSapling')
+    expect(rowIssue(row(SAPLING))).toBe('payroll.cellSapling')
   })
   it('does not touch a current shielded line', () => {
-    expect(rowIssue(row('u1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq'))).toBeNull()
+    expect(rowIssue(row(U1[0]))).toBeNull()
   })
   it('comes after the empty and unknown checks, before the amount', () => {
-    expect(rowIssue({ ...row('zs1qqq'), value: 'abc' })).toBe('payroll.cellSapling')
+    expect(rowIssue({ ...row(SAPLING), value: 'abc' })).toBe('payroll.cellSapling')
     expect(rowIssue(row(''))).toBe('payroll.issueEmpty')
   })
   it('the word exists in both languages and says what to use instead', () => {

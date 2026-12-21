@@ -259,7 +259,7 @@ export function tooLargeOf(body: unknown): TooLarge | undefined {
   return { actions: b.actions, max: b.max_actions, plan: b.plan }
 }
 
-export interface HelperPostFailure { status: number; error?: string; code?: string; updateRequired?: boolean; busy?: boolean; tooLarge?: TooLarge }
+export interface HelperPostFailure { status: number; error?: string; code?: string; reason?: string; updateRequired?: boolean; busy?: boolean; tooLarge?: TooLarge }
 
 /** The failure from the most recent `postJson`, or null. Cleared by the next call. */
 export function lastHelperPostFailure(): HelperPostFailure | null {
@@ -296,13 +296,13 @@ async function postJsonResult<T>(path: string, body: unknown, extra: Record<stri
       body: sent,
     }), WRITE_BUSY)
     if (!res.ok) {
-      const j = answer as { error?: string; code?: unknown; update_required?: unknown } | null
+      const j = answer as { error?: string; code?: unknown; reason?: unknown; update_required?: unknown } | null
       // Still busy after the retries: `vault busy` is the code `humanError` words, so no caller
       // shows the coordinator's English sentence or reads it as "unreachable".
       const stillBusy = busyWrite(busyOf(res.status, answer))
       return { failure: stillBusy
         ? { status: res.status, error: 'vault busy', busy: true }
-        : { status: res.status, error: j?.error, code: typeof j?.code === 'string' ? j.code : undefined, updateRequired: j?.update_required === true, tooLarge: tooLargeOf(answer) } }
+        : { status: res.status, error: j?.error, code: typeof j?.code === 'string' ? j.code : undefined, reason: typeof j?.reason === 'string' ? j.reason : undefined, updateRequired: j?.update_required === true, tooLarge: tooLargeOf(answer) } }
     }
     return { ok: answer as T }
   } catch {

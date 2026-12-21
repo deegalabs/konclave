@@ -4,6 +4,7 @@
 // list. Replaces the old "select + Manage payees button + raw address input" trio. WAI-ARIA combobox.
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { destinationCode, destinationRefusalKey, useDestinationReader } from './destination'
 import { addBeneficiary, addressRefusal, classifyAddress, shortAddr, vaultRefusalText, type Beneficiary } from './api'
 import { Identicon } from './avatar'
 import { useT } from './i18n'
@@ -18,7 +19,21 @@ export type Recipient = { address: string; name: string | null; memo?: string }
 export function pastedLabelKey(k: ReturnType<typeof classifyAddress>): string {
   if (k === 'unified') return 'rec.addrShielded'
   if (k === 'sapling') return 'rec.addrSapling'
-  return 'rec.addrPublic'
+  if (k === 'transparent') return 'rec.addrPublic'
+  // A Zcash address the vault cannot pay (#1187): named as an address, and refused by the screen.
+  return 'rec.addrOther'
+}
+
+/** Whether what was typed is an address (one that decodes, payable or not), not a name to search. */
+const isAddressKind = (k: ReturnType<typeof classifyAddress>) => k !== 'unknown' && k !== 'checking'
+
+/** Why a payee cannot be saved under this address, as an i18n key, or null when it can. */
+function saveRefusalKey(addr: string): string | null {
+  const c = destinationCode(addr)
+  if (c === null) return destinationRefusalKey('checking', 'field')
+  if (c === 'invalid_address') return 'rec.errAddr'
+  if (c === 'shielded' || c === 'transparent' || c === 'sapling_destination') return null
+  return destinationRefusalKey(c, 'field')
 }
 
 export function RecipientCombobox({
@@ -77,7 +92,8 @@ export function RecipientCombobox({
   // An address the vault cannot pay is said by the screen that refuses it (the payment field, the
   // payroll line), by the same rule; this field does not say it a second time beside it (#294).
   const refused = kind ? addressRefusal(address.trim(), undefined, isOwn) : null
-  const qIsAddr = classifyAddress(q.trim()) !== 'unknown' && q.trim().length > 6
+  useDestinationReader()
+  const qIsAddr = isAddressKind(classifyAddress(q.trim())) && q.trim().length > 6
 
   // The dropdown rows: pasted address, or recents+saved filtered by the query, then an inline "add".
   const rows = useMemo(() => {
@@ -131,7 +147,8 @@ export function RecipientCombobox({
     const nm = q.trim(); const ad = newAddr.trim()
     setSaveErr(null)
     if (!nm || !ad) { setSaveErr(t('rec.errFill')); return }
-    if (classifyAddress(ad) === 'unknown') { setSaveErr(t('rec.errAddr')); return }
+    const noSave = saveRefusalKey(ad)
+    if (noSave) { setSaveErr(t(noSave)); return }
     const fieldAtClick = address
     setSaving(true)
     const res = await addBeneficiary(vaultId, nm, ad, newMemo.trim() || undefined)
@@ -153,7 +170,8 @@ export function RecipientCombobox({
     const nm = saveName.trim(); const ad = address.trim()
     setSaveRawErr(null)
     if (!nm) { setSaveRawErr(t('rec.errName')); return }
-    if (classifyAddress(ad) === 'unknown') { setSaveRawErr(t('rec.errAddr')); return }
+    const noSave = saveRefusalKey(ad)
+    if (noSave) { setSaveRawErr(t(noSave)); return }
     setSavingRaw(true)
     const res = await addBeneficiary(vaultId, nm, ad, undefined)
     setSavingRaw(false)
@@ -173,7 +191,7 @@ export function RecipientCombobox({
     setSavePrompt(false); setSaveRawErr(null)
     const tv = v.trim()
     const k = classifyAddress(tv)
-    if (k !== 'unknown' && tv.length > 6) {
+    if (isAddressKind(k) && tv.length > 6) {
       // A pasted address that's already in the registry resolves to that payee (name + memo),
       // instead of staying an anonymous raw address the user would re-save.
       const known = benefs.find((b) => b.address === tv)
