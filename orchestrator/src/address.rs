@@ -1,11 +1,9 @@
 //! Authoritative Zcash address validation (audit M2).
 //!
-//! The domain layer ([`crate::validation::AddressKind`]) keeps a fast, dependency-free
-//! prefix heuristic that drives the "this destination is public" UX warning. It is
-//! deliberately NON-authoritative: `starts_with("u1")` happily accepts `u1recipientxxx`,
-//! a testnet `utest…` re-typed as `u1…`, or a Sapling-only address - any of which the
-//! transaction builder would then try to pay, locking the funds (destructive-suite §8:
-//! "Sapling address instead of Orchard → risk of locked funds").
+//! A prefix is not a decode: `starts_with("u1")` accepts `u1recipientxxx`, a testnet address
+//! re-typed, or a Sapling-only address, any of which the transaction builder would then try to pay,
+//! locking the funds (destructive-suite §8: "Sapling address instead of Orchard -> risk of locked
+//! funds").
 //!
 //! This module reads the one verdict on a destination, `konclave_seal::destination::verdict`, which
 //! the screen (through the wasm) and the device read too (#1187, #1292). It decodes for real
