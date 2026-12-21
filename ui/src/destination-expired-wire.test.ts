@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
-import { destinationExpiredOf, destinationExpiredText, expiredOnScreen } from './destination-expired'
+import { destinationExpiredOf, destinationExpiredText, expiredOnScreen, expiredWithin } from './destination-expired'
 
 // #1053 item 1, from the wire to the words. The wallet library refuses an address for its ZIP 316
 // expiry; the coordinator and the bridge answer `{error, reason:"destination_expired", expiry, line?}`
@@ -112,8 +112,16 @@ describe('the line the coordinator names is the row the member sees', () => {
     // The screen shows a, blank, b; the coordinator was sent a, b and names its line 2: that is row 3.
     expect(expiredOnScreen({ expiry: 'expired', line: 2 }, [a, b], [a, blank, b])).toEqual({ expiry: 'expired', line: 3 })
   })
-  it('a row no longer on screen keeps the coordinator number, and a payment has no line', () => {
-    expect(expiredOnScreen({ expiry: 'expired', line: 2 }, [a, b], [a])).toEqual({ expiry: 'expired', line: 2 })
+  it('a row no longer on screen is not named, and a payment has no line', () => {
+    expect(expiredOnScreen({ expiry: 'expired', line: 2 }, [a, b], [a])).toEqual({ expiry: 'expired' })
     expect(expiredOnScreen({ expiry: 'expired' }, [a], [a])).toEqual({ expiry: 'expired' })
+  })
+  // The line is the coordinator's word: one past the lines sent, or any line on a payment, names
+  // nothing, so the refusal keeps its expiry and drops the line.
+  it('a line the request did not have is not named', () => {
+    expect(expiredOnScreen({ expiry: 'expired', line: 3 }, [a, b], [a, b])).toEqual({ expiry: 'expired' })
+    expect(expiredWithin({ expiry: 'expires_too_soon', line: 1 }, 0)).toEqual({ expiry: 'expires_too_soon' })
+    expect(expiredWithin({ expiry: 'expired', line: 2 }, 2)).toEqual({ expiry: 'expired', line: 2 })
+    expect(expiredWithin({ expiry: 'expired', line: 3 }, 2)).toEqual({ expiry: 'expired' })
   })
 })

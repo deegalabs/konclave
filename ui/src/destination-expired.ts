@@ -33,11 +33,20 @@ export function destinationExpiredText(t: TFn, e: DestinationExpired, labelOf?: 
   return t(soon ? 'error.destinationExpiresSoonLine' : 'error.destinationExpiredLine', { n: e.line })
 }
 
+/** The line of a refusal is the coordinator's word, so it is kept only where it can name a line
+ *  this request had: a payment (`lines` 0) has none, and a line past the last one sent names
+ *  nothing. Without it the words say the address expired, which is still true. */
+export function expiredWithin(e: DestinationExpired, lines: number): DestinationExpired {
+  if (e.line === undefined || e.line <= lines) return e
+  return { expiry: e.expiry }
+}
+
 /** The coordinator counts the lines it was SENT; the screen numbers every row it shows, blank ones
  *  included. So a line is mapped back to the row on screen before it is named, or the member would be
- *  sent to the wrong row. A line the screen no longer holds keeps the coordinator's number. */
+ *  sent to the wrong row. A line that is not on screen any more is not named. */
 export function expiredOnScreen<R>(e: DestinationExpired, sent: readonly R[], shown: readonly R[]): DestinationExpired {
-  if (e.line === undefined) return e
-  const at = shown.indexOf(sent[e.line - 1] as R)
-  return at < 0 ? e : { ...e, line: at + 1 }
+  const w = expiredWithin(e, sent.length)
+  if (w.line === undefined) return w
+  const at = shown.indexOf(sent[w.line - 1] as R)
+  return at < 0 ? { expiry: w.expiry } : { ...w, line: at + 1 }
 }

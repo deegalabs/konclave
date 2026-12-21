@@ -1,3 +1,4 @@
+import { expiredWithin } from '../destination-expired'
 import { useEffect, useState } from 'react'
 import { SkeletonDetail } from '../skeleton'
 import ReadState from '../ReadState'
@@ -190,7 +191,13 @@ export default function Proposal() {
     setError(null); setDryOk(null); setSending(dryRun ? 'dry' : 'real')
     const res = await sendProposal(p.id, dryRun)
     setSending(null)
-    if (!res.ok) { setError(humanError(t, res.error, res.detail, undefined, res.expired)); return }
+    if (!res.ok) {
+      // #1053: a line is named only if the proposal has it.
+      const sentLines = readPlan(p.id, p, { proposal: p, lines })
+      const expired = res.expired && expiredWithin(res.expired, sentLines.kind === 'payroll' ? sentLines.lines.length : 0)
+      setError(humanError(t, res.error, res.detail, undefined, expired))
+      return
+    }
     if (res.dryRun) {
       setDryOk(res.sighash ?? t('proposal.validSignature'))
     } else if (res.proposal) {
