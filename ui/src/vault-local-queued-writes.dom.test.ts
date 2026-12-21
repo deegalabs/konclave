@@ -15,7 +15,7 @@ vi.setConfig({ testTimeout: 60_000 })
 import { saveVault, loadVault, deleteVault, type VaultData } from './storage'
 import { setUnlockedShare, clearUnlockedShare, clearReadSecret } from './session'
 import { clearVaultTraces } from './remove-vault'
-import { updateLocal, writeSealed, readLocal } from './vault-local'
+import { updateLocal, writeSealed, readLocal, clearLocal } from './vault-local'
 
 vi.mock('./share-check', () => ({ assertShareIsThisSeats: async () => {} }))
 
@@ -85,5 +85,50 @@ describe('a queued change does not bring back a vault removed from this device',
     clearVaultTraces(ID)
     expect(await updateLocal(ID, 'benef', () => ['added back'])).toBe('written')
     expect(JSON.parse(localStorage.getItem(benef)!)).toEqual(['added back'])
+  })
+})
+
+describe('a queued change does not bring back a value cleared after it was made', () => {
+  const draft = `konclave.folha.rascunho.${ID}`
+  const recent = `konclave.recentPayees.${ID}`
+  it('(7) open vault: a draft save queued at the clear leaves no draft behind', async () => {
+    await saveVault(ID, data(), PASS)
+    const w = updateLocal(ID, 'draft', () => ({ rows: ['typed'] }))
+    clearLocal(ID, 'draft')
+    expect(await w).toBe('failed')
+    expect(localStorage.getItem(draft)).toBeNull()
+  })
+  it('(8) protected vault: a recent payee queued at the clear leaves nothing behind', async () => {
+    await saveVault(ID, data(S), PASS)
+    setUnlockedShare(ID, await loadVault(ID, PASS))
+    const w = updateLocal(ID, 'recent', () => ['u1payee'])
+    clearLocal(ID, 'recent')
+    expect(await w).toBe('failed')
+    expect(localStorage.getItem(recent)).toBeNull()
+  })
+  it('(9) the clear stops only what was queued before it: a save made afterwards lands', async () => {
+    await saveVault(ID, data(), PASS)
+    clearLocal(ID, 'draft')
+    expect(await updateLocal(ID, 'draft', () => ({ rows: ['new'] }))).toBe('written')
+    expect(JSON.parse(localStorage.getItem(draft)!)).toEqual({ rows: ['new'] })
+  })
+  it('(11) a write made with S in hand, queued at the clear, leaves nothing behind', async () => {
+    await saveVault(ID, data(S), PASS)
+    const w = writeSealed(S, ID, 'recent', ['u1payee'])
+    clearLocal(ID, 'recent')
+    expect(await w).toBe('failed')
+    expect(localStorage.getItem(recent)).toBeNull()
+  })
+  it('(12) open vault: a clear made while the change is being worked out stops its write', async () => {
+    await saveVault(ID, data(), PASS)
+    const w = updateLocal(ID, 'draft', () => { clearLocal(ID, 'draft'); return { rows: ['typed'] } })
+    expect(await w).toBe('failed')
+    expect(localStorage.getItem(draft)).toBeNull()
+  })
+  it('(10) a clear of one name does not stop a change queued under another', async () => {
+    await saveVault(ID, data(), PASS)
+    const w = updateLocal(ID, 'benef', () => ['kept'])
+    clearLocal(ID, 'draft')
+    expect(await w).toBe('written')
   })
 })

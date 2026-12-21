@@ -17,6 +17,7 @@ import { participation } from '../participation'
 import { monthShort } from '../period'
 import { usdEnabled, setUsdEnabled, cachedRate, rateIsStale, fetchRate, zecToUsd, type Rate } from '../price'
 import { CONFIRMATIONS_UNTRUSTED, getSelectedVault, mySeat } from '../api'
+import { TestAmountsNotice, isTestnetVault } from '../TestAmounts'
 import { proposalName } from '../proposal-name'
 import { WALLET_BUSY } from '../helper'
 import { approvalsShown, countedNames } from '../stance'
@@ -36,6 +37,7 @@ import { useVaultSigner } from '../VaultSigner'
 import { SeatNotice } from '../SeatNotice'
 import { useLoading } from '../loading'
 import { isHistoryAnswer, nextBalanceView, type BalanceView } from '../useVaultBalance'
+import { confirmationsOf } from '../deposit-status'
 
 type Movimento = { date: string; title: string; by?: string; value: string; dir: 'out' | 'in'; movement: Movement }
 
@@ -377,7 +379,7 @@ export default function Dashboard() {
 
   // USD estimate (opt-in). Only priceable when there is a real ZEC figure.
   const tip = hasBal ? balance!.chain_tip_height : undefined
-  const confs = tip && newestHeight ? Math.max(0, tip - newestHeight + 1) : null
+  const confs = confirmationsOf(tip, newestHeight)
   const balZecNum = hasBal ? parseZ(balance!.total_zec) : undefined
   const usdBal = usdOn ? zecToUsd(balZecNum, rate) : null
   const usdPaid = usdOn ? zecToUsd(paidZec, rate) : null
@@ -409,6 +411,10 @@ export default function Dashboard() {
           </>}
           actions={<Seal t={thr} n={n} />}
         />
+
+        {/* Test amounts only (TestAmounts.tsx): on every vault not known to be testnet, first under
+            the header, so it is never below the other notices. */}
+        {!isTestnetVault(vault) && <TestAmountsNotice />}
 
         {secured === false && (
           <BannerWarn>{t('dashboard.openBanner')}</BannerWarn>

@@ -380,14 +380,14 @@ describe('a book that is set aside does not block the backup of the seat', () =>
     expect(JSON.parse(await handOpen(S, GK, 'benef', localStorage.getItem(bookKey())!))).toEqual(BOOK)
   })
 
-  it('(1) when the copy does not open, the import says so and keeps the copy aside on this device', async () => {
+  it('(1) when the copy does not open, the import says so and keeps the copy aside on this device, under its S', async () => {
     await protectedVault()
     const bundle = await exportVault(GK, PASS)
     const junk = JSON.stringify(await tamper('[]'))
     const b2 = await rewriteBundle(bundle, (p) => { p.peopleUnreadable = junk })
     await deleteVault(GK); localStorage.clear()
     expect((await importVault(b2, PASS)).peopleSaved).toBe(false)
-    expect(localStorage.getItem(asideKey())).toBe(junk)
+    expect(await handOpen(S, GK, 'benef', localStorage.getItem(asideKey())!)).toBe(junk)
     expect(localStorage.getItem(bookKey())).toBeNull()
   })
 

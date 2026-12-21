@@ -5,6 +5,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { copyText } from '../clipboard'
 import { useT, type TFn } from '../i18n'
+import { GOV_LABEL_KEY, GOV_NOTE_KEY } from '../governance-words'
+import type { Governance } from '../storage'
 import encodeQR from '@paulmillr/qr'
 import { formatInvite, formatRoomPin, spokenRoomPin, inviteLink, MIN_PIN_LENGTH } from '../net'
 
@@ -173,12 +175,14 @@ export function confirmReady(checked: boolean[], mySeat: number): boolean {
 /** The code every member compares with every other before anything secret is sent. Confirm only
  *  unlocks once each other listed person is checked; a difference, a stranger or a missing person
  *  is a stop, not a retry. */
-export function CodeCheck({ code, names, quorum, total, vaultName, mySeat, onConfirm, onMismatch }: {
+export function CodeCheck({ code, names, quorum, total, governance, vaultName, mySeat, onConfirm, onMismatch }: {
   code: string
   names: string[]
   /** The ceremony's own t and n, which the code covers: read here, before anyone confirms (#1282). */
   quorum: number
   total: number
+  /** The governance mode, which the code also covers, named as the form and Settings name it (#1286). */
+  governance: Governance
   vaultName?: string
   mySeat: number
   onConfirm: () => void
@@ -198,6 +202,7 @@ export function CodeCheck({ code, names, quorum, total, vaultName, mySeat, onCon
       {vaultName && <p className="cv-headcount">{t('net.check.vault', { name: vaultName })}</p>}
       <p className="cv-headcount">{t('net.check.people', { count: names.length, who })}</p>
       <p className="cv-headcount"><strong>{t('vaults.quorumOf', { t: quorum, n: total })}.</strong> {t(quorum === total ? 'ceremony.quorumHelpAll' : 'ceremony.quorumHelp', { t: quorum, n: total })}</p>
+      <p className="cv-headcount"><strong>{t(GOV_LABEL_KEY[governance])}.</strong> {t(GOV_NOTE_KEY[governance])}</p>
       <CodeText code={code} label={t('net.check.codeLabel')} className="cv-code-big" />
       <p className="cv-lead">{t('net.check.lead')}</p>
       <p className="cv-hint">{t('net.check.hint')}</p>

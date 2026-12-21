@@ -20,6 +20,12 @@ function openStep2() {
   render(<MemoryRouter><I18nProvider><NetVault embedded /></I18nProvider></MemoryRouter>)
   fireEvent.change(screen.getByLabelText(/your name/i), { target: { value: 'Alice' } })
   fireEvent.click(screen.getByRole('button', { name: /continue/i }))
+  tickTestAmounts()
+}
+// Every start asks that the vault is for test amounts only (test-amounts.dom.test.tsx); these tests
+// are about the PIN, so they tick it first.
+function tickTestAmounts() {
+  fireEvent.click(screen.getByRole('checkbox', { name: /test amounts only/i }))
 }
 const shown = () => screen.getByLabelText('Room PIN', { selector: 'output' }).querySelector('[aria-hidden]')!.textContent ?? ''
 
@@ -100,6 +106,7 @@ describe('joining: a 13-digit PIN with a wrong check digit', () => {
 
   it('main form: Join stays disabled, the field is marked and says why', () => {
     render(<MemoryRouter><I18nProvider><NetVault embedded initialJoin /></I18nProvider></MemoryRouter>)
+    tickTestAmounts()
     fireEvent.change(document.getElementById('cv-join-name')!, { target: { value: 'Bia' } })
     fireEvent.change(document.getElementById('cv-join-invite')!, { target: { value: CODE } })
     const pin = document.getElementById('cv-join-pin') as HTMLInputElement
@@ -116,6 +123,7 @@ describe('joining: a 13-digit PIN with a wrong check digit', () => {
 
   it('main form: a PIN of digits near 13 long says its length and does not block', () => {
     render(<MemoryRouter><I18nProvider><NetVault embedded initialJoin /></I18nProvider></MemoryRouter>)
+    tickTestAmounts()
     fireEvent.change(document.getElementById('cv-join-name')!, { target: { value: 'Bia' } })
     fireEvent.change(document.getElementById('cv-join-invite')!, { target: { value: CODE } })
     fireEvent.change(document.getElementById('cv-join-pin')!, { target: { value: '1234 5678 9012' } })
@@ -125,6 +133,7 @@ describe('joining: a 13-digit PIN with a wrong check digit', () => {
 
   it('the /net lab: Join with the code stays disabled and says why', () => {
     render(<MemoryRouter><I18nProvider><NetVault /></I18nProvider></MemoryRouter>)
+    tickTestAmounts()
     fireEvent.change(screen.getByPlaceholderText('paste the link or the code'), { target: { value: CODE } })
     const pin = screen.getAllByLabelText('Room PIN', { selector: 'input' })[0] as HTMLInputElement
     const join = screen.getByRole('button', { name: /join with the code/i }) as HTMLButtonElement
@@ -137,6 +146,7 @@ describe('joining: a 13-digit PIN with a wrong check digit', () => {
 
   it('the /net lab: the create card shows the made PIN under the name "Room PIN"', () => {
     render(<MemoryRouter><I18nProvider><NetVault /></I18nProvider></MemoryRouter>)
+    tickTestAmounts()
     expect(document.getElementById('net-create-pin-made')!.getAttribute('aria-labelledby')).toBe('net-create-pin-label')
     expect(screen.queryByText(/Admission PIN/)).toBeNull()
     expect((screen.getByRole('button', { name: /generate invite/i }) as HTMLButtonElement).disabled).toBe(false)

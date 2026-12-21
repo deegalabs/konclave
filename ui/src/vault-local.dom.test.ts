@@ -13,6 +13,7 @@ import { saveVault, loadVault, deleteVault, type VaultData } from './storage'
 import { setUnlockedShare, clearUnlockedShare, setReadSecret, clearReadSecret } from './session'
 import { clearVaultTraces } from './remove-vault'
 import { tracedVaultIds } from './sweep-removed'
+import { stillInClear } from './vault-local'
 
 // This suite is about what a protected vault keeps on the device, with a stand-in share. The share
 // check (#965) has its own real-wasm tests in share-import-check.test.ts, so here it is let through.
@@ -372,6 +373,130 @@ describe('what is set aside, and what a seal is made of', () => {
     walk(src)
     const named = files.filter((f) => /vaultKey\(\s*'benef'|unreadableKey\(|beneficiariesKey/.test(codeOf(f))).sort()
     expect(named).toEqual(['vault-local.ts'])
+  })
+})
+
+describe('what counts as sealed', () => {
+  const aside = `konclave.unreadable.benef.${ID}`
+  const b64 = (x: Uint8Array) => btoa(String.fromCharCode(...x))
+  const shaped = (extra: Record<string, unknown> = {}, ivLen = 12) => JSON.stringify({ v: 1, iv: b64(new Uint8Array(ivLen).fill(7)), ct: b64(new Uint8Array(40).fill(9)), ...extra })
+
+  it('(11) a value with more than v, iv and ct is not taken as sealed: the unlock does not leave it in the clear', async () => {
+    const raw = shaped({ book: JSON.parse(PLAIN) as unknown })
+    localStorage.setItem(k(), raw)
+    setReadSecret(ID, S)
+    await until(() => localStorage.getItem(k()) === null)
+    expect(localStorage.getItem(aside)).not.toContain('Marisol')
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(raw)
+  })
+
+  it.each([11, 13, 16])('(11) an iv of %i bytes is not taken as sealed', async (ivLen) => {
+    const m = await import('./vault-local')
+    const raw = shaped({}, ivLen)
+    localStorage.setItem(k(), raw)
+    m.vaultLocalUnlocked(ID, S)
+    await until(() => localStorage.getItem(k()) === null)
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(raw)
+  })
+
+  it('(11) a ct too short to hold the tag is not taken as sealed', async () => {
+    const m = await import('./vault-local')
+    const raw = JSON.stringify({ v: 1, iv: b64(new Uint8Array(12).fill(7)), ct: 'Marisol Quintana u1abc' })
+    localStorage.setItem(k(), raw)
+    m.vaultLocalUnlocked(ID, S)
+    await until(() => localStorage.getItem(k()) === null)
+    expect(localStorage.getItem(aside)).not.toContain('Marisol')
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(raw)
+  })
+
+  const iv12 = b64(new Uint8Array(12).fill(7))
+  const ct40 = b64(new Uint8Array(40).fill(9))
+  it.each([
+    ['v as a string', { v: '1', iv: iv12, ct: ct40 }],
+    ['v as true', { v: true, iv: iv12, ct: ct40 }],
+    ['iv as a list', { v: 1, iv: [iv12], ct: ct40 }],
+    ['ct as a list', { v: 1, iv: iv12, ct: [ct40] }],
+    ['ct not base64', { v: 1, iv: iv12, ct: ct40.replace(/.$/, '_') + '-_-_' }],
+  ])('(11) %s is not taken as sealed', async (_label, shape) => {
+    const m = await import('./vault-local')
+    const raw = JSON.stringify(shape)
+    localStorage.setItem(k(), raw)
+    m.vaultLocalUnlocked(ID, S)
+    await until(() => localStorage.getItem(k()) === null)
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(raw)
+  })
+
+  it('(11) a sealed empty value, the shortest one there is, is still taken as sealed', async () => {
+    const m = await import('./vault-local')
+    const e = await handSeal(ID, NAME, '')
+    expect(atob((JSON.parse(e) as { ct: string }).ct).length).toBe(16)
+    localStorage.setItem(aside, e)
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.stillInClear(ID)).toEqual([])
+    expect(localStorage.getItem(aside)).toBe(e)
+  })
+
+  it('(11) a sealed value that opens is still read: the shape check does not refuse a good one', async () => {
+    const m = await import('./vault-local')
+    localStorage.setItem(k(), await handSeal(ID, NAME, PLAIN))
+    m.vaultLocalUnlocked(ID, S)
+    expect(await m.readLocal(ID, NAME)).toEqual({ s: 'ok', value: JSON.parse(PLAIN) as unknown })
+  })
+
+  it('(12) a backup copy kept aside is sealed under its S unless it opens under it', async () => {
+    const m = await import('./vault-local')
+    const raw = shaped({ book: JSON.parse(PLAIN) as unknown })
+    await m.keepAside(S, ID, NAME, raw)
+    expect(localStorage.getItem(aside)).not.toContain('Marisol')
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(raw)
+    localStorage.removeItem(aside)
+    const foreign = shaped()
+    await m.keepAside(S, ID, NAME, foreign)
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(foreign)
+  })
+
+  it('(12) a backup copy that opens under its S is kept as it is', async () => {
+    const m = await import('./vault-local')
+    const good = await handSeal(ID, NAME, 'not the book')
+    await m.keepAside(S, ID, NAME, good)
+    expect(localStorage.getItem(aside)).toBe(good)
+  })
+})
+
+describe('each slot is sealed on its own', () => {
+  it('(13) when the value in place cannot be written, the copy set aside is still sealed', async () => {
+    const aside = `konclave.unreadable.benef.${ID}`
+    localStorage.setItem(k(), PLAIN)
+    localStorage.setItem(aside, PLAIN)
+    const real = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === k()) throw new DOMException('full', 'QuotaExceededError')
+      real.call(this, key, value)
+    })
+    setReadSecret(ID, S)
+    await until(() => localStorage.getItem(aside) !== PLAIN)
+    expect(localStorage.getItem(aside)).not.toContain('Marisol')
+    expect(await handOpen(ID, NAME, localStorage.getItem(aside)!)).toBe(PLAIN)
+    expect(localStorage.getItem(k())).toBe(PLAIN) // the full quota leaves the one in place, as before
+    expect(await stillInClear(ID)).toEqual(['benef']) // and it is still said
+  })
+
+  // Keeps the order of the two slots: the copy set aside is written after the one in place, and its refusal does not undo it.
+  it('(14) when the copy set aside cannot be written, the value in place is still sealed', async () => {
+    const aside = `konclave.unreadable.benef.${ID}`
+    const other = JSON.stringify([{ id: 'p2', name: 'Teodoro Aside', address: 'u1def', memo: '', is_public: false }])
+    localStorage.setItem(k(), PLAIN)
+    localStorage.setItem(aside, other)
+    const real = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === aside) throw new DOMException('full', 'QuotaExceededError')
+      real.call(this, key, value)
+    })
+    setReadSecret(ID, S)
+    await until(() => localStorage.getItem(k()) !== PLAIN)
+    expect(await handOpen(ID, NAME, localStorage.getItem(k())!)).toBe(PLAIN)
+    expect(localStorage.getItem(aside)).toBe(other) // the full quota leaves the copy aside as it was
+    expect(await stillInClear(ID)).toEqual(['benef'])
   })
 })
 

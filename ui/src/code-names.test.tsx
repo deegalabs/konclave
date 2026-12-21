@@ -14,7 +14,7 @@ const CHECK = { en: 'check code', pt: 'código de conferência' }
 const render = (lang: 'en' | 'pt-BR') => {
   vi.stubGlobal('localStorage', { getItem: () => lang, setItem: () => {} })
   return renderToStaticMarkup(
-    <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={2} total={3} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
+    <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={2} total={3} governance="quorum" mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
   )
 }
 
