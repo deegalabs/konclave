@@ -17,7 +17,7 @@ import { useT, useTr, useI18n } from '../i18n'
 import { useToast } from '../toast'
 import {
   getProposalDetail, proposalReadFailure, getProposals, getVault, voteProposal, sendProposal, shortAddr, humanError, getBalance, vaultRefusalText,
-  readTransactions, IS_NET, mySeat, ACTING_KEYS, type Proposal, type PayrollLine, type WalletTx, type Book,
+  readTransactions, IS_NET, mySeat, ACTING_KEYS, SEND_UNCLEAR, type Proposal, type PayrollLine, type WalletTx, type Book,
 } from '../api'
 import { getSelectedVault, pinnedAnswer } from '../shown-vault'
 import { useVaultReadable } from '../vault-readable'
@@ -198,11 +198,19 @@ export default function Proposal() {
       setError(humanError(t, res.error, res.detail, undefined, expired))
       return
     }
-    if (res.dryRun) {
+    // A dry run never broadcasts, whatever the answer says.
+    if (dryRun || res.dryRun) {
       setDryOk(res.sighash ?? t('proposal.validSignature'))
-    } else if (res.proposal) {
-      setP(res.proposal) // now Sent, carries the txid
+      return
     }
+    // The bridge answered 200: the payment went out. A proposal it could not mark sent still reads
+    // as it did, so the txid alone decides that this one is sent, and the missing record is said.
+    const recorded = !!res.proposal && (res.proposal.state === 'sent' || res.proposal.state === 'confirmed')
+    const txid = res.txid?.trim() || (recorded ? res.proposal?.txid ?? undefined : undefined)
+    if (recorded && !res.recordError) { setP(res.proposal!); return }
+    if (!txid) { setError(humanError(t, SEND_UNCLEAR)); return }
+    setP({ ...(res.proposal ?? p), state: 'sent', txid })
+    setError(t('proposal.sentNotRecorded'))
   }
 
   if (loading) {
