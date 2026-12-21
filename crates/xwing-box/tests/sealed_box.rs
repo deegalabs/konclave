@@ -52,7 +52,7 @@ fn the_encoder_prefixes_every_input_with_its_length() {
 /// The worked example: the `info` of neutral vector 0, written by hand from the layout (label,
 /// then each field, then the recipient's fingerprint, each after its length as a big-endian u32).
 #[test]
-fn the_first_neutral_vector_derives_from_the_hand_written_info() {
+fn the_first_neutral_vector_encodes_to_the_hand_written_info() {
     let v: File<BoxVector> = serde_json::from_slice(NEUTRAL).unwrap();
     let v = &v.vectors[0];
     let fp = fingerprint(&xwing_public_key(v.seed.clone().try_into().unwrap()));

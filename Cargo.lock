@@ -2965,9 +2965,12 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "subtle",
  "x25519-dalek 2.0.1",
+ "xwing-box",
  "zcash_address",
  "zcash_protocol",
+ "zeroize",
 ]
 
 [[package]]
