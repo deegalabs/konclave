@@ -19,7 +19,6 @@ import { unlockFailKey, unlockOnDevice, type VaultSrc } from './unlock'
 import { loadPrfWrap } from './prf-store'
 import { unlockWithPasskey } from './passkey-unlock'
 import { OPEN_DENIAL_COPY, type PasskeyMiss } from './prf-denial-copy'
-import type { PrfOpenDenial } from './prf-wrap'
 
 export interface LockOverlayProps {
   vaultId: string

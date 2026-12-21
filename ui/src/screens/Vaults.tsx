@@ -28,7 +28,6 @@ import { unlockedHere } from '../session'
 import { loadPrfWrap } from '../prf-store'
 import { unlockWithPasskey } from '../passkey-unlock'
 import { OPEN_DENIAL_COPY, type PasskeyMiss } from '../prf-denial-copy'
-import type { PrfOpenDenial } from '../prf-wrap'
 import { unlockOnDevice, importAndUnlock, unlockFailKey, failureOf } from '../unlock'
 import { Identicon, memberSeed } from '../avatar'
 import { Dialog, Letterhead, activateOnKey } from '../components'
@@ -298,6 +297,7 @@ export default function Vaults() {
       resetImport()
       toast.ok(t('toast.vaultImported', { name: meta.name || t('vaults.networkedVault') }))
       if (meta.peopleSaved === false) toast.warn(t('toast.peopleNotSaved'))
+      if (!meta.unlock.ok) toast.warn(t(unlockFailKey(meta.unlock)))
     } catch (e) {
       setImpErr(t(storageErrorKey(e, 'import.errGeneric')))
     } finally {

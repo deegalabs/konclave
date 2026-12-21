@@ -171,8 +171,9 @@ export function unlockOnDevice(id: string, src: VaultSrc, pass: string): Promise
  * omission cannot be guarded reliably; a uniqueness rule can. So the pairing is made structural
  * rather than asserted.
  */
-export async function importAndUnlock(bundle: VaultExport, passphrase: string): Promise<VaultPublic> {
+export async function importAndUnlock(bundle: VaultExport, passphrase: string): Promise<VaultPublic & { unlock: UnlockResult }> {
   const meta = await importVault(bundle, passphrase)
-  await unlockOnDevice(meta.id, 'net', passphrase)
-  return meta
+  // The opening is returned, not dropped: a vault written but left locked is said by the screen.
+  const unlock = await unlockOnDevice(meta.id, 'net', passphrase)
+  return { ...meta, unlock }
 }
