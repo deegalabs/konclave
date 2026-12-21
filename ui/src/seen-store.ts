@@ -18,9 +18,10 @@ export function readSeen(id: string): Seen | null {
 }
 
 /** `kept` is taken when the list being marked was read: a vault removed since is not written back. */
-export function writeSeen(id: string, seen: Seen, kept: Kept): void {
-  if (!kept()) return
+export function writeSeen(id: string, seen: Seen, kept: Kept): boolean {
+  if (!kept()) return false
   try { localStorage.setItem(seenKey(id), JSON.stringify(seen)) } catch { /* a device that cannot keep it compares nothing */ }
+  return true
 }
 
 export function clearSeen(id: string): void {

@@ -5,7 +5,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { destinationCode, destinationRefusalKey, useDestinationReader } from './destination'
-import { addBeneficiary, addressRefusal, classifyAddress, shortAddr, vaultRefusalText, type Beneficiary } from './api'
+import { addBeneficiary, addressRefusal, classifyAddress, shortAddr, vaultWriteStopText, type Beneficiary } from './api'
 import { Identicon } from './avatar'
 import { useT } from './i18n'
 import { recentPayees, pushRecentPayee } from './recent-payees'
@@ -161,7 +161,7 @@ export function RecipientCombobox({
       }
       setNewAddr(''); setNewMemo('')
     } else {
-      setSaveErr(vaultRefusalText(t, res.error) ?? t('rec.errSave'))
+      setSaveErr(vaultWriteStopText(t, res.error) ?? t('rec.errSave'))
     }
   }
 
@@ -182,7 +182,7 @@ export function RecipientCombobox({
         pick({ address: res.beneficiary.address, name: res.beneficiary.name, memo: res.beneficiary.memo || undefined })
       }
     } else {
-      setSaveRawErr(vaultRefusalText(t, res.error) ?? t('rec.errSave'))
+      setSaveRawErr(vaultWriteStopText(t, res.error) ?? t('rec.errSave'))
     }
   }
 

@@ -202,6 +202,12 @@ export function vaultRefusalText(t: TFn, error: string | undefined): string | nu
   return r ? t(refusalKey(r, 'settings')) : null
 }
 
+/** What a stopped write to this device's people list says: a refusal first, then a removal of the
+ *  vault while the write was under way, else null so the screen keeps its own sentence. */
+export function vaultWriteStopText(t: TFn, error: string | undefined): string | null {
+  return vaultRefusalText(t, error) ?? (error === 'storage removed' ? t('error.storageRemoved') : null)
+}
+
 /** Append `?vault=<selected>` to a path when a vault is selected. */
 function withVault(path: string): string {
   const id = getSelectedVault()

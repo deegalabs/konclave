@@ -10,7 +10,7 @@ import { Identicon } from '../avatar'
 import { useT } from '../i18n'
 import {
   readPeople, discardUnreadablePeople, addBeneficiary, deleteBeneficiary, classifyAddress, shortAddr, humanError,
-  getVault, vaultRefusalText, type Beneficiary,
+  getVault, vaultRefusalText, vaultWriteStopText, type Beneficiary,
 } from '../api'
 import { listVaults, type Governance } from '../storage'
 import { getSelectedVault, pinnedAnswer } from '../shown-vault'
@@ -143,7 +143,7 @@ export default function People() {
     // A removal that did not land is said as loudly as one that did: the person is still on the list.
     const res = await deleteBeneficiary(shown, b.id)
     if (res.ok) { toast.ok(t('toast.personRemoved', { name: b.name })); void reload() }
-    else toast.err(vaultRefusalText(t, res.error) ?? t('toast.personRemoveFailed', { name: b.name }))
+    else toast.err(vaultWriteStopText(t, res.error) ?? t('toast.personRemoveFailed', { name: b.name }))
   }
 
   // The offer button goes away once the list reads; focus must not fall to the page with it.

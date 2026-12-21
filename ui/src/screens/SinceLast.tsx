@@ -92,9 +92,9 @@ export default function SinceLast() {
   // was read, with the button, instead of it clearing itself the moment the tab opens.
   function snapshot(now: Proposal[]): boolean {
     const kept = rowsKept.current
-    if (!vault || !kept || !kept()) return false
+    if (!vault || !kept) return false
     const next = { at: Math.floor(Date.now() / 1000), states: snapshotOf(now) }
-    writeSeen(vault, next, kept)
+    if (!writeSeen(vault, next, kept)) return false
     setSeen(next)
     return true
   }

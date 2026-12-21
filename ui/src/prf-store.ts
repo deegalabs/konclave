@@ -29,9 +29,10 @@ export function loadPrfWrap(vaultId: string): PrfWrap | null {
 }
 
 /** Store it. Best-effort: a failure means the member types their passphrase next time, nothing more. */
-/** `kept` is taken before the passkey prompt: a vault removed while it was open is not written back. */
-export function savePrfWrap(vaultId: string, wrap: PrfWrap, kept: Kept): void {
-  if (!kept()) return
+/** `kept` is taken before the passkey prompt: a vault removed while it was open is not written back,
+ *  and false says so to the caller. */
+export function savePrfWrap(vaultId: string, wrap: PrfWrap, kept: Kept): boolean {
+  if (!kept()) return false
   try {
     // The four wrap fields by name, not the object as handed in: `enrolPrf` returns more than the
     // wrap (its `backupEligible`), and what lands in storage is decided here, not by the caller.
@@ -40,6 +41,7 @@ export function savePrfWrap(vaultId: string, wrap: PrfWrap, kept: Kept): void {
   } catch {
     /* private mode, quota, storage blocked - all the same answer: no shortcut, no harm */
   }
+  return true
 }
 
 /** Forget it. Called when the member turns the shortcut off, and whenever the vault is removed
