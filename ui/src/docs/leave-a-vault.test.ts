@@ -43,8 +43,8 @@ describe('the guide to leaving a vault', () => {
     expect(text('en')).toMatch(/so 8,000 zatoshis of that remainder cannot be moved out afterwards\. A larger remainder can be sent out with a second payment, down to those 8,000\./)
     expect(text('pt-BR')).toMatch(/então 8,000 zatoshis desse resto não podem ser retirados depois\. Um resto maior pode sair num segundo pagamento, até sobrarem esses 8,000\./)
     // the limit says what replaces it and that it is not built
-    expect(text('en')).toMatch(/An action that moves everything out is planned and not built yet/)
-    expect(text('pt-BR')).toMatch(/Uma ação que tira tudo do cofre está planejada e ainda não existe/)
+    expect(text('en')).toMatch(/An action that moves everything out is planned and not built yet \(#1355\)/)
+    expect(text('pt-BR')).toMatch(/Uma ação que tira tudo do cofre está planejada e ainda não existe \(#1355\)/)
   })
 
   it('sends the funds to an ordinary wallet, never another vault, and through the quorum', () => {
