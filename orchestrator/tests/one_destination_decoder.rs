@@ -45,7 +45,11 @@ fn scan(dir: &Path, root: &Path, hits: &mut Vec<String>) {
         if path.extension().and_then(|e| e.to_str()) != Some("rs") {
             continue;
         }
-        let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = path
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         let src = fs::read_to_string(&path).unwrap();
         for line in production_part(&src).lines() {
             let code = line.split("//").next().unwrap_or("");
@@ -78,6 +82,9 @@ fn the_scan_sees_a_second_decoder() {
     let fake = "fn f(a: &str) { let _ = zcash_address::ZcashAddress::try_from_encoded(a); }\n#[cfg(test)]\nmod tests {}";
     let part = production_part(fake);
     assert!(PATTERNS.iter().any(|p| part.contains(p)));
-    let only_test = "fn f() {}\n#[cfg(test)]\nmod tests { fn g(a: &str) { a.starts_with(\"u1\"); } }";
-    assert!(!PATTERNS.iter().any(|p| production_part(only_test).contains(p)));
+    let only_test =
+        "fn f() {}\n#[cfg(test)]\nmod tests { fn g(a: &str) { a.starts_with(\"u1\"); } }";
+    assert!(!PATTERNS
+        .iter()
+        .any(|p| production_part(only_test).contains(p)));
 }
