@@ -1,0 +1,10 @@
+- **Every mainnet vault says it is for test amounts only, and nobody starts or joins one without saying so
+  too.** One of the authors of the Zcash protocol specification strongly recommends against any
+  further deployment of this kind of vault: funds still in one when Zcash deploys its interim
+  post-quantum protocol, or when the Ironwood pool is frozen in an emergency, will likely be frozen
+  ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). The Dashboard
+  and the Receive page of a mainnet vault now carry a notice that cannot be closed, with a link to
+  the reason in the help, which also says how to keep funds: move them out with a normal payment to
+  an ordinary single-signature shielded wallet, since another Konclave vault does not help. Creating a vault (on the web and on the desktop) and joining one each ask
+  the member to tick a box that says the vault is for test amounts only, and the button stays off
+  until it is ticked; the web path checks it again where the ceremony starts, so no button skips it.

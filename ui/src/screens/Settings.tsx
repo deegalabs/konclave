@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { GOV_LABEL_KEY } from '../governance-words'
 import { useToast } from '../toast'
 import { copyText } from '../clipboard'
 import { Skeleton, SkeletonDetail } from '../skeleton'
@@ -21,6 +22,7 @@ import { buildVaultBackup, incompleteNotices } from '../build-backup'
 import { ReleaseCheck } from '../release-check'
 import { sealAgain, stillInClear } from '../vault-local'
 import { getVault, health, shortAddr, deleteVault, IS_NET, type Vault } from '../api'
+import { vaultNetwork } from '../TestAmounts'
 import { getSelectedVault, pinnedAnswer, refusalKey, shownVault } from '../shown-vault'
 import { listVaults, type Governance, type VaultPublic } from '../storage'
 import { removeVaultFromDevice, clearVaultTraces } from '../remove-vault'
@@ -332,7 +334,7 @@ export default function Settings() {
   // The quorum as `getVault` gives it: the device's own record first, the server's answer only without one.
   const thr = vault?.threshold ?? 2
   const n = vault?.total ?? 3
-  const network = (vault as unknown as { network?: string } | null)?.network
+  const network = vaultNetwork(vault)
 
   // Two worlds, one control (#426). On the web the vault lives in THIS browser, so removing it is a
   // local delete - the record carries the sealed share, so dropping it gives up this device's ability
@@ -525,10 +527,10 @@ export default function Settings() {
           <div className="set-list">
             <div className="set-row">
               <span className="set-k">{t('settings.governance')}<Hint>{t('settings.govNote')}</Hint></span>
-              {/* "Aberto" already means "anyone with the link reads your books" on the vault list.
-                  One word, two meanings, on adjacent screens - so the governance one is renamed.
-                  And an absent field is "no record", never an asserted policy. */}
-              <span className="set-v">{gov === 'quorum' ? t('settings.govQuorum') : t('set.govNoQuorum')}</span>
+              {/* The mode's name from the one map the creation form and the code check use (#1286):
+                  never "Open", which is the badge of an unprotected vault, and never "No quorum",
+                  since moving funds needs the quorum in both modes. */}
+              <span className="set-v">{t(GOV_LABEL_KEY[gov === 'quorum' ? 'quorum' : 'open'])}</span>
             </div>
           </div>
         </>

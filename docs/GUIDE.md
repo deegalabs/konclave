@@ -230,7 +230,7 @@ classDiagram
 
     Store *-- "0..*" Proposal : caches
     SendConfig *-- "1..*" CeremonyMember
-    SpendPlan ..> SendOutcome : orchestrate_send
+    SpendPlan ..> SendOutcome : rehearse_send / send_with
     SigningInput *-- "1..*" Randomizer
     ReconcileReport *-- "0..*" Outcome
     SignResponse ..> SignRequest : validates against
@@ -253,7 +253,7 @@ classDiagram
 | `SigningInput`, `Randomizer`, `inject` | `signer.rs` | Bridge to `konclave-signer`: extract sighash + randomizers, inject FROST sigs. |
 | `pczt::prove/send` | `pczt.rs` | Drive `zcash-devtool pczt` (building is `konclave-signer build-payroll`, for a payment as one line); validate broadcast output (reject expired even on exit 0). |
 | `Frostd`, `run_coordinator`, `run_participant` | `ceremony.rs` | `frostd` lifecycle (killed on drop) + coordinator/participant FROST roles. |
-| `SendConfig`, `SpendPlan`, `SendOutcome`, `orchestrate_send` | `send.rs` | End-to-end Ready→Sent: build/prove PCZT → ceremony → inject → broadcast (dry-run capable). The ceremony file's `network` (`main` or `test`, default `main`) is handed to the builder, so a payment on a testnet wallet needs `"network": "test"`. |
+| `SendConfig`, `SpendPlan`, `SendOutcome`, `rehearse_send` | `send.rs` | Build/prove PCZT → ceremony → inject, and stop (the dry run). A real send of a proposal goes through `send_record::send_with`, which records the attempt before the broadcast; `orchestrate_send_untracked` is the operator CLI's, with no proposal and no record. The ceremony file's `network` (`main` or `test`, default `main`) is handed to the builder, so a payment on a testnet wallet needs `"network": "test"`. |
 | `DkgVault`, `create_vault_dkg` | `dkg.rs` | Create a vault by real DKG through the app; shares sealed, key never reconstituted. |
 | `ReconcileReport`, `Outcome`, `reconcile` | `reconcile.rs` | Pure "on-chain wins" engine: confirm sent txids, invalidate underfunded reservations (FIFO). |
 | `InheritancePolicy`, `SwitchState`, `evaluate` | `inheritance.rs` | Pure dead-man's-switch policy: heartbeat → lapse → grace → release-authorized. |
@@ -465,6 +465,7 @@ sequenceDiagram
     participant KS as konclave-signer
     participant FD as frostd + frost-client
     participant DB as Store (SQLite)
+    participant R as Send record (file beside the store)
     participant Z as Zcash mainnet
 
     U->>S: POST /api/proposals {amount, to, memo}
@@ -479,8 +480,8 @@ sequenceDiagram
     S-->>U: 200 (ready at quorum)
 
     U->>S: POST /api/proposals/{id}/send {dry_run}
-    Note over S: guards - ceremony configured, state Ready, vault group matches
-    S->>O: orchestrate_send (signers are who approved, shares unsealed to tmpfs 0600)
+    Note over S: guards - ceremony configured, vault group matches, a dry run needs state Ready, a real send first settles an earlier attempt
+    S->>O: send_with, or rehearse_send for a dry run (signers are who approved, shares unsealed to tmpfs 0600)
     O->>KS: build-payroll --spec (one line for a payment)
     O->>DT: pczt prove (local ZK proofs)
     O->>KS: extract yields SIGHASH and a RANDOMIZER per real spend
@@ -493,10 +494,11 @@ sequenceDiagram
     alt dry-run
         O-->>U: signed + sighash, NO broadcast (no funds moved)
     else real send
+        O->>R: record the attempt (txid, expiry) before anything leaves
         O->>DT: pczt send (broadcast)
         DT-->>Z: transaction
         Z-->>O: txid
-        O->>DB: Proposal.broadcast() Ready becomes Sent, save txid
+        O->>DB: mark Sent with the txid (whatever the state: the payment is on the network)
         O-->>U: sent + txid (explorer link)
     end
     Note over O,DB: later, reconcile promotes Sent to Confirmed from confirmed_txids

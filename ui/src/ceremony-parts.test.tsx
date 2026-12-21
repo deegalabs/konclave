@@ -14,7 +14,7 @@ describe('the code check', () => {
 
   it('starts with confirm disabled, no checkbox for this device, and a warning for an unnamed seat', () => {
     const html = renderToStaticMarkup(
-      <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', '', 'Caio']} quorum={2} total={3} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
+      <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', '', 'Caio']} quorum={2} total={3} governance="quorum" mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
     )
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Everyone read the same check code/)
     expect((html.match(/type="checkbox"/g) ?? []).length).toBe(2)
@@ -27,7 +27,7 @@ describe('the code check', () => {
   // config, before anyone confirms; worded as the vault card words it.
   it('shows how many of the people a payment needs, next to the headcount', () => {
     const html = renderToStaticMarkup(
-      <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={2} total={3} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
+      <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={2} total={3} governance="quorum" mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
     )
     expect(html).toContain('<strong>Quorum 2 of 3.</strong>')
     expect(html).toContain('Each payment will need 2 of these 3 people to approve it. Is that the rule you agreed?')
@@ -38,7 +38,7 @@ describe('the code check', () => {
 
   it('says when every person must approve, rather than "3 of these 3"', () => {
     const html = renderToStaticMarkup(
-      <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={3} total={3} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
+      <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={3} total={3} governance="quorum" mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
     )
     expect(html).toContain('Each payment will need all 3 of you to approve it, with no recovery margin.')
     expect(html).not.toContain('3 of these 3')
@@ -46,7 +46,7 @@ describe('the code check', () => {
 
   it('flags two members with the same name', () => {
     const html = renderToStaticMarkup(
-      <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'bia ']} quorum={2} total={3} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
+      <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'bia ']} quorum={2} total={3} governance="quorum" mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
     )
     expect((html.match(/Two members are called/g) ?? []).length).toBe(2)
     // The warning describes the box; the label still says what ticking means.

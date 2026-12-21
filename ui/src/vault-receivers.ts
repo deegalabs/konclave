@@ -12,7 +12,7 @@ import { listVaults, loadVault, recordReceiversRefused, recordVerifiedReceivers,
 import { failureOf } from './storage-errors'
 import { ensureWasm } from './wasm-ready'
 import { addressText, ourReceiversFrom } from './approved-payment'
-import { getUnlockedShare, setUnlockedShare } from './session'
+import { getUnlockedShare, rewriteUnlockedShare } from './session'
 import { checkViewingKey, uaIsExactly, uaReceiver, vaultReceivers } from './wasm-pkg/konclave_wasm.js'
 
 export type ReceiversVerdict =
@@ -238,7 +238,6 @@ export async function vaultViewingKey(vaultId: string, share: VaultLoaded): Prom
     return null
   }
   if (!fits(keys.ufvk)) return keys.ufvk
-  const session = getUnlockedShare(vaultId)
-  if (session) setUnlockedShare(vaultId, { ...session, ufvk: keys.ufvk })
+  rewriteUnlockedShare(vaultId, (s) => ({ ...s, ufvk: keys.ufvk }))
   return keys.ufvk
 }
