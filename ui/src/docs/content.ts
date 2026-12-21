@@ -73,8 +73,8 @@ export const LEAVE_A_VAULT: Section = {
           en: '**4. Approve, sign and send.** The members approve up to the quorum, their devices sign, and one member sends it from the desk, with the usual confirmation.',
         },
         {
-          'pt-BR': '**5. Confira.** Quando a transação entrar num bloco, o saldo do cofre fica em zero e a carteira que recebeu mostra os fundos. Se sobrou algum valor, repita a partir do passo 3.',
-          en: '**5. Check.** Once the transaction is in a block, the vault\u2019s balance reads zero and the receiving wallet shows the funds. If an amount is left, repeat from step 3.',
+          'pt-BR': '**5. Confira.** Quando a transação entrar num bloco, a carteira que recebeu mostra os fundos. Um cofre que paga a taxa menor fica com um resto de 4,000 zatoshis por nota gasta, e pelo menos 8,000. Esse resto não sai, porque todo envio é conferido na taxa antiga, que pede o valor mais pelo menos 10,000 zatoshis.',
+          en: '**5. Check.** Once the transaction is in a block, the receiving wallet shows the funds. A vault that pays the lower fee keeps a remainder of 4,000 zatoshis per note spent, and at least 8,000. That remainder cannot be sent, because every send is checked at the old fee, which needs the amount plus at least 10,000 zatoshis.',
         },
       ],
     },

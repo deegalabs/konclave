@@ -32,6 +32,13 @@ describe('the guide to leaving a vault', () => {
     expect(text('pt-BR')).toMatch(/o cofre tem X e o pagamento precisa de Y, diminua o valor em Y menos X/)
   })
 
+  it('never sends a member back round a loop for a remainder that cannot leave', () => {
+    // A vault on the lower fee keeps 4,000 per note, which no send can move (the check is at the old fee).
+    for (const l of ['en', 'pt-BR'] as const) expect(text(l)).not.toMatch(/repeat from step|repita a partir do passo/)
+    expect(text('en')).toMatch(/remainder of 4,000 zatoshis per note spent, and at least 8,000/)
+    expect(text('pt-BR')).toMatch(/resto de 4,000 zatoshis por nota gasta, e pelo menos 8,000/)
+  })
+
   it('sends the funds to an ordinary wallet, never another vault, and through the quorum', () => {
     for (const l of ['en', 'pt-BR'] as const) {
       expect(text(l)).not.toMatch(/FROST|DKG|ZIP|nonce/)
