@@ -12,7 +12,7 @@
 import { clearPayrollDraft } from './payroll-draft'
 import { bytesToHex as hex, hexToBytes as unhex } from './bytes'
 import { newPassphraseProblem } from './passphrase'
-import { readSealed, writeSealed, openEnvelopeGiven, heldAside, keepAside, asideBookGiven } from './vault-local'
+import { readSealed, writeSealed, openEnvelopeGiven, heldAside, keepAside, asideBookGiven, whileKept, type Kept } from './vault-local'
 import { storageError } from './storage-errors'
 import { addressText } from './approved-payment'
 import { CREATION_PROTOCOL } from './creation-protocol'
@@ -756,12 +756,12 @@ async function readBeneficiaries(id: string, s: Uint8Array | undefined, report?:
 /** Save a backup's book. True when there is nothing to save or it was saved; false when it was NOT,
  *  and the import says so. A book that arrives as a sealed envelope (a backup made by an older tab,
  *  which exported what it found in storage) is opened with the backup's own S: it is the same vault. */
-async function writeBeneficiaries(id: string, book: unknown, s: Uint8Array | undefined): Promise<boolean> {
+async function writeBeneficiaries(id: string, book: unknown, s: Uint8Array | undefined, kept: Kept): Promise<boolean> {
   try {
     const list = Array.isArray(book) ? book : s ? await openEnvelopeGiven(s, id, 'benef', book) : undefined
     if (!list) return false
     if (list.length === 0) return true
-    return (await writeSealed(s ?? null, id, 'benef', list)) === 'written'
+    return (await writeSealed(s ?? null, id, 'benef', list, kept)) === 'written'
   } catch {
     return false // storage blocked or full: the vault still imports, and the import says its people did not
   }
@@ -1242,6 +1242,10 @@ export async function importVault(
     ...(d.cp !== undefined ? { cp: d.cp } : {}),
   }
 
+  // Taken with the record about to be written, after the slow key derivation: a removal of this vault
+  // while the import writes it stops what the import writes after the record, as it stops any change
+  // queued for a removed vault. The record itself is this new, explicit act, and is written.
+  const kept = whileKept(d.id)
   const db = await openDb()
   try {
     const tx = db.transaction(STORE, 'readwrite')
@@ -1251,13 +1255,13 @@ export async function importVault(
     db.close()
   }
 
-  let peopleSaved = d.beneficiaries == null ? true : await writeBeneficiaries(d.id, d.beneficiaries, d.accessSecret)
+  let peopleSaved = d.beneficiaries == null ? true : await writeBeneficiaries(d.id, d.beneficiaries, d.accessSecret, kept)
   if (d.peopleUnreadable && !(Array.isArray(d.beneficiaries) && d.beneficiaries.length > 0)) {
     // The exporting device could not open its book: try it here, under the backup's own S; failing that
     // keep it aside on this device, so the copy is not lost with the file.
     const book = await asideBookGiven(d.accessSecret, d.id, 'benef', d.peopleUnreadable)
-    const opened = book !== null && await writeBeneficiaries(d.id, book, d.accessSecret)
-    if (!opened) { await keepAside(d.accessSecret, d.id, 'benef', d.peopleUnreadable); peopleSaved = false }
+    const opened = book !== null && await writeBeneficiaries(d.id, book, d.accessSecret, kept)
+    if (!opened) { await keepAside(d.accessSecret, d.id, 'benef', d.peopleUnreadable, kept); peopleSaved = false }
   }
   // Same as `saveVault`: ask on the strongest gesture and let the Dashboard surface the answer
   // (#307). An import is exactly when someone is recovering from a lost device, so a browser that

@@ -276,14 +276,21 @@ describe('what the member is told', () => {
     const r = await addBeneficiary(getSelectedVault(), 'Nuria', NU, '')
     spy.mockRestore()
     expect(r).toMatchObject({ error: 'storage failed' })
+    const { clearVaultTraces } = await import('./remove-vault')
+    const during = addBeneficiary(getSelectedVault(), 'Nuria', NU, '')
+    const dropping = deleteBeneficiary(getSelectedVault(), BOOK[0]!.id)
+    clearVaultTraces(GK) // a vault removed while the changes waited: said as that, not as a full storage
+    expect(await during).toMatchObject({ error: 'storage removed' })
+    expect(await dropping).toMatchObject({ error: 'storage removed' })
+    const codes = ['storage locked', 'storage unreadable', 'storage failed', 'storage removed']
     for (const [dict, tag] of [[en, 'en'], [ptBR, 'pt']] as const) {
       const t = (k: string) => (dict as Record<string, string>)[k] ?? k
-      const texts = ['storage locked', 'storage unreadable', 'storage failed'].map((c) => humanError(t, c))
-      for (const [i, c] of ['storage locked', 'storage unreadable', 'storage failed'].entries()) {
+      const texts = codes.map((c) => humanError(t, c))
+      for (const [i, c] of codes.entries()) {
         expect(texts[i], `${tag} ${c}`).not.toBe(c)
         expect(texts[i], `${tag} ${c}`).not.toMatch(/^error\./)
       }
-      expect(new Set(texts).size).toBe(3)
+      expect(new Set(texts).size).toBe(codes.length)
     }
   })
 
@@ -305,6 +312,26 @@ describe('what the member is told', () => {
     const meta = await importVault(bundle, PASS)
     spy.mockRestore()
     expect(meta.peopleSaved).toBe(false)
+  })
+
+  it('(5) a removal while the import writes the vault leaves no people behind, and the import says they were not saved', async () => {
+    await protectedVault()
+    localStorage.setItem(bookKey(), JSON.stringify(BOOK))
+    const bundle = await exportVault(GK, PASS)
+    await deleteVault(GK); localStorage.clear()
+    const { clearVaultTraces } = await import('./remove-vault')
+    const real = IDBObjectStore.prototype.put
+    let removed = false
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...a: Parameters<IDBObjectStore['put']>) {
+      const r = real.apply(this, a)
+      if (!removed && (a[0] as { id?: string })?.id === GK) { removed = true; clearVaultTraces(GK) }
+      return r
+    })
+    const meta = await importVault(bundle, PASS)
+    spy.mockRestore()
+    expect(removed).toBe(true)
+    expect(meta.peopleSaved).toBe(false)
+    expect(localStorage.getItem(bookKey())).toBeNull()
   })
 
   it('(5) the screen that imports shows the notice', async () => {
@@ -414,6 +441,47 @@ describe('a book that is set aside does not block the backup of the seat', () =>
     const aside = localStorage.getItem(asideKey())!
     expect(aside).not.toContain('Ana Souza')
     expect(await handOpen(S, GK, 'benef', aside)).toBe(odd)
+  })
+
+  // A removal while the import writes the vault: neither the restored book nor the copy kept aside
+  // is written back for it.
+  const removedDuringPut = async () => {
+    const { clearVaultTraces } = await import('./remove-vault')
+    const real = IDBObjectStore.prototype.put
+    let removed = false
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...a: Parameters<IDBObjectStore['put']>) {
+      const r = real.apply(this, a)
+      if (!removed && (a[0] as { id?: string })?.id === GK) { removed = true; clearVaultTraces(GK) }
+      return r
+    })
+    return () => { spy.mockRestore(); return removed }
+  }
+
+  it('(1) a removal while the import writes the vault: the copy that opens is not restored for it', async () => {
+    await protectedVault()
+    const bundle = await exportVault(GK, PASS)
+    const b2 = await rewriteBundle(bundle, (p) => { p.beneficiaries = []; p.peopleUnreadable = JSON.stringify(BOOK) })
+    await deleteVault(GK); localStorage.clear()
+    const done = await removedDuringPut()
+    const meta = await importVault(b2, PASS)
+    expect(done()).toBe(true)
+    expect(meta.peopleSaved).toBe(false)
+    expect(localStorage.getItem(bookKey())).toBeNull()
+    expect(localStorage.getItem(asideKey())).toBeNull()
+  })
+
+  it('(1) a removal while the import writes the vault: the copy that does not open is not kept aside for it', async () => {
+    await protectedVault()
+    const bundle = await exportVault(GK, PASS)
+    const junk = JSON.stringify(await tamper('[]'))
+    const b2 = await rewriteBundle(bundle, (p) => { p.peopleUnreadable = junk })
+    await deleteVault(GK); localStorage.clear()
+    const done = await removedDuringPut()
+    const meta = await importVault(b2, PASS)
+    expect(done()).toBe(true)
+    expect(meta.peopleSaved).toBe(false)
+    expect(localStorage.getItem(asideKey())).toBeNull()
+    expect(localStorage.getItem(bookKey())).toBeNull()
   })
 
   it('(1) the screens say the backup was made WITHOUT the people list, not "nothing was imported"', async () => {
