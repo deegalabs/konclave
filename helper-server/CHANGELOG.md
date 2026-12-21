@@ -296,6 +296,11 @@ this section from f063376f at the latest.
 
 ### Fixed
 
+- **A refused destination says which case it is.** When the coordinator refuses the address of a
+  payment or a payroll line, its answer now carries a stable `reason` code beside the text
+  (`tex_address`, `no_orchard_receiver`, `wrong_network`, `sapling_destination` and the others), read
+  from the one destination verdict. The app words each case on its own instead of as an
+  unrecognized address (#1187, #1292).
 - **Payments work again after the NU8 network upgrade (block 3,685,000).** The coordinator of
   v0.27.1 paused payments from 192 blocks before the upgrade (409, reason `hold`) and kept refusing
   them from the upgrade block on (409, reason `not_updated`), because the Zcash crates it and its
