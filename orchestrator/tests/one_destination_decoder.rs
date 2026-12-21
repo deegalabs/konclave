@@ -12,7 +12,7 @@ const PATTERNS: &[&str] = &[
     "try_from_encoded",
     "ZcashAddress",
     "unified::Address",
-    "unified::{Address",
+    "unified::{",
     "unified::*",
     "zcash_keys::address",
     "starts_with(\"u1\")",
@@ -44,7 +44,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("orchestrator/src/validation.rs", "starts_with(\"t1\")"),
     ("orchestrator/src/validation.rs", "starts_with(\"t3\")"),
     ("konclave-signer/src/main.rs", "ZcashAddress"),
-    ("orchestrator/src/helper.rs", "unified::{Address"),
+    ("orchestrator/src/helper.rs", "unified::{"),
 ];
 
 /// What each character of a source file is, for the scan.
@@ -166,6 +166,16 @@ fn kinds(src: &[char]) -> Vec<Kind> {
 /// The production text of `src`: comments blanked, and every item under `#[cfg(test)]` (a test
 /// module, or a test-only function, `use` or constant anywhere in a file) blanked to its end. The
 /// structure is read with literals blanked too, so a `}` inside a string ends nothing.
+/// Whether the `>` at `j` closes a generic: it does unless the code before it, past any space, is
+/// the `-` of `->` or the `=` of `=>`. A literal before it (`C<'x'>`) is code that is glued to it.
+fn closes_generic(structural: &[char], chars: &[char], k: &[Kind], j: usize) -> bool {
+    let mut b = j;
+    while b > 0 && structural[b - 1].is_whitespace() && k[b - 1] != Kind::Literal {
+        b -= 1;
+    }
+    b == 0 || k[b - 1] == Kind::Literal || (chars[b - 1] != '-' && chars[b - 1] != '=')
+}
+
 fn production_part(src: &str) -> String {
     let chars: Vec<char> = src.chars().collect();
     let k = kinds(&chars);
@@ -213,11 +223,11 @@ fn production_part(src: &str) -> String {
         // A bracket closed that the item never opened ends it before that bracket: a test-only match
         // arm, field, variant, parameter or tail expression sits inside its parent, and what follows
         // it is the parent's, which a release builds. A `,` counts only outside generics, whose
-        // angle brackets are tracked for it alone: a `<` glued to a name or `::` opens one and a
-        // `>` glued to what precedes it closes one, since rustfmt (CI) spaces a comparison and
-        // `->`, `=>` are not brackets. A test-only `where` clause or closure `|a, b|` at the top of
-        // an item ends it early, which shows its test code to the scan: a false alarm, never a
-        // hidden line.
+        // angle brackets are tracked for it alone: a `<` glued to a name or `::` opens one, since
+        // rustfmt (CI) spaces a comparison, and a `>` closes an open one unless it is `->` or `=>`
+        // (`closes_generic`), which also covers a `>` that rustfmt puts on its own line. A
+        // test-only `where` clause or closure `|a, b|` at the top of an item ends it early, which
+        // shows its test code to the scan: a false alarm, never a hidden line.
         let (mut round, mut square, mut curly, mut angle) = (0i32, 0i32, 0i32, 0i32);
         let at_top = |r: i32, s: i32, c: i32| r == 0 && s == 0 && c == 0;
         while j < structural.len() {
@@ -227,7 +237,7 @@ fn production_part(src: &str) -> String {
                 '[' => square += 1,
                 '{' => curly += 1,
                 '<' if prev.is_alphanumeric() || prev == '_' || prev == ':' => angle += 1,
-                '>' if !prev.is_whitespace() && prev != '-' && prev != '=' => angle -= 1,
+                '>' if angle > 0 && closes_generic(&structural, &chars, &k, j) => angle -= 1,
                 ')' | ']' | '}' => {
                     let d = match structural[j] {
                         ')' => &mut round,
@@ -378,11 +388,28 @@ fn generic<A, B>(a: &str) -> bool { a.starts_with(\"u1-generic\") }
 #[cfg(test)]
 const Q: [char; 2] = ['\\'','\"'];
 fn after_quote(a: &str) -> bool { a.starts_with(\"u1-quote\") }
-fn grouped() { use zcash_address::unified::{Address, Encoding}; }
+fn grouped() { use zcash_address::unified::{Encoding, Address}; }
+fn glob() { use zcash_address::unified::*; }
+fn keys() { use zcash_keys::address::Address; }
+struct Wide {
+    #[cfg(test)]
+    t: HashMap<
+        A,
+        B,
+    >,
+    d: KeptWIDE,
+}
+struct Ch {
+    #[cfg(test)]
+    t: C<'x'>,
+    d: KeptCH,
+}
 ";
     let part = production_part(src);
-    // The grouped import of the library's address type is a pattern.
-    assert!(PATTERNS.iter().any(|p| part.contains(p) && p.contains('{')));
+    // Each import form of the library's address type is a pattern.
+    for form in ["unified::{", "unified::*", "zcash_keys::address"] {
+        assert!(PATTERNS.contains(&form) && part.contains(form), "{form}");
+    }
     // What only a test builds, or a comment says, is not read.
     for gone in [
         "starts_with(\"u1\")",
@@ -398,6 +425,8 @@ fn grouped() { use zcash_address::unified::{Address, Encoding}; }
         "fn a()",
         "starts_with(\"zu1",
         "fn c()",
+        "KeptWIDE",
+        "KeptCH",
         "starts_with(\"tu1",
         "starts_with(\"zs\")",
         // What follows a test-only arm, tail, parameter, variant or field is its parent's.
