@@ -8,7 +8,7 @@
 # Built in WSL2/Ubuntu with rustc 1.96.1.
 
 format = 2
-network_target = "NU7"                                            # NU6.3 (Ironwood, mainnet 2026-07-28, block 3,428,143) until block 3,543,405, NU7 from it
+network_target = "NU8"                                            # NU7 from block 3,543,405 until block 3,685,000, NU8 from it (ZIP 280)
 reference_tutorial = "https://frost.zfnd.org/zcash/ywallet-demo.html"
 ciphersuite = "redpallas"                                         # pass `-C redpallas` -> Rerandomized FROST
 
