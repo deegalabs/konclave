@@ -18,7 +18,7 @@ import { ReleaseLine } from './release-check'
 import { unlockFailKey, unlockOnDevice, type VaultSrc } from './unlock'
 import { loadPrfWrap } from './prf-store'
 import { unlockWithPasskey } from './passkey-unlock'
-import { OPEN_DENIAL_COPY } from './prf-denial-copy'
+import { OPEN_DENIAL_COPY, type PasskeyMiss } from './prf-denial-copy'
 import type { PrfOpenDenial } from './prf-wrap'
 
 export interface LockOverlayProps {
@@ -38,7 +38,7 @@ export default function LockOverlay({ vaultId, vaultName, src, onUnlocked, onCan
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [prfBusy, setPrfBusy] = useState(false)
-  const [prfMiss, setPrfMiss] = useState<PrfOpenDenial | null>(null)
+  const [prfMiss, setPrfMiss] = useState<PasskeyMiss | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   // The member did not navigate here - the lock appeared under them - so the field takes focus and
@@ -66,7 +66,7 @@ export default function LockOverlay({ vaultId, vaultName, src, onUnlocked, onCan
       if (r === 'unlocked') { onUnlocked(); return }
       // Quiet, and pointing at the field that IS on screen. Saying nothing at all was the old
       // behaviour and it read as broken: a minute of "waiting", then the same locked dialog.
-      if (r !== 'no-wrap' && r !== 'removed') setPrfMiss(r)
+      if (r !== 'no-wrap') setPrfMiss(r)
     } finally {
       setPrfBusy(false)
     }

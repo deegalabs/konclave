@@ -27,7 +27,7 @@ import { downloadText } from '../download'
 import { unlockedHere } from '../session'
 import { loadPrfWrap } from '../prf-store'
 import { unlockWithPasskey } from '../passkey-unlock'
-import { OPEN_DENIAL_COPY } from '../prf-denial-copy'
+import { OPEN_DENIAL_COPY, type PasskeyMiss } from '../prf-denial-copy'
 import type { PrfOpenDenial } from '../prf-wrap'
 import { unlockOnDevice, importAndUnlock, unlockFailKey, failureOf } from '../unlock'
 import { Identicon, memberSeed } from '../avatar'
@@ -92,7 +92,7 @@ export default function Vaults() {
   // #446 C: this device may hold a passkey-wrapped copy of the vault's read secret. Offered, never
   // automatic - an authenticator prompt nobody asked for is worse than typing a passphrase.
   const [prfBusy, setPrfBusy] = useState(false)
-  const [prfMiss, setPrfMiss] = useState<PrfOpenDenial | null>(null)
+  const [prfMiss, setPrfMiss] = useState<PasskeyMiss | null>(null)
 
   /** Open the vault's books with a touch. `S` only: signing still asks for the passphrase, which is
    *  the separation this exists for. A failure costs nothing, and since #545 it no longer says
@@ -102,7 +102,7 @@ export default function Vaults() {
     setPrfMiss(null)
     try {
       const r = await unlockWithPasskey(row.v.id)
-      if (r !== 'unlocked') { if (r !== 'no-wrap' && r !== 'removed') setPrfMiss(r); return }
+      if (r !== 'unlocked') { if (r !== 'no-wrap') setPrfMiss(r); return }
       setUnlocking(null)
       nav('/dashboard')
     } finally {

@@ -280,6 +280,7 @@ export const ptBR: Record<string, string> = {
   'vaults.plainKeyPass': 'Frase-senha deste cofre',
   'vaults.plainKeyBtn': 'Criptografar agora',
   'vaults.plainKeyBusy': 'Criptografando…',
+  'vaults.openRemoved': 'Um cofre foi removido deste navegador enquanto este abria, então ele não abriu. Tente de novo.',
   'vaults.openFailed': 'Este cofre não abriu neste aparelho, e sua frase-senha pode estar certa. Tente de novo. Se continuar, abra um backup dele em outro perfil do navegador e mantenha esta cópia até dar certo.',
   'vaults.openWrongSeat': 'A cópia salva neste aparelho não pertence a este assento do cofre, então não foi aberta. Restaure este assento a partir do backup dele.',
   'vaults.openDamaged': 'O registro deste cofre neste aparelho está danificado, por isso ele não abriu. Nada foi alterado. Abra um backup dele em outro perfil do navegador e mantenha esta cópia até dar certo.',

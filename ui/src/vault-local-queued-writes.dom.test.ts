@@ -310,7 +310,7 @@ describe('an unlock under way when another tab removes the vault does not open i
     const done = unlockWith(deps, ID, 'net', 'right')
     other.clearVaultTraces(ID)
     h.release()
-    expect((await done).ok).toBe(false)
+    expect(await done).toEqual({ ok: false, wrong: false, removed: true })
     expect(opened).toEqual([])
   })
   it('(24) with the passkey', async () => {
