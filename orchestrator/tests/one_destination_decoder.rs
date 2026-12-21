@@ -12,6 +12,7 @@ const PATTERNS: &[&str] = &[
     "try_from_encoded",
     "ZcashAddress",
     "unified::Address",
+    "unified::{Address",
     "starts_with(\"u1\")",
     "starts_with(\"zs\")",
     "starts_with(\"t1\")",
@@ -32,13 +33,16 @@ const DIRS: &[&str] = &[
 /// The places a pattern is allowed, each for a reason:
 /// - the demo bridge's placeholder rule, which decides nothing a vault pays;
 /// - the signer's ZIP 321 request, which must hold the library's address type to build the payment
-///   the coordinator has already checked through the verdict.
+///   the coordinator has already checked through the verdict;
+/// - the coordinator's change receiver, which ENCODES the vault's own address from its viewing key
+///   and reads none (the grouped import, `unified::{Address as Ua, ..}`).
 const ALLOWED: &[(&str, &str)] = &[
     ("orchestrator/src/validation.rs", "starts_with(\"u1\")"),
     ("orchestrator/src/validation.rs", "starts_with(\"zs\")"),
     ("orchestrator/src/validation.rs", "starts_with(\"t1\")"),
     ("orchestrator/src/validation.rs", "starts_with(\"t3\")"),
     ("konclave-signer/src/main.rs", "ZcashAddress"),
+    ("orchestrator/src/helper.rs", "unified::{Address"),
 ];
 
 /// What each character of a source file is, for the scan.
@@ -129,7 +133,8 @@ fn kinds(src: &[char]) -> Vec<Kind> {
         } else if c == '\'' {
             // A char literal is `'x'` or an escape `'\\..'`; anything else is a lifetime.
             let end = if next == Some('\\') {
-                let mut j = i + 2;
+                // The escaped character itself may be a quote (`'\''`): the closing one comes after it.
+                let mut j = i + 3;
                 while j < src.len() && src[j] != '\'' {
                     j += 1;
                 }
@@ -202,23 +207,41 @@ fn production_part(src: &str) -> String {
                 break;
             }
         }
-        // The item: up to a `;` outside any bracket, or to the brace that closes its body.
-        let (mut round, mut square, mut curly) = (0i32, 0i32, 0i32);
+        // The item: up to a `;` or a `,` outside any bracket, or to the brace that closes its body.
+        // A bracket closed that the item never opened ends it before that bracket: a test-only match
+        // arm, field, variant, parameter or tail expression sits inside its parent, and what follows
+        // it is the parent's, which a release builds. A `,` counts only outside generics, whose
+        // angle brackets are tracked for it alone (`->` and `=>` are not brackets).
+        let (mut round, mut square, mut curly, mut angle) = (0i32, 0i32, 0i32, 0i32);
+        let at_top = |r: i32, s: i32, c: i32| r == 0 && s == 0 && c == 0;
         while j < structural.len() {
+            let prev = if j > 0 { structural[j - 1] } else { ' ' };
             match structural[j] {
                 '(' => round += 1,
-                ')' => round -= 1,
                 '[' => square += 1,
-                ']' => square -= 1,
                 '{' => curly += 1,
-                '}' => {
-                    curly -= 1;
-                    if curly == 0 && round == 0 && square == 0 {
+                '<' => angle += 1,
+                '>' if prev != '-' && prev != '=' => angle -= 1,
+                ')' | ']' | '}' => {
+                    let d = match structural[j] {
+                        ')' => &mut round,
+                        ']' => &mut square,
+                        _ => &mut curly,
+                    };
+                    if *d == 0 {
+                        break;
+                    }
+                    *d -= 1;
+                    if structural[j] == '}' && at_top(round, square, curly) {
                         j += 1;
                         break;
                     }
                 }
-                ';' if curly == 0 && round == 0 && square == 0 => {
+                ';' if at_top(round, square, curly) => {
+                    j += 1;
+                    break;
+                }
+                ',' if at_top(round, square, curly) && angle <= 0 => {
                     j += 1;
                     break;
                 }
@@ -316,6 +339,37 @@ mod more {
     fn h<'a>(a: &'a str) -> bool { a.starts_with(\"t3\") }
 }
 fn e(a: &str) -> bool { a.starts_with(\"zs\") }
+fn arm(x: u8, a: &str) -> bool {
+    match x {
+        #[cfg(test)]
+        0 => false,
+        _ => a.starts_with(\"u1-arm\"),
+    }
+}
+fn tail() -> u8 {
+    let x = 1;
+    #[cfg(test)]
+    x
+}
+fn after_tail(a: &str) -> bool { a.starts_with(\"u1-tail\") }
+fn param(#[cfg(test)] a: u8, b: &str) -> bool { b.starts_with(\"u1-param\") }
+enum E {
+    #[cfg(test)]
+    A,
+    B,
+}
+fn after_variant(a: &str) -> bool { a.starts_with(\"u1-variant\") }
+struct S {
+    #[cfg(test)]
+    a: u8,
+    b: u8,
+}
+fn after_field(a: &str) -> bool { a.starts_with(\"u1-field\") }
+#[cfg(test)]
+fn generic<A, B>(a: &str) -> bool { a.starts_with(\"u1-generic\") }
+#[cfg(test)]
+const Q: [char; 2] = ['\\'','\"'];
+fn after_quote(a: &str) -> bool { a.starts_with(\"u1-quote\") }
 ";
     let part = production_part(src);
     // What only a test builds, or a comment says, is not read.
@@ -324,6 +378,7 @@ fn e(a: &str) -> bool { a.starts_with(\"zs\") }
         "ZcashAddress",
         "starts_with(\"t1\")",
         "starts_with(\"tex1",
+        "u1-generic",
     ] {
         assert!(!part.contains(gone), "{gone} read in:\n{part}");
     }
@@ -334,6 +389,13 @@ fn e(a: &str) -> bool { a.starts_with(\"zs\") }
         "fn c()",
         "starts_with(\"tu1",
         "starts_with(\"zs\")",
+        // What follows a test-only arm, tail, parameter, variant or field is its parent's.
+        "u1-arm",
+        "u1-tail",
+        "u1-param",
+        "u1-variant",
+        "u1-field",
+        "u1-quote",
     ] {
         assert!(part.contains(kept), "{kept} not read in:\n{part}");
     }
