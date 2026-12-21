@@ -1205,6 +1205,18 @@ mod note_order {
         selection: Selection,
         single_change: bool,
     ) -> anyhow::Result<(Pczt, orchard::keys::FullViewingKey)> {
+        build_lines_at(w, lines, selection, single_change, PROBE_MARGINAL)
+    }
+
+    /// [`build_lines_err`] at a marginal fee of the caller's choice: the send's own build, where
+    /// the probe always builds at [`PROBE_MARGINAL`].
+    fn build_lines_at(
+        w: &Wallet,
+        lines: &[Line],
+        selection: Selection,
+        single_change: bool,
+        marginal: u64,
+    ) -> anyhow::Result<(Pczt, orchard::keys::FullViewingKey)> {
         let mut st = TestBuilder::new()
             .with_network(network(w.nu7))
             .with_data_store_factory(TestDbFactory::default())
@@ -1331,7 +1343,7 @@ mod note_order {
             &params,
             account_id,
             request,
-            PROBE_MARGINAL,
+            marginal,
             selection,
             single_change,
         )
@@ -2054,6 +2066,47 @@ mod note_order {
                 .unwrap_or_else(|e| panic!("{n} notes: {e}"));
             assert_eq!(spent(&p), vec![EXIT_NOTE; n], "{n} notes");
             assert_eq!(actions(&p), n.max(2), "{n} notes");
+        }
+    }
+
+    /// What a send builds at once ZIP 2009 is in force (`marginal_for_build`, permission on).
+    const LOWER_MARGINAL: u64 = 1_000;
+
+    /// NU7 with the lower fee permitted. The coordinator accepts an amount only if it builds at the
+    /// legacy fee (F3), so the most an exit can pay is the spendable minus 5,000 x max(n, 2). The
+    /// send then builds at 1,000 x max(n, 2), and the difference stays in the vault as change:
+    /// 4,000 x max(n, 2), so 8,000 for one note, 8,000 for two and 20,000 for five.
+    #[test]
+    fn exit_on_the_lower_fee_keeps_the_fee_difference_as_change() {
+        for (n, kept) in [(1usize, 8_000u64), (2, 8_000), (5, 20_000)] {
+            let spendable = n as u64 * EXIT_NOTE;
+            let mut w = Wallet::of(vec![notes(&vec![EXIT_NOTE; n])]);
+            w.nu7 = true;
+            let most = spendable - real_exit_fee(n);
+            assert!(
+                build_lines_at(
+                    &w,
+                    &[Line::to_outside(most + 1, None)],
+                    Selection::Largest,
+                    false,
+                    PROBE_MARGINAL
+                )
+                .is_err(),
+                "{n} notes: the probe accepts no more than the spendable minus the legacy fee"
+            );
+            let (p, _) = build_lines_at(
+                &w,
+                &[Line::to_outside(most, None)],
+                Selection::Largest,
+                false,
+                LOWER_MARGINAL,
+            )
+            .unwrap_or_else(|e| panic!("{n} notes: {e}"));
+            assert_eq!(spent(&p), vec![EXIT_NOTE; n], "{n} notes");
+            assert_eq!(actions(&p), n.max(2), "{n} notes");
+            let out: u64 = seen(&p, true).iter().filter_map(|s| s.value).sum();
+            assert_eq!(out - most, kept, "{n} notes: the change");
+            assert_eq!(kept, 4_000 * n.max(2) as u64);
         }
     }
 
