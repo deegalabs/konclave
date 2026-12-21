@@ -122,7 +122,7 @@ describe('the counts are carried on every path that meets the refusal', () => {
       expect(body, fn).toMatch(/return proposalFailure\(lastHelperPostFailure\(\)\)/)
     }
     for (const screen of ['screens/NewPayment.tsx', 'screens/NewPayroll.tsx']) {
-      expect(codeOf(screen), screen).toMatch(/humanError\(t, res\.error, res\.detail, res\.tooLarge\)/)
+      expect(codeOf(screen), screen).toMatch(/humanError\(t, res\.error, res\.detail, res\.tooLarge[,)]/)
     }
   })
 })

@@ -190,7 +190,7 @@ export default function Proposal() {
     setError(null); setDryOk(null); setSending(dryRun ? 'dry' : 'real')
     const res = await sendProposal(p.id, dryRun)
     setSending(null)
-    if (!res.ok) { setError(humanError(t, res.error, res.detail)); return }
+    if (!res.ok) { setError(humanError(t, res.error, res.detail, undefined, res.expired)); return }
     if (res.dryRun) {
       setDryOk(res.sighash ?? t('proposal.validSignature'))
     } else if (res.proposal) {

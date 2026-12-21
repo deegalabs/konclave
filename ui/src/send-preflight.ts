@@ -13,6 +13,7 @@ import { startVisiblePoll } from './usePoll'
 import type { TFn } from './i18n'
 import { epochMessage, humanError, netState, tooLargeText } from './api'
 import { interpolate } from './i18n'
+import { destinationExpiredText } from './destination-expired'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
 
@@ -107,6 +108,9 @@ export function panelStep(end: ReplyEnd, t: TFn): PanelStep {
   }
   // #821: too large to sign. Nothing was published, so it ends as a failure, worded from the counts.
   if (end.tooLarge) return { do: 'fail', text: tooLargeText(t, end.tooLarge), raw: end.raw }
+  // #1053: an address that expired after the approval. Nothing was published; a new proposal with a
+  // current address is the way on, which the words say.
+  if (end.expired) return { do: 'fail', text: destinationExpiredText(t, end.expired), raw: end.raw }
   // Through humanError, so the money path never shows a binary path and a Rust struct.
   return { do: 'fail', text: humanError(t, end.raw), raw: end.raw }
 }
@@ -206,6 +210,11 @@ export function netReplyText(end: ReplyEnd): { pt: string; en: string; stop: boo
     const tl = end.tooLarge
     const from = (d: Record<string, string>): TFn => (k, vars) => interpolate(d[k] ?? k, vars)
     return { pt: tooLargeText(from(ptBR), tl), en: tooLargeText(from(en), tl), stop: true }
+  }
+  if (end.why === 'error' && end.expired) {
+    const e = end.expired
+    const from = (d: Record<string, string>): TFn => (k, vars) => interpolate(d[k] ?? k, vars)
+    return { pt: destinationExpiredText(from(ptBR), e), en: destinationExpiredText(from(en), e), stop: true }
   }
   const raw = end.why === 'not-sendable' ? `${end.raw} (${end.state})` : end.raw
   return { pt: `Falha ao executar: ${raw}`, en: `Execute failed: ${raw}`, stop: true }

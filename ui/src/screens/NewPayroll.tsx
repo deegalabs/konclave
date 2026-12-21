@@ -1,4 +1,5 @@
 import { destinationRefusalKey, useDestinationReader } from '../destination'
+import { expiredOnScreen } from '../destination-expired'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePoll } from '../usePoll'
 import { confirmingZatOf, freeZatOf, reservedZatOf, shortfallIsConfirming } from '../balance-parts'
@@ -440,10 +441,11 @@ export default function NewPayroll() {
     if (titleIssue === 'long') { setError(t('payroll.errTitleTooLong', { max: PAYROLL_TITLE_MAX })); return }
     if (titleIssue === 'chars') { setError(t('payroll.errTitleChars')); return }
     setBusy(true)
+    const sent = validRows
     const res = await createPayroll(
       vaultRef?.id ?? '',
       proposer ?? '', // what the screen showed; the name sent is the seat's, read at send time
-      validRows.map((r) => ({ label: r.label || undefined, address: r.address.trim(), value_zec: amountTyped(r.value), memo: r.memo || undefined })),
+      sent.map((r) => ({ label: r.label || undefined, address: r.address.trim(), value_zec: amountTyped(r.value), memo: r.memo || undefined })),
       desc,
     )
     setBusy(false)
@@ -453,7 +455,9 @@ export default function NewPayroll() {
       toast.ok(t('toast.payrollSent'))
       nav('/proposal', { state: { id: res.proposal.id } })
     } else {
-      const msg = humanError(t, res.error, res.detail, res.tooLarge)
+      // #1053: an expired address is named by the row the member sees, and by its label.
+      const expired = res.expired && expiredOnScreen(res.expired, sent, rows)
+      const msg = humanError(t, res.error, res.detail, res.tooLarge, expired, (n) => rows[n - 1]?.label)
       setError(msg)
       toast.err(msg)
     }

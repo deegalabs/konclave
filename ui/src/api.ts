@@ -193,6 +193,7 @@ function postHeaders(): Record<string, string> {
 // Which vault the UI is inside, and the guard a screen asks before it acts: `shown-vault.ts`.
 export { setSelectedVault, getSelectedVault, clearSelectedVault, shownVault, vaultQuery } from './shown-vault'
 import { destinationCode, destinationRefusalKey, isRefusalCode, type AddressRefusal } from './destination'
+import { DESTINATION_EXPIRED, destinationExpiredOf, destinationExpiredText, type DestinationExpired } from './destination-expired'
 import { getSelectedVault, refusalError, refusalFromError, refusalKey, shownVault, vaultQuery } from './shown-vault'
 const refusedVault = (s: { gone?: true }): CreateResult => ({ ok: false, error: refusalError(s) })
 /** The sentence for a refused write that names no payment (a person, a vote, a name); null for any other error. */
@@ -466,7 +467,7 @@ export type NewProposal = {
 
 export type CreateResult =
   | { ok: true; proposal: Proposal }
-  | { ok: false; error: string; detail?: string; tooLarge?: TooLarge }
+  | { ok: false; error: string; detail?: string; tooLarge?: TooLarge; expired?: DestinationExpired }
 
 /** POST a new payment proposal. Returns a typed success or a readable error. */
 /** The #288 proof for a governance write, when this device can make one.
@@ -571,6 +572,8 @@ export function proposalFailure(f: HelperPostFailure | null): CreateResult & { o
   if (f?.status === 400 && f.code === SEAT_REQUIRED) return { ok: false, error: 'seat required' }
   // #821: too large to sign. The two counts travel with it, since the message is made of them.
   if (f?.tooLarge) return { ok: false, error: f.error ?? TOO_MANY_ACTIONS, tooLarge: f.tooLarge }
+  // #1053: the library refused an address for its expiry. Worded from which way and which line.
+  if (f?.expired) return { ok: false, error: DESTINATION_EXPIRED, detail: f.error, expired: f.expired }
   // #1187: a refused destination travels as its case, which `humanError` words by code. The
   // coordinator's sentence stays as the detail.
   if (f?.reason && isDestinationReason(f.reason)) return { ok: false, error: f.reason, detail: f.error }
@@ -647,7 +650,10 @@ export function classifyAddress(addr: string): AddressKind {
 
 /** A refused answer of the local bridge. A refused destination travels as its case (#1187), which
  *  `humanError` words by code, as it does the coordinator's; anything else keeps its error word. */
-export function bridgeFailure(data: Record<string, unknown>, status: number): { ok: false; error: string; detail?: string } {
+export function bridgeFailure(data: Record<string, unknown>, status: number): { ok: false; error: string; detail?: string; expired?: DestinationExpired } {
+  // #1053: the bridge answers an expired destination as the coordinator does.
+  const expired = destinationExpiredOf(data)
+  if (expired) return { ok: false, error: DESTINATION_EXPIRED, detail: data.error as string, expired }
   if (isDestinationReason(data.reason)) return { ok: false, error: data.reason, detail: data.detail as string }
   return { ok: false, error: (data.error as string) ?? `HTTP ${status}`, detail: data.detail as string }
 }
@@ -736,12 +742,15 @@ export function tooLargeText(t: TFn, tl: TooLarge): string {
 /** A real send whose answer never came back: it may have reached the network. */
 export const SEND_UNCLEAR = 'send unclear'
 
-export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: TooLarge): string {
+export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: TooLarge, expired?: DestinationExpired, labelOf?: (line: number) => string | undefined): string {
   // Before every rule that reads the detail: a real send with no answer has its own wording.
   if (error === SEND_UNCLEAR) return t('error.sendUnclear')
   // #821. Before every rule that reads text: the counts are the message, and its detail must never be
   // mistaken for another refusal.
   if (tooLarge) return tooLargeText(t, tooLarge)
+  // #1053. Before every rule that reads text: which way the address expired, and on which line.
+  if (expired) return destinationExpiredText(t, expired, labelOf)
+  if (error === DESTINATION_EXPIRED) return t('error.destinationExpired')
   const refused = refusalFromError(error)
   if (refused) return t(refusalKey(refused, 'payment'))
   // #1187: a refused destination, by the seal's code, before any rule that reads text. A valid
@@ -1280,7 +1289,7 @@ export function proposalReadFailure(id: string | null): ReadFailureInfo | null {
 
 export type SendResult =
   | { ok: true; dryRun: boolean; txid?: string; sighash?: string; proposal?: Proposal }
-  | { ok: false; error: string; detail?: string }
+  | { ok: false; error: string; detail?: string; expired?: DestinationExpired }
 
 /**
  * Run the FROST ceremony for a Ready proposal on the LOCAL BRIDGE. `dryRun` signs without

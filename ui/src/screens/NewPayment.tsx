@@ -218,7 +218,7 @@ export default function NewPayment() {
       toast.ok(t('toast.paymentSent'))
       nav('/proposal', { state: { id: res.proposal.id } })
     } else {
-      const msg = humanError(t, res.error, res.detail, res.tooLarge)
+      const msg = humanError(t, res.error, res.detail, res.tooLarge, res.expired)
       setError(msg)
       toast.err(msg)
     }
