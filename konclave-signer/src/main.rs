@@ -2113,6 +2113,47 @@ mod note_order {
         }
     }
 
+    /// The remainder of an exit on the lower fee is one note. A later send from it is checked at the
+    /// legacy fee of two actions (10,000) and built at the lower one (2,000), so it pays at most the
+    /// remainder minus 10,000 and leaves 8,000 again: 8,000 never leaves, a larger remainder can be
+    /// sent out down to it, and 8,000 itself pays nothing.
+    #[test]
+    fn a_later_send_from_the_remainder_leaves_8000() {
+        for remainder in [12_000u64, 20_000] {
+            let mut w = Wallet::of(vec![notes(&[remainder])]);
+            w.nu7 = true;
+            let most = remainder - 2 * PROBE_MARGINAL;
+            assert!(build_lines_at(
+                &w,
+                &[Line::to_outside(most + 1, None)],
+                Selection::Largest,
+                false,
+                PROBE_MARGINAL
+            )
+            .is_err());
+            let (p, _) = build_lines_at(
+                &w,
+                &[Line::to_outside(most, None)],
+                Selection::Largest,
+                false,
+                LOWER_MARGINAL,
+            )
+            .unwrap_or_else(|e| panic!("{remainder}: {e}"));
+            let out: u64 = seen(&p, true).iter().filter_map(|s| s.value).sum();
+            assert_eq!(out - most, 8_000, "{remainder}: what stays");
+        }
+        let mut w = Wallet::of(vec![notes(&[8_000])]);
+        w.nu7 = true;
+        assert!(build_lines_at(
+            &w,
+            &[Line::to_outside(1, None)],
+            Selection::Largest,
+            false,
+            PROBE_MARGINAL
+        )
+        .is_err());
+    }
+
     fn screen_max_fee() -> u64 {
         EXIT_NOTE - screen_max(EXIT_NOTE)
     }

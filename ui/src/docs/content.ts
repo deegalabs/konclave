@@ -36,9 +36,9 @@ export type Section = {
   blocks: Block[]
 }
 
-// How to leave a vault today, step by step. Written now and held from the help until the Zcash
-// Foundation has spoken (after 22 December): flip LEAVE_A_VAULT_PUBLISHED and the page joins the
-// list after "Security", with nothing else to change. Step 3 is there because Max leaves room for the
+// How to leave a vault today, step by step. Written now and held from the help until it is cleared
+// for publication: flip LEAVE_A_VAULT_PUBLISHED and the page joins the list after "Security", with
+// nothing else to change. Step 3 is there because Max leaves room for the
 // fee of a payment that spends one or two notes, and a vault that received several deposits needs a
 // higher one; a dedicated "move everything out" action is planned to replace it.
 export const LEAVE_A_VAULT_PUBLISHED = false
@@ -73,8 +73,8 @@ export const LEAVE_A_VAULT: Section = {
           en: '**4. Approve, sign and send.** The members approve up to the quorum, their devices sign, and one member sends it from the desk, with the usual confirmation.',
         },
         {
-          'pt-BR': '**5. Confira.** Quando a transação entrar num bloco, a carteira que recebeu mostra os fundos. Um cofre que paga a taxa menor fica com um resto: 8,000 zatoshis (0.00008 ZEC) quando o envio gasta uma ou duas notas, e 4,000 a mais para cada nota além disso, ou seja 20,000 (0.0002 ZEC) para cinco. Esse resto não pode ser retirado depois, porque todo envio é conferido na taxa antiga, que pede o valor mais pelo menos 10,000 zatoshis.',
-          en: '**5. Check.** Once the transaction is in a block, the receiving wallet shows the funds. A vault that pays the lower fee keeps a remainder: 8,000 zatoshis (0.00008 ZEC) when the send spends one or two notes, and 4,000 more for each note after that, so 20,000 (0.0002 ZEC) for five. That remainder cannot be moved out afterwards, because every send is checked at the old fee, which needs the amount plus at least 10,000 zatoshis.',
+          'pt-BR': '**5. Confira.** Quando a transação entrar num bloco, a carteira que recebeu mostra os fundos. Quando o envio é montado na taxa menor, parte da taxa fica no cofre como resto: 8,000 zatoshis (0.00008 ZEC) quando o envio gasta uma ou duas notas, e 4,000 a mais para cada nota além disso, ou seja 20,000 (0.0002 ZEC) para cinco. Todo envio é conferido na taxa antiga, que pede o valor mais pelo menos 10,000 zatoshis, então 8,000 zatoshis desse resto não podem ser retirados depois. Um resto maior pode sair num segundo pagamento, até sobrarem esses 8,000. Uma ação que tira tudo do cofre está planejada e ainda não existe.',
+          en: '**5. Check.** Once the transaction is in a block, the receiving wallet shows the funds. Where the send is built at the lower fee, part of the fee stays in the vault as a remainder: 8,000 zatoshis (0.00008 ZEC) when the send spends one or two notes, and 4,000 more for each note after that, so 20,000 (0.0002 ZEC) for five. Every send is checked at the old fee, which needs the amount plus at least 10,000 zatoshis, so 8,000 zatoshis of that remainder cannot be moved out afterwards. A larger remainder can be sent out with a second payment, down to those 8,000. An action that moves everything out is planned and not built yet.',
         },
       ],
     },

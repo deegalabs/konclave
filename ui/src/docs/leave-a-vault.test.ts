@@ -33,20 +33,18 @@ describe('the guide to leaving a vault', () => {
   })
 
   it('never sends a member back round a loop for a remainder that cannot leave', () => {
-    // A vault on the lower fee keeps the fee difference, 4,000 x max(n, 2) for n notes spent, which no
-    // send can move (the check is at the old fee). konclave-signer's
-    // exit_on_the_lower_fee_keeps_the_fee_difference_as_change pins the same numbers on the builder.
+    // A send built at the lower fee keeps the fee difference, 4,000 x max(n, 2) for n notes spent:
+    // 8,000 / 8,000 / 20,000 for one, two and five notes, the numbers konclave-signer's
+    // exit_on_the_lower_fee_keeps_the_fee_difference_as_change pins on the builder. A later send from
+    // that one note is checked at 10,000 and built at 2,000, so it leaves 8,000 again: those stay.
     for (const l of ['en', 'pt-BR'] as const) expect(text(l)).not.toMatch(/repeat from step|repita a partir do passo/)
-    expect(text('en')).toMatch(/keeps a remainder: 8,000 zatoshis \(0\.00008 ZEC\) when the send spends one or two notes, and 4,000 more for each note after that, so 20,000 \(0\.0002 ZEC\) for five/)
-    expect(text('pt-BR')).toMatch(/fica com um resto: 8,000 zatoshis \(0\.00008 ZEC\) quando o envio gasta uma ou duas notas, e 4,000 a mais para cada nota além disso, ou seja 20,000 \(0\.0002 ZEC\) para cinco/)
-    expect(text('en')).toMatch(/That remainder cannot be moved out afterwards/)
-    expect(text('pt-BR')).toMatch(/Esse resto não pode ser retirado depois/)
-    // the sentence's rule (8,000 for one or two notes, 4,000 more for each after) is the formula
-    const sentence = (n: number) => 8_000 + 4_000 * Math.max(0, n - 2)
-    for (const [n, kept] of [[1, 8_000], [2, 8_000], [5, 20_000]]) {
-      expect(sentence(n)).toBe(4_000 * Math.max(n, 2))
-      expect(sentence(n)).toBe(kept)
-    }
+    expect(text('en')).toMatch(/stays in the vault as a remainder: 8,000 zatoshis \(0\.00008 ZEC\) when the send spends one or two notes, and 4,000 more for each note after that, so 20,000 \(0\.0002 ZEC\) for five/)
+    expect(text('pt-BR')).toMatch(/fica no cofre como resto: 8,000 zatoshis \(0\.00008 ZEC\) quando o envio gasta uma ou duas notas, e 4,000 a mais para cada nota além disso, ou seja 20,000 \(0\.0002 ZEC\) para cinco/)
+    expect(text('en')).toMatch(/so 8,000 zatoshis of that remainder cannot be moved out afterwards\. A larger remainder can be sent out with a second payment, down to those 8,000\./)
+    expect(text('pt-BR')).toMatch(/então 8,000 zatoshis desse resto não podem ser retirados depois\. Um resto maior pode sair num segundo pagamento, até sobrarem esses 8,000\./)
+    // the limit says what replaces it and that it is not built
+    expect(text('en')).toMatch(/An action that moves everything out is planned and not built yet/)
+    expect(text('pt-BR')).toMatch(/Uma ação que tira tudo do cofre está planejada e ainda não existe/)
   })
 
   it('sends the funds to an ordinary wallet, never another vault, and through the quorum', () => {
