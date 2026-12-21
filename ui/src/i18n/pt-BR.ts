@@ -1126,7 +1126,7 @@ export const ptBR: Record<string, string> = {
   'proposal.signMeans': 'Assinar é a sua parte da chave em ação. A última assinatura envia; antes dela, nada saiu do cofre.',
   'proposal.signBridgeMeans': 'Assinar aqui reúne as partes de quem aprovou e envia num só passo. Até você confirmar, nada saiu do cofre.',
   'proposal.sentConfirm': '**Enviada à mainnet.** Pagamento transmitido e assinado por quórum.',
-  'proposal.sentNotRecorded': 'O pagamento foi enviado, mas este dispositivo não conseguiu salvar todos os registros dele, então esta proposta pode continuar aparecendo como não enviada. Não envie nem proponha de novo: procure o txid abaixo no histórico do cofre ou em um explorador.',
+  'proposal.sentNotRecorded': 'O pagamento foi enviado, mas este dispositivo não conseguiu salvar todos os registros dele, então esta proposta pode continuar aparecendo como não enviada. Não envie nem proponha de novo: procure o txid acima no histórico do cofre ou em um explorador.',
   'proposal.txid': 'txid',
   'proposal.viewExplorer': 'ver no explorador ↗',
 

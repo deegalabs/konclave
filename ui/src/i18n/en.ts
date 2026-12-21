@@ -1130,7 +1130,7 @@ export const en: Record<string, string> = {
   'proposal.signMeans': 'Signing is your part of the key at work. The last signature sends; before it, nothing has left the vault.',
   'proposal.signBridgeMeans': 'Signing here gathers the parts of those who approved and sends in one step. Until you confirm, nothing has left the vault.',
   'proposal.sentConfirm': '**Sent to mainnet.** Payment broadcast and signed by quorum.',
-  'proposal.sentNotRecorded': 'The payment was sent, but this device could not save every record of it, so this proposal may still read as not sent. Do not send it or propose it again: look for the txid below in the vault\'s history or on an explorer.',
+  'proposal.sentNotRecorded': 'The payment was sent, but this device could not save every record of it, so this proposal may still read as not sent. Do not send it or propose it again: look for the txid above in the vault\'s history or on an explorer.',
   'proposal.txid': 'txid',
   'proposal.viewExplorer': 'View in explorer ↗',
 

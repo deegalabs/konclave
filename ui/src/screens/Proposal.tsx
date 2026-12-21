@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SkeletonDetail } from '../skeleton'
 import ReadState from '../ReadState'
 import type { ReadFailureInfo } from '../read-failure'
@@ -126,10 +126,14 @@ export default function Proposal() {
   // Confirmation is not lost by stopping: it is a fact about the CHAIN, and `settlement.ts` derives
   // it from the transaction list. Polling the proposal for it was asking the wrong source.
   const terminal = !!p && ['sent', 'confirmed', 'rejected', 'expired', 'cancelled', 'superseded'].includes(p.state)
+  // Set once this screen has seen its payment leave: a read that started before the send, or a
+  // record the bridge could not write, never shows it as sendable again here.
+  const wentOut = useRef(false)
   usePoll(() => {
     if (busy || sending) return
     void (async () => {
       const detail = pid ? await getProposalDetail(pid) : null
+      if (wentOut.current && !(detail?.proposal && ['sent', 'confirmed'].includes(detail.proposal.state))) return
       if (detail?.proposal) { setP(detail.proposal); setLines(detail.lines ?? []) }
     })()
   }, 8000, !!pid && !terminal)
@@ -198,18 +202,21 @@ export default function Proposal() {
       setError(humanError(t, res.error, res.detail, undefined, expired))
       return
     }
-    // A dry run never broadcasts, whatever the answer says.
-    if (dryRun || res.dryRun) {
+    // What was asked decides a dry run. A real send answered as a dry run is not known to have
+    // left or to have stayed, so it is said as unclear, never as a practice run.
+    if (dryRun) {
       setDryOk(res.sighash ?? t('proposal.validSignature'))
       return
     }
+    if (res.dryRun) { setError(humanError(t, SEND_UNCLEAR)); return }
     // The bridge answered 200: the payment went out. A proposal it could not mark sent still reads
     // as it did, so the txid alone decides that this one is sent, and the missing record is said.
     const recorded = !!res.proposal && (res.proposal.state === 'sent' || res.proposal.state === 'confirmed')
     const txid = res.txid?.trim() || (recorded ? res.proposal?.txid ?? undefined : undefined)
-    if (recorded && !res.recordError) { setP(res.proposal!); return }
+    if (recorded && !res.recordError) { wentOut.current = true; setP(res.proposal!); return }
     if (!txid) { setError(humanError(t, SEND_UNCLEAR)); return }
-    setP({ ...(res.proposal ?? p), state: 'sent', txid })
+    wentOut.current = true
+    setP({ ...(res.proposal ?? p), state: res.proposal?.state === 'confirmed' ? 'confirmed' : 'sent', txid })
     setError(t('proposal.sentNotRecorded'))
   }
 

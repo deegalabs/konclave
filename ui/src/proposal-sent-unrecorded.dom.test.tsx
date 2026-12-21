@@ -88,4 +88,49 @@ describe('proposal: a send that went out but was not recorded', () => {
     await sendForReal()
     expect(await screen.findByText(en('error.sendUnclear'))).toBeTruthy()
   })
+
+  it('a proposal already marked sent, with a record error: the warning is still said', async () => {
+    const sent = { ...payment, state: 'sent', txid: TXID }
+    sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: false, proposal: sent, recordError: 'send record: disk full' })
+    mount()
+    await sendForReal()
+    expect(await screen.findByText(TXID)).toBeTruthy()
+    expect(screen.getByText(en('proposal.sentNotRecorded'))).toBeTruthy()
+  })
+
+  it('a practice run is decided by what was asked: an answer with a txid is not shown as sent', async () => {
+    sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: false, txid: TXID, sighash: 'ab', proposal: { ...payment, state: 'sent', txid: TXID }, recordError: 'x' })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: en('proposal.validateBtn') }))
+    await waitFor(() => expect(sendProposal).toHaveBeenCalledWith('p1', true))
+    expect(await screen.findByText(en('proposal.dryOkPre'), { exact: false })).toBeTruthy()
+    expect(screen.queryByText(TXID)).toBeNull()
+    expect(screen.queryByText(en('proposal.sentNotRecorded'))).toBeNull()
+    expect(screen.getByRole('button', { name: en('proposal.signSendPayment') })).toBeTruthy()
+  })
+
+  it('a real send answered as a practice run is unclear, never a practice run', async () => {
+    sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: true, sighash: 'ab' })
+    mount()
+    await sendForReal()
+    expect(await screen.findByText(en('error.sendUnclear'))).toBeTruthy()
+    expect(screen.queryByText(en('proposal.dryOkPre'), { exact: false })).toBeNull()
+  })
+
+  it('a read that started before the send and ends after it does not put the payment back on ready', async () => {
+    let release: (v: unknown) => void = () => {}
+    mount()
+    await screen.findByRole('button', { name: en('proposal.signSendPayment') })
+    const before = getProposalDetail.mock.calls.length
+    getProposalDetail.mockImplementationOnce(() => new Promise((r) => { release = r }))
+    fireEvent(window, new Event('focus'))
+    await waitFor(() => expect(getProposalDetail.mock.calls.length).toBeGreaterThan(before))
+    sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: false, txid: TXID, proposal: payment, recordError: 'proposal record: disk full' })
+    await sendForReal()
+    expect(await screen.findByText(TXID)).toBeTruthy()
+    release({ proposal: payment, lines: [] })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByText(TXID)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en('proposal.signSendPayment') })).toBeNull()
+  })
 })

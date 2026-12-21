@@ -61,4 +61,10 @@ describe('a send that went out', () => {
     if (!r.ok) throw new Error('unreachable')
     expect(r.recordError).toBeUndefined()
   })
+  it('a txid that is not text is dropped, not passed on to be read as one', async () => {
+    fetched.mockResolvedValueOnce(new Response(JSON.stringify({ txid: 12345, proposal: { id: 'p1', state: 'ready' } }), { status: 200 }))
+    const r = await api.sendProposal('p1', false)
+    if (!r.ok) throw new Error('unreachable')
+    expect(r.txid).toBeUndefined()
+  })
 })

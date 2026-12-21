@@ -1331,7 +1331,7 @@ export async function sendProposal(id: string, dryRun: boolean): Promise<SendRes
       return {
         ok: true,
         dryRun: Boolean(data.dry_run),
-        txid: data.txid as string | undefined,
+        txid: typeof data.txid === 'string' ? data.txid : undefined,
         sighash: data.sighash as string | undefined,
         proposal: data.proposal as Proposal | undefined,
         ...(typeof data.record_error === 'string' && data.record_error ? { recordError: data.record_error } : {}),
