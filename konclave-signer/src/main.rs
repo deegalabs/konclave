@@ -2066,6 +2066,9 @@ mod note_order {
                 .unwrap_or_else(|e| panic!("{n} notes: {e}"));
             assert_eq!(spent(&p), vec![EXIT_NOTE; n], "{n} notes");
             assert_eq!(actions(&p), n.max(2), "{n} notes");
+            // Every output together is the payment: nothing is left in the vault as change.
+            let out: u64 = seen(&p, true).iter().filter_map(|s| s.value).sum();
+            assert_eq!(out, spendable - real_exit_fee(n), "{n} notes: no change");
         }
     }
 
@@ -2075,10 +2078,10 @@ mod note_order {
     /// NU7 with the lower fee permitted. The coordinator accepts an amount only if it builds at the
     /// legacy fee (F3), so the most an exit can pay is the spendable minus 5,000 x max(n, 2). The
     /// send then builds at 1,000 x max(n, 2), and the difference stays in the vault as change:
-    /// 4,000 x max(n, 2), so 8,000 for one note, 8,000 for two and 20,000 for five.
+    /// 4,000 x max(n, 2), so 8,000 for one note, 8,000 for two, 12,000 for three and 20,000 for five.
     #[test]
     fn exit_on_the_lower_fee_keeps_the_fee_difference_as_change() {
-        for (n, kept) in [(1usize, 8_000u64), (2, 8_000), (5, 20_000)] {
+        for (n, kept) in [(1usize, 8_000u64), (2, 8_000), (3, 12_000), (5, 20_000)] {
             let spendable = n as u64 * EXIT_NOTE;
             let mut w = Wallet::of(vec![notes(&vec![EXIT_NOTE; n])]);
             w.nu7 = true;
