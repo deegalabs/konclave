@@ -48,4 +48,16 @@ describe('a people write a removal stopped', () => {
     fireEvent.click(screen.getByRole('button', { name: en('rec.saveUse') }))
     await screen.findByText(en('error.storageRemoved'))
   })
+
+  it('adding a new payee says the vault was removed', async () => {
+    addBeneficiary.mockResolvedValue({ ok: false, error: 'storage removed' })
+    render(<I18nProvider><RecipientCombobox vaultId="v" benefs={[]} address="" name={null} onChange={() => {}} /></I18nProvider>)
+    const field = screen.getByRole('combobox')
+    fireEvent.focus(field)
+    fireEvent.change(field, { target: { value: 'Bia' } })
+    fireEvent.click(screen.getByText(en('rec.add').replace('{q}', 'Bia'), { exact: false }))
+    fireEvent.change(screen.getByPlaceholderText(en('rec.addAddr')), { target: { value: U1 } })
+    fireEvent.click(screen.getByRole('button', { name: en('rec.saveUse') }))
+    await screen.findByText(en('error.storageRemoved'))
+  })
 })
