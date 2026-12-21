@@ -13,6 +13,8 @@ const PATTERNS: &[&str] = &[
     "ZcashAddress",
     "unified::Address",
     "unified::{Address",
+    "unified::*",
+    "zcash_keys::address",
     "starts_with(\"u1\")",
     "starts_with(\"zs\")",
     "starts_with(\"t1\")",
@@ -211,7 +213,11 @@ fn production_part(src: &str) -> String {
         // A bracket closed that the item never opened ends it before that bracket: a test-only match
         // arm, field, variant, parameter or tail expression sits inside its parent, and what follows
         // it is the parent's, which a release builds. A `,` counts only outside generics, whose
-        // angle brackets are tracked for it alone (`->` and `=>` are not brackets).
+        // angle brackets are tracked for it alone: a `<` glued to a name or `::` opens one and a
+        // `>` glued to what precedes it closes one, since rustfmt (CI) spaces a comparison and
+        // `->`, `=>` are not brackets. A test-only `where` clause or closure `|a, b|` at the top of
+        // an item ends it early, which shows its test code to the scan: a false alarm, never a
+        // hidden line.
         let (mut round, mut square, mut curly, mut angle) = (0i32, 0i32, 0i32, 0i32);
         let at_top = |r: i32, s: i32, c: i32| r == 0 && s == 0 && c == 0;
         while j < structural.len() {
@@ -220,8 +226,8 @@ fn production_part(src: &str) -> String {
                 '(' => round += 1,
                 '[' => square += 1,
                 '{' => curly += 1,
-                '<' => angle += 1,
-                '>' if prev != '-' && prev != '=' => angle -= 1,
+                '<' if prev.is_alphanumeric() || prev == '_' || prev == ':' => angle += 1,
+                '>' if !prev.is_whitespace() && prev != '-' && prev != '=' => angle -= 1,
                 ')' | ']' | '}' => {
                     let d = match structural[j] {
                         ')' => &mut round,
@@ -342,6 +348,8 @@ fn e(a: &str) -> bool { a.starts_with(\"zs\") }
 fn arm(x: u8, a: &str) -> bool {
     match x {
         #[cfg(test)]
+        n if n < 3 => false,
+        #[cfg(test)]
         0 => false,
         _ => a.starts_with(\"u1-arm\"),
     }
@@ -370,8 +378,11 @@ fn generic<A, B>(a: &str) -> bool { a.starts_with(\"u1-generic\") }
 #[cfg(test)]
 const Q: [char; 2] = ['\\'','\"'];
 fn after_quote(a: &str) -> bool { a.starts_with(\"u1-quote\") }
+fn grouped() { use zcash_address::unified::{Address, Encoding}; }
 ";
     let part = production_part(src);
+    // The grouped import of the library's address type is a pattern.
+    assert!(PATTERNS.iter().any(|p| part.contains(p) && p.contains('{')));
     // What only a test builds, or a comment says, is not read.
     for gone in [
         "starts_with(\"u1\")",
