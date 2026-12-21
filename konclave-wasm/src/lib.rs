@@ -4592,8 +4592,11 @@ pub mod pczt_bridge {
     /// and the coordinator read too (#1187): any unified revision, unknown items ignored.
     pub fn ua_receiver(ua: &str) -> Result<String, String> {
         // This build signs for mainnet.
-        konclave_seal::destination::orchard_receiver(ua, zcash_protocol::consensus::NetworkType::Main)
-            .map(hex::encode)
+        konclave_seal::destination::orchard_receiver(
+            ua,
+            zcash_protocol::consensus::NetworkType::Main,
+        )
+        .map(hex::encode)
     }
 
     /// The one verdict on a destination, as the code the screen reads (#1187): `shielded`,
@@ -5258,8 +5261,14 @@ pub mod pczt_bridge {
         fn destination_code_is_the_seals_verdict() {
             // One reader (#1187): a TEX address is refused by name, not as transparent and not as
             // invalid, and the codes are the coordinator's.
-            assert_eq!(destination_code("tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte"), "tex_address");
-            assert_eq!(destination_code("t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs"), "transparent");
+            assert_eq!(
+                destination_code("tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte"),
+                "tex_address"
+            );
+            assert_eq!(
+                destination_code("t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs"),
+                "transparent"
+            );
             assert_eq!(destination_code("not an address"), "invalid_address");
             assert_eq!(destination_code(""), "invalid_address");
             assert_eq!(
