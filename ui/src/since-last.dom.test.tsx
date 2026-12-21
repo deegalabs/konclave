@@ -86,6 +86,23 @@ describe('"What changed", as the member uses it', () => {
     expect(seenOf(A)).toBeNull()
   })
 
+  it('"Mark as seen" stopped by a removal in another tab says so, and works once the list is read again', async () => {
+    localStorage.setItem(`konclave.seen.${A}`, JSON.stringify({ at: 5, states: { x: 'awaiting' } }))
+    getProposals.mockResolvedValue([p('x', 'ready')])
+    mount()
+    await screen.findByRole('button', { name: `Rent x, ${en('stamp.ready')}` })
+    // another tab removed a vault: this page did not make the removal, so it cannot tell which one
+    localStorage.setItem('konclave.removed', JSON.stringify(['from-another-tab']))
+    fireEvent.click(markBtn())
+    expect(seenOf(A).states).toEqual({ x: 'awaiting' })
+    expect(await screen.findByText(en('error.storageRemoved'))).toBeTruthy()
+    await waitFor(() => expect(getProposals.mock.calls.length).toBeGreaterThanOrEqual(2))
+    await act(async () => { await Promise.resolve() })
+    fireEvent.click(markBtn())
+    expect(seenOf(A).states).toEqual({ x: 'ready' })
+    expect(screen.queryByText(en('error.storageRemoved'))).toBeNull()
+  })
+
   it('a change that arrives on a later read during that first look is shown, and only then can be marked', async () => {
     localStorage.setItem(`konclave.seen.${B}`, JSON.stringify({ at: 5, states: { x: 'awaiting' } }))
     getProposals.mockResolvedValue([p('x', 'awaiting', { approvals: ['Ana'] })])
