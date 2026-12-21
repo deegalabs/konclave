@@ -95,6 +95,34 @@ pub fn attempt_path(vaults_dir: &Path, vault: &str, proposal_id: &str) -> PathBu
     attempts_dir(vaults_dir, vault).join(format!("{}.json", proposal_file_stem(proposal_id)))
 }
 
+/// Make a vault's record directory exist, and make every directory this call creates durable: each is
+/// a new name in its parent, so each parent is synced. Without that, a crash can drop the directory and
+/// the record in it even though the record itself was synced. The ONE way the record directory is made,
+/// for the record and for the probe that runs before the devices sign.
+fn ensure_record_dir(
+    vaults_dir: &Path,
+    vault: &str,
+    sync: &impl Fn(&Path) -> std::io::Result<()>,
+) -> std::io::Result<PathBuf> {
+    let dir = attempts_dir(vaults_dir, vault);
+    let mut missing = Vec::new();
+    let mut at = dir.as_path();
+    while !at.exists() {
+        missing.push(at.to_path_buf());
+        match at.parent() {
+            Some(p) => at = p,
+            None => break,
+        }
+    }
+    std::fs::create_dir_all(&dir)?;
+    for made in missing.iter().rev() {
+        if let Some(parent) = made.parent() {
+            sync(parent)?;
+        }
+    }
+    Ok(dir)
+}
+
 /// Write the record durably and atomically, and only if none exists. The content is written to a
 /// temporary file and synced BEFORE it takes the final name, by a hard link that fails if the name is
 /// taken, so the final path is never seen empty or half written and two attempts cannot both own it.
@@ -114,8 +142,8 @@ fn record_attempt_with(
     if stem.is_empty() {
         return Err(RecordError::Io("the proposal id names no file".into()));
     }
-    let dir = attempts_dir(vaults_dir, &a.vault_id);
-    std::fs::create_dir_all(&dir).map_err(|e| RecordError::Io(e.to_string()))?;
+    let dir = ensure_record_dir(vaults_dir, &a.vault_id, &sync)
+        .map_err(|e| RecordError::Io(e.to_string()))?;
     let json = serde_json::to_vec(a).map_err(|e| RecordError::Io(e.to_string()))?;
 
     let tmp = unique_tmp(&dir, &stem, "tmp");
@@ -171,8 +199,16 @@ pub fn probe_volume(dir: &Path) -> Result<(), String> {
 /// [`probe_volume`] on a vault's own record directory, created if need be. Run BEFORE the devices are
 /// asked to sign, so a volume that cannot hold the record refuses at no cost to anyone.
 pub fn probe_record_dir(vaults_dir: &Path, vault: &str) -> Result<(), String> {
-    let dir = attempts_dir(vaults_dir, vault);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create the directory: {e}"))?;
+    probe_record_dir_with(vaults_dir, vault, sync_dir)
+}
+
+fn probe_record_dir_with(
+    vaults_dir: &Path,
+    vault: &str,
+    sync: impl Fn(&Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let dir = ensure_record_dir(vaults_dir, vault, &sync)
+        .map_err(|e| format!("cannot create the directory: {e}"))?;
     probe_volume(&dir)
 }
 
@@ -1984,6 +2020,96 @@ mod tests {
         let r = record_attempt_with(&dir, &a, |_| Err(std::io::Error::other("no fsync here")));
         assert!(matches!(r, Err(RecordError::Io(_))), "{r:?}");
         assert!(load_attempt(&dir, VAULT, "p1").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_new_record_directory_is_made_durable_in_its_parent() {
+        // A directory made for the first record is a new name in its parent; the parent is synced
+        // before the record counts as written, or a crash can drop the directory with the record.
+        let dir = vaults();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        assert!(synced.contains(&dir.join(VAULT)), "{synced:?}");
+        assert!(synced.contains(&attempts_dir(&dir, VAULT)), "{synced:?}");
+    }
+
+    #[test]
+    fn every_directory_made_for_a_record_is_synced_in_its_parent() {
+        // The vault directory itself may be new too: each created level is synced in its parent.
+        let dir = vaults();
+        std::fs::remove_dir_all(dir.join(VAULT)).unwrap();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        assert!(synced.contains(&dir), "{synced:?}");
+        assert!(synced.contains(&dir.join(VAULT)), "{synced:?}");
+    }
+
+    #[test]
+    fn a_records_root_made_for_the_first_send_is_synced_in_its_parent() {
+        // The bridge keeps its records in a tree beside its database that the first send creates.
+        let base = vaults();
+        let root = base.join("db.sends");
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&root, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        for d in [&base, &root, &root.join(VAULT)] {
+            assert!(synced.contains(d), "{d:?} not in {synced:?}");
+        }
+        assert!(load_attempt(&root, VAULT, "p1").unwrap().is_some());
+    }
+
+    #[test]
+    fn an_existing_record_directory_syncs_only_itself() {
+        let dir = vaults();
+        std::fs::create_dir_all(attempts_dir(&dir, VAULT)).unwrap();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(synced.into_inner(), vec![attempts_dir(&dir, VAULT)]);
+    }
+
+    #[test]
+    fn a_parent_that_cannot_be_synced_refuses_before_any_record_is_written() {
+        let dir = vaults();
+        let leaf = attempts_dir(&dir, VAULT);
+        let r = record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            if p == leaf {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("no fsync here"))
+            }
+        });
+        assert!(matches!(r, Err(RecordError::Io(_))), "{r:?}");
+        assert!(load_attempt(&dir, VAULT, "p1").unwrap().is_none());
+    }
+
+    #[test]
+    fn the_probe_makes_a_new_record_directory_durable_in_its_parent() {
+        let dir = vaults();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        probe_record_dir_with(&dir, VAULT, |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert!(synced.into_inner().contains(&dir.join(VAULT)));
     }
 
     // ---- the doors --------------------------------------------------------------------------
