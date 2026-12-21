@@ -190,7 +190,14 @@ export default function Proposal() {
     setError(null); setDryOk(null); setSending(dryRun ? 'dry' : 'real')
     const res = await sendProposal(p.id, dryRun)
     setSending(null)
-    if (!res.ok) { setError(humanError(t, res.error, res.detail)); return }
+    if (!res.ok) {
+      // #1053: a line is named only if the proposal has it.
+      // The plan this page shows, read the one way (`readPlan`); no plan names no line.
+      const shown = readPlan(p.id, p, { proposal: p, lines })
+      const expired = res.expired && { refusal: res.expired, lines: shown?.kind === 'payroll' ? shown.lines.length : 0 }
+      setError(humanError(t, res.error, res.detail, undefined, expired))
+      return
+    }
     if (res.dryRun) {
       setDryOk(res.sighash ?? t('proposal.validSignature'))
     } else if (res.proposal) {

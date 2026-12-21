@@ -52,10 +52,19 @@ describe('"u1" is explained once per screen', () => {
     for (const s of both('rec.shieldedOk')) expect(s).not.toMatch(/u1/)
   })
   it('and in one form, "starts with u1", never "u1…"', () => {
-    for (const k of ['rec.placeholder', 'payroll.recipientPlaceholder', 'rec.addAddr', 'payment.toSapling', 'payment.toTransparent', 'payroll.cellSapling', 'payroll.cellTransparent', 'receive.address', 'people.warnSapling', 'people.addrPlaceholder']) {
+    for (const k of ['rec.placeholder', 'payroll.recipientPlaceholder', 'rec.addAddr', 'receive.address', 'people.addrPlaceholder']) {
       expect(en[k], k).toMatch(/starts with u1/)
       expect(ptBR[k], k).toMatch(/começa com u1/)
       for (const s of both(k)) expect(s, k).not.toMatch(/u1…/)
+    }
+  })
+  // A refusal names what the vault can pay, not one prefix: a zu1 address with an Orchard receiver is
+  // payable too, so "ask for one that starts with u1" would turn away a valid address.
+  it('a refusal asks for an address that accepts Orchard, not for a prefix', () => {
+    for (const k of ['payment.toSapling', 'payment.toTransparent', 'payroll.cellSapling', 'payroll.cellTransparent', 'people.warnSapling']) {
+      expect(en[k], k).toMatch(/a shielded address that accepts Orchard/)
+      expect(ptBR[k], k).toMatch(/um endereço blindado que aceite Orchard/)
+      for (const s of both(k)) expect(s, k).not.toMatch(/u1/)
     }
   })
 })

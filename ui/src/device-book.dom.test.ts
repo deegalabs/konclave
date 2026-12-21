@@ -14,6 +14,7 @@ import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
 import { setUnlockedShare, clearUnlockedShare } from './session'
 import { loadWasmForTest } from './test-wasm'
+import { U1 } from './test-addresses'
 
 // The export parse and the import ask the format registry, which lives in the WASM (#642).
 beforeAll(loadWasmForTest)
@@ -26,10 +27,10 @@ vi.mock('./share-check', () => ({ assertShareIsThisSeats: async () => {} }))
 const GK = 'c3'.repeat(32)
 const PASS = 'a long passphrase for tests'
 const S = new Uint8Array(32).fill(0x5a)
-const ADDR = 'u1' + 'q'.repeat(76)
+const ADDR = U1[9]
 const BOOK = [
   { id: 'p1', name: 'Marisol Quintana', address: ADDR, memo: 'rent', is_public: false },
-  { id: 'p2', name: 'Teodoro Vance', address: 'u1' + 'w'.repeat(76), memo: '', is_public: false },
+  { id: 'p2', name: 'Teodoro Vance', address: U1[11], memo: '', is_public: false },
 ]
 const base = (over: Partial<VaultData> = {}): VaultData => ({
   name: 'v', governance: 'quorum', myName: 'Alice', creatorName: 'Alice',
@@ -128,7 +129,7 @@ describe('the payee book of a protected vault', () => {
     await protectedVault()
     localStorage.setItem(bookKey(), JSON.stringify(BOOK)) // still in the clear: not migrated yet
     await unlock()
-    const r = await addBeneficiary(getSelectedVault(), 'Nuria', 'u1' + 'e'.repeat(76), '') // no await between the unlock and this
+    const r = await addBeneficiary(getSelectedVault(), 'Nuria', U1[4], '') // no await between the unlock and this
     expect(r.ok).toBe(true)
     await settle()
     expect((await getBeneficiaries(getSelectedVault()))?.map((b) => b.name)).toEqual(['Marisol Quintana', 'Teodoro Vance', 'Nuria'])
@@ -145,7 +146,7 @@ describe('the payee book of a protected vault', () => {
       return real.call(this, k, v)
     })
     await unlock()
-    const r = await addBeneficiary(getSelectedVault(), 'Nuria', 'u1' + 'e'.repeat(76), '')
+    const r = await addBeneficiary(getSelectedVault(), 'Nuria', U1[4], '')
     spy.mockRestore()
     expect(failed).toBe(true)
     expect(r.ok).toBe(true)
@@ -157,7 +158,7 @@ describe('the payee book of a protected vault', () => {
     const sealed = await handSeal(S, GK, 'benef', JSON.stringify(BOOK))
     localStorage.setItem(bookKey(), sealed)
     expect(await getBeneficiaries(getSelectedVault())).toBeNull()
-    const r = await addBeneficiary(getSelectedVault(), 'Nuria', 'u1' + 'e'.repeat(76), '')
+    const r = await addBeneficiary(getSelectedVault(), 'Nuria', U1[4], '')
     expect(r.ok).toBe(false)
     expect((await deleteBeneficiary(getSelectedVault(), 'p1')).ok).toBe(false)
     expect(localStorage.getItem(bookKey())).toBe(sealed)
@@ -166,14 +167,14 @@ describe('the payee book of a protected vault', () => {
   it('(9) a web vault with no record on this device is neither read nor written', async () => {
     setSelectedVault('d4'.repeat(32))
     expect(await getBeneficiaries(getSelectedVault())).toBeNull()
-    expect((await addBeneficiary(getSelectedVault(), 'Nuria', 'u1' + 'e'.repeat(76), '')).ok).toBe(false)
+    expect((await addBeneficiary(getSelectedVault(), 'Nuria', U1[4], '')).ok).toBe(false)
     expect(localStorage.getItem(bookKey('d4'.repeat(32)))).toBeNull()
   })
 
   it('(10) an open vault keeps today\'s bytes', async () => {
     await saveVault(GK, base(), PASS) // no S: open
     setSelectedVault(GK)
-    const r = await addBeneficiary(getSelectedVault(), 'Nuria', 'u1' + 'e'.repeat(76), ' hi ')
+    const r = await addBeneficiary(getSelectedVault(), 'Nuria', U1[4], ' hi ')
     expect(r.ok).toBe(true)
     const b = r.ok ? r.beneficiary : null
     expect(localStorage.getItem(bookKey())).toBe(JSON.stringify([b]))
@@ -211,7 +212,7 @@ async function rewriteBundle(bundle: Awaited<ReturnType<typeof exportVault>>, ed
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: unh(bundle.iv) }, key, new TextEncoder().encode(JSON.stringify(p))))
   return { ...bundle, cipher: hx(ct) }
 }
-const NU = 'u1' + 'e'.repeat(76)
+const NU = U1[4]
 
 describe('a book that cannot be read is never taken for an empty one', () => {
   it('(1) after a corrupt book is set aside, reads and adds still refuse and every export says the people were left out', async () => {

@@ -69,7 +69,7 @@ describe('at the send, the refusal ends as a failure worded from the counts', ()
     const tl = { actions: 7, max: 5, plan: 'payroll' as const }
     const end = readReply({ error: 'too many actions', tooLarge: tl })
     expect(end).toEqual({ kind: 'not-sent', why: 'error', raw: 'too many actions', tooLarge: tl })
-    expect(panelStep(end, t)).toEqual({ do: 'fail', text: 'error.tooLargePayroll {"actions":7,"max":5}', raw: 'too many actions' })
+    expect(panelStep(end, t, 0)).toEqual({ do: 'fail', text: 'error.tooLargePayroll {"actions":7,"max":5}', raw: 'too many actions' })
   })
 })
 
@@ -98,7 +98,7 @@ describe('one contract with the coordinator', () => {
 describe('/net says the same as the signing panel', () => {
   it('worded from the counts, in both languages, through the same function', () => {
     const tl = { actions: 7, max: 6, plan: 'payroll' as const }
-    const said = netReplyText(readReply({ error: TOO_MANY_ACTIONS, tooLarge: tl }))
+    const said = netReplyText(readReply({ error: TOO_MANY_ACTIONS, tooLarge: tl }), 0)
     expect(said.stop).toBe(true)
     expect(said.en).toBe(en['error.tooLargePayroll']!.replace('{actions}', '7').replace('{max}', '6'))
     expect(said.pt).toBe(ptBR['error.tooLargePayroll']!.replace('{actions}', '7').replace('{max}', '6'))
@@ -122,7 +122,7 @@ describe('the counts are carried on every path that meets the refusal', () => {
       expect(body, fn).toMatch(/return proposalFailure\(lastHelperPostFailure\(\)\)/)
     }
     for (const screen of ['screens/NewPayment.tsx', 'screens/NewPayroll.tsx']) {
-      expect(codeOf(screen), screen).toMatch(/humanError\(t, res\.error, res\.detail, res\.tooLarge\)/)
+      expect(codeOf(screen), screen).toMatch(/humanError\(t, res\.error, res\.detail, res\.tooLarge[,)]/)
     }
   })
 })

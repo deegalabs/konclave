@@ -69,3 +69,8 @@ rand_chacha = "0.3"
 # Test-only for `zip2005`: the UFVK string a vector names, encoded by the library that encodes it.
 zcash_address = "0.14.0"
 zcash_protocol = { version = "0.11.0", default-features = false }
+# Test-only: to write a unified address the library refuses to encode (a `zu` with a transparent
+# item, an R0 address with transparent items only), so the verdict is tested on what another
+# wallet could hand a member. The versions zcash_address already links.
+bech32 = "0.11"
+f4jumble = "0.1.2"

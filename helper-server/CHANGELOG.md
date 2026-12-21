@@ -296,6 +296,18 @@ this section from f063376f at the latest.
 
 ### Fixed
 
+- **A refused destination says which case it is.** When the coordinator refuses the address of a
+  payment or a payroll line, its answer now carries a stable `reason` code beside the text
+  (`tex_address`, `no_orchard_receiver`, `wrong_network`, `sapling_destination` and the others), read
+  from the one destination verdict. The app words each case on its own instead of as an
+  unrecognized address (#1187, #1292).
+- **An expired address is refused as expired, not as "send failed".** A ZIP 316 address can carry
+  an expiry. When the wallet library refuses one, because it has expired or will before the
+  transaction could be mined, the coordinator now answers 422 with reason `destination_expired`,
+  which way it expired (`expiry`), and for a payroll the line number. It does so when the proposal
+  is created and again at the send, since an address can expire between the two. It used to answer
+  the send with a 502 "send failed" carrying the library's debug text. The library decides the
+  expiry; the coordinator only translates its answer (#1053).
 - **Payments work again after the NU8 network upgrade (block 3,685,000).** The coordinator of
   v0.27.1 paused payments from 192 blocks before the upgrade (409, reason `hold`) and kept refusing
   them from the upgrade block on (409, reason `not_updated`), because the Zcash crates it and its

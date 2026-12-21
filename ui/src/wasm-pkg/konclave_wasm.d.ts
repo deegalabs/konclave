@@ -298,6 +298,12 @@ export function checkViewingKey(ufvk: string, group_vk: Uint8Array, receivers?: 
 export function describeOutputs(pczt: Uint8Array): string;
 
 /**
+ * What the vault can do with a destination: `shielded`, `transparent`, or the refusal's code.
+ * The screen's only reader of an address (#1187); see `pczt_bridge::destination_code`.
+ */
+export function destinationVerdict(address: string): string;
+
+/**
  * This device's Ed25519 write-verifying key for a vault, hex (#288 / ADR-0011 D1).
  *
  * Derived from the FROST share under its own HKDF label, so it is reproduced on every unlock
@@ -636,6 +642,23 @@ export interface InitOutput {
     readonly testvault_key_package: (a: number, b: number) => [number, number];
     readonly testvault_new: () => [number, number, number];
     readonly testvault_pubkeys: (a: number) => [number, number];
+    readonly approvalDecision: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly checkViewingKey: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+    readonly describeOutputs: (a: number, b: number) => [number, number, number, number];
+    readonly destinationVerdict: (a: number, b: number) => [number, number];
+    readonly estimatedFeeZat: (a: number) => number;
+    readonly extractRandomizers: (a: number, b: number, c: number, d: number) => [number, number, number, number];
+    readonly feeFrom: () => number;
+    readonly floorCeiling: (a: number) => number;
+    readonly formatProduces: (a: number, b: number) => [number, number];
+    readonly formatSupport: (a: number, b: number, c: any) => [number, number];
+    readonly groupKeyOfPackage: (a: number, b: number) => [number, number, number, number];
+    readonly injectSigs: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
+    readonly pcztSighash: (a: number, b: number) => [number, number, number, number];
+    readonly readForSigning: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
+    readonly readPayment: (a: number, b: number) => [number, number, number, number];
+    readonly uaReceiver: (a: number, b: number) => [number, number, number, number];
+    readonly upgradeHeight: () => number;
     readonly __wbg_recoverycombiner_free: (a: number, b: number) => void;
     readonly __wbg_recoveryhelper_free: (a: number, b: number) => void;
     readonly checkShareBundle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
@@ -650,22 +673,6 @@ export interface InitOutput {
     readonly recoveryhelper_deltaRecipient: (a: number, b: number) => [number, number];
     readonly recoveryhelper_new: (a: number, b: number, c: number, d: number) => number;
     readonly recoveryhelper_sigma: (a: number) => [number, number, number, number];
-    readonly approvalDecision: (a: number, b: number, c: number, d: number) => [number, number, number, number];
-    readonly checkViewingKey: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
-    readonly describeOutputs: (a: number, b: number) => [number, number, number, number];
-    readonly estimatedFeeZat: (a: number) => number;
-    readonly extractRandomizers: (a: number, b: number, c: number, d: number) => [number, number, number, number];
-    readonly feeFrom: () => number;
-    readonly floorCeiling: (a: number) => number;
-    readonly formatProduces: (a: number, b: number) => [number, number];
-    readonly formatSupport: (a: number, b: number, c: any) => [number, number];
-    readonly groupKeyOfPackage: (a: number, b: number) => [number, number, number, number];
-    readonly injectSigs: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
-    readonly pcztSighash: (a: number, b: number) => [number, number, number, number];
-    readonly readForSigning: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
-    readonly readPayment: (a: number, b: number) => [number, number, number, number];
-    readonly uaReceiver: (a: number, b: number) => [number, number, number, number];
-    readonly upgradeHeight: () => number;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_exn_store: (a: number) => void;
