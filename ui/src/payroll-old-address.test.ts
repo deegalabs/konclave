@@ -25,7 +25,7 @@ describe('a Sapling line is a problem of the line', () => {
     expect(rowIssue(row(''))).toBe('payroll.issueEmpty')
   })
   it('the word exists in both languages and says what to use instead', () => {
-    expect(en['payroll.cellSapling']).toMatch(/u1/)
-    expect(ptBR['payroll.cellSapling']).toMatch(/u1/)
+    expect(en['payroll.cellSapling']).toMatch(/a shielded address that accepts Orchard/)
+    expect(ptBR['payroll.cellSapling']).toMatch(/um endereço blindado que aceite Orchard/)
   })
 })

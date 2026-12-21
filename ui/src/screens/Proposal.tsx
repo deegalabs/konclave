@@ -193,7 +193,9 @@ export default function Proposal() {
     setSending(null)
     if (!res.ok) {
       // #1053: a line is named only if the proposal has it.
-      const expired = res.expired && expiredWithin(res.expired, p.kind === 'payroll' ? lines.length : 0)
+      // The plan this page shows, read the one way (`readPlan`); no plan names no line.
+      const shown = readPlan(p.id, p, { proposal: p, lines })
+      const expired = res.expired && expiredWithin(res.expired, shown?.kind === 'payroll' ? shown.lines.length : 0)
       setError(humanError(t, res.error, res.detail, undefined, expired))
       return
     }
