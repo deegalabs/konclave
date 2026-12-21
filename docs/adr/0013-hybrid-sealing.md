@@ -543,7 +543,7 @@ box differ. Each is decided here rather than left to the code.
 
 ## Amendment 3: the Konclave fields, the envelope and the commit (slice 3b-1, 2026-12-10)
 
-**Status:** proposed with slice 3b-1, for the maintainer's ratification. The rest of this ADR keeps its own status above.
+**Status:** ratified by the maintainer, 2026-12-21. The rest of this ADR keeps its own status above.
 
 Amendment 2 left three things to 3b: the label's bytes, the encoding of each field, and the body AAD
 and key commitment of D-B. This amendment fixes them. A reader can rebuild every byte of a Konclave
