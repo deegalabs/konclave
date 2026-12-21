@@ -1360,7 +1360,6 @@ mod note_order {
         .map(|p| (p, ofvk))
     }
 
-    /// The refusal a build of these lines ends with, read the way `main` reads it.
     /// `main`'s answer for an expired address is the coordinator's reader in reverse: the line it
     /// prints parses back to the same refusal, with the status that says to read it, also through
     /// a context; any other failure has no answer and ends as an ordinary error.
@@ -1391,6 +1390,7 @@ mod note_order {
         assert!(expired_report(&anyhow::anyhow!("insufficient funds")).is_none());
     }
 
+    /// The refusal a build of these lines ends with, read the way `main` reads it.
     fn expired_line(lines: &[Line]) -> Option<konclave_seal::build_status::DestinationExpired> {
         let w = Wallet::of(vec![notes(&[ZEC])]);
         match build_lines_err(&w, lines, Selection::Largest, false) {
@@ -2163,6 +2163,15 @@ mod note_order {
             let mut w = Wallet::of(vec![notes(&[remainder])]);
             w.nu7 = true;
             let most = remainder - 2 * PROBE_MARGINAL;
+            // The check passes `most` and nothing above it.
+            build_lines_at(
+                &w,
+                &[Line::to_outside(most, None)],
+                Selection::Largest,
+                false,
+                PROBE_MARGINAL,
+            )
+            .unwrap_or_else(|e| panic!("{remainder}: the check refused {most}: {e}"));
             assert!(build_lines_at(
                 &w,
                 &[Line::to_outside(most + 1, None)],
