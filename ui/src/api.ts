@@ -383,7 +383,9 @@ export async function getVault(forId?: string): Promise<Vault | null> {
       served_address_differs: !!recorded && !!served && recorded.toLowerCase() !== served.toLowerCase(),
     }
   }
-  const r = await getJson<{ vault: Vault | null }>(withVault('/api/vault'))
+  // The vault a caller names, on the bridge too (#1230): the selection can move between a caller's
+  // check and this read, so a named vault is read by its id, and only an unnamed read follows it.
+  const r = await getJson<{ vault: Vault | null }>(forId ? vaultQuery('/api/vault', forId) : withVault('/api/vault'))
   return r?.vault ?? null
 }
 
@@ -527,14 +529,14 @@ export const ACTING_KEYS: Record<ActingWhy, string> = {
  *  this device's own roster, and not the `member N` placeholder: it reads the coordinator's SERVED
  *  list, raw, and a seat it cannot name is a refusal that says why. The local bridge signs no
  *  writes (ADR-0011, 2026-09-05) and keeps its behaviour, here and nowhere else: its own record's
- *  name, else the first member for a proposal. A VOTE on the bridge takes only the record's name: a
+ *  name, else the first member of THAT vault for a proposal (#1230). A VOTE on the bridge takes only the record's name: a
  *  device with no record of the vault holds no seat in it and votes for nobody (#119, #660). */
 export async function actingAs(vaultId: string, write: 'propose' | 'vote' = 'propose'): Promise<ActingAs> {
   if (!NET) {
     let mine: string | undefined
     try { mine = (await listVaults()).find((s) => s.id === vaultId)?.myName } catch { /* no record */ }
     if (write === 'vote' && !(mine ?? '').trim()) return { ok: false, why: 'no-record' }
-    const name = (mine ?? (await getVault())?.member_list?.[0]?.name ?? '').trim()
+    const name = (mine ?? (await getVault(vaultId))?.member_list?.[0]?.name ?? '').trim()
     return name ? { ok: true, seat: 0, name } : { ok: false, why: 'no-seat-name' }
   }
   const share = getUnlockedShare(vaultId)
