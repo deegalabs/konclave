@@ -292,6 +292,47 @@ impl std::fmt::Display for SignatureRejected {
 
 impl std::error::Error for SignatureRejected {}
 
+/// The wallet library refused a line's address for its ZIP 316 expiry (#1053). Carried as a type so
+/// `main` can say it in the form the coordinator reads, instead of a debug string.
+#[derive(Debug)]
+struct ExpiredDestination(konclave_seal::build_status::DestinationExpired);
+
+impl std::fmt::Display for ExpiredDestination {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use konclave_seal::build_status::Expiry;
+        let why = match self.0.expiry {
+            Expiry::Expired => "has expired",
+            Expiry::ExpiresTooSoon => "expires before this transaction would",
+        };
+        write!(f, "the address of line {} {why}", self.0.line + 1)
+    }
+}
+
+impl std::error::Error for ExpiredDestination {}
+
+/// The library's expiry refusal, as the one status the coordinator reads; `None` for every other
+/// build error. Every variant of the library's reason is mapped, and one it adds later reads as an
+/// expired address, because what it asks of the member is the same: a current address.
+fn expired_destination<A, B, C, D, E, F>(
+    e: &zcash_client_backend::data_api::error::Error<A, B, C, D, E, F>,
+) -> Option<konclave_seal::build_status::DestinationExpired> {
+    use konclave_seal::build_status::{DestinationExpired, Expiry};
+    use zcash_client_backend::data_api::error::{AddressExpiryError as Why, Error as WalletErr};
+    match e {
+        WalletErr::RecipientAddressExpiry {
+            payment_index,
+            error,
+        } => Some(DestinationExpired {
+            line: *payment_index,
+            expiry: match error {
+                Why::ExpiryHeightConflict { .. } => Expiry::ExpiresTooSoon,
+                _ => Expiry::Expired,
+            },
+        }),
+        _ => None,
+    }
+}
+
 fn inject(path: &str, out_path: &str, sigs: Vec<(usize, [u8; 64])>) -> Result<()> {
     let pczt = read_pczt(path)?;
     let signed = inject_sigs(pczt, &sigs)?;
@@ -525,7 +566,10 @@ where
     )
     .map_err(
         |e: WalletErr<_, _, std::convert::Infallible, _, std::convert::Infallible, _>| {
-            anyhow!("create_pczt_from_proposal: {e:?}")
+            match expired_destination(&e) {
+                Some(d) => anyhow::Error::new(ExpiredDestination(d)),
+                None => anyhow!("create_pczt_from_proposal: {e:?}"),
+            }
         },
     )
 }
@@ -564,7 +608,16 @@ fn main() -> Result<()> {
             zip2009_from,
             selection,
             single_change,
-        ),
+        )
+        .or_else(|e| match e.downcast_ref::<ExpiredDestination>() {
+            // The one line the coordinator reads, then the status that says to read it (#1053).
+            Some(ExpiredDestination(d)) => {
+                println!("{}", d.to_line());
+                eprintln!("Error: {e:#}");
+                std::process::exit(konclave_seal::build_status::BUILD_EXIT_DESTINATION_EXPIRED);
+            }
+            None => Err(e),
+        }),
     }
 }
 
@@ -1119,6 +1172,9 @@ mod note_order {
         pay: u64,
         memo: Option<&'static str>,
         to_vault: bool,
+        /// The outside address carries a ZIP 316 expiry height this many blocks from the chain
+        /// tip (negative: already passed).
+        expires_in: Option<i32>,
     }
 
     impl Line {
@@ -1127,6 +1183,7 @@ mod note_order {
                 pay,
                 memo,
                 to_vault: false,
+                expires_in: None,
             }
         }
     }
@@ -1139,6 +1196,16 @@ mod note_order {
         selection: Selection,
         single_change: bool,
     ) -> Result<(Pczt, orchard::keys::FullViewingKey), String> {
+        build_lines_err(w, lines, selection, single_change).map_err(|e| e.to_string())
+    }
+
+    /// [`build_lines`], with the builder's error as it is, for a test that reads its type.
+    fn build_lines_err(
+        w: &Wallet,
+        lines: &[Line],
+        selection: Selection,
+        single_change: bool,
+    ) -> anyhow::Result<(Pczt, orchard::keys::FullViewingKey)> {
         let mut st = TestBuilder::new()
             .with_network(network(w.nu7))
             .with_data_store_factory(TestDbFactory::default())
@@ -1217,6 +1284,28 @@ mod note_order {
                     vault.to_zcash_address(zcash_protocol::consensus::Parameters::network_type(
                         st.network(),
                     ))
+                } else if let Some(n) = line.expires_in {
+                    let tip = *heights.last().unwrap();
+                    let at = BlockHeight::from_u32((u32::from(tip) as i64 + n as i64) as u32);
+                    let receiver = match &outside {
+                        zcash_client_backend::address::Address::Unified(ua) => {
+                            *ua.orchard().unwrap()
+                        }
+                        _ => unreachable!("the outside address is unified"),
+                    };
+                    zcash_client_backend::address::UnifiedAddress::from_receivers(
+                        Some(receiver),
+                        None,
+                        None,
+                        Some(at),
+                        None,
+                    )
+                    .unwrap()
+                    .to_zcash_address_revision(
+                        zcash_protocol::consensus::Parameters::network_type(st.network()),
+                        zcash_address::unified::Revision::R2,
+                    )
+                    .unwrap()
                 } else {
                     outside.to_zcash_address(st.network())
                 };
@@ -1248,7 +1337,69 @@ mod note_order {
             single_change,
         )
         .map(|p| (p, ofvk))
-        .map_err(|e| e.to_string())
+    }
+
+    /// The refusal a build of these lines ends with, read the way `main` reads it.
+    fn expired_line(lines: &[Line]) -> Option<konclave_seal::build_status::DestinationExpired> {
+        let w = Wallet::of(vec![notes(&[ZEC])]);
+        match build_lines_err(&w, lines, Selection::Largest, false) {
+            Ok(_) => None,
+            Err(e) => e.downcast_ref::<ExpiredDestination>().map(|d| d.0),
+        }
+    }
+
+    fn line_expiring(n: i32) -> Line {
+        Line {
+            expires_in: Some(n),
+            ..Line::to_outside(ZEC / 100, None)
+        }
+    }
+
+    #[test]
+    fn an_expired_address_is_refused_by_its_line() {
+        use konclave_seal::build_status::{DestinationExpired, Expiry};
+        assert_eq!(
+            expired_line(&[line_expiring(-5)]),
+            Some(DestinationExpired {
+                line: 0,
+                expiry: Expiry::Expired,
+            })
+        );
+    }
+
+    #[test]
+    fn an_address_that_expires_before_the_transaction_is_refused_by_its_line() {
+        use konclave_seal::build_status::{DestinationExpired, Expiry};
+        assert_eq!(
+            expired_line(&[line_expiring(2)]),
+            Some(DestinationExpired {
+                line: 0,
+                expiry: Expiry::ExpiresTooSoon,
+            })
+        );
+    }
+
+    #[test]
+    fn a_payroll_names_the_one_expired_line_of_three() {
+        use konclave_seal::build_status::{DestinationExpired, Expiry};
+        let lines = vec![
+            Line::to_outside(ZEC / 100, None),
+            Line::to_outside(ZEC / 100, None),
+            line_expiring(-5),
+        ];
+        assert_eq!(
+            expired_line(&lines),
+            Some(DestinationExpired {
+                line: 2,
+                expiry: Expiry::Expired,
+            })
+        );
+    }
+
+    #[test]
+    fn an_address_that_outlives_the_transaction_builds() {
+        let w = Wallet::of(vec![notes(&[ZEC])]);
+        build_lines_err(&w, &[line_expiring(1_000)], Selection::Largest, false).unwrap();
     }
 
     /// The values of the notes a PCZT really spends (padding spends carry zero), both pools, read
@@ -1593,6 +1744,7 @@ mod note_order {
                         pay: ZEC / 100,
                         memo: Some("b"),
                         to_vault: true,
+                        expires_in: None,
                     },
                 ],
                 false,

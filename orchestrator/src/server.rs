@@ -1960,6 +1960,20 @@ impl crate::send_record::SendTarget for BridgeTarget<'_> {
     }
 }
 
+/// A send that failed before anything left. An address the wallet library refused for its expiry
+/// is answered as the coordinator answers it (#1053), named by its line on a payroll; anything else
+/// is the 502 it was.
+fn prepare_failed(e: crate::tools::ToolError, plan: &crate::send::SpendPlan) -> Response {
+    if let Some(d) = crate::send::destination_expired_of(&e) {
+        let payroll = matches!(plan, crate::send::SpendPlan::Payroll { .. });
+        return Response::json(422, &crate::send::destination_expired_body(d, payroll));
+    }
+    Response::json(
+        502,
+        &serde_json::json!({"error": "send failed", "detail": e.to_string()}),
+    )
+}
+
 /// A real send from the bridge: through the one function that records an attempt before its
 /// broadcast and settles an earlier one before anything is built.
 fn send_for_real(
@@ -2006,12 +2020,7 @@ fn send_for_real(
                 &serde_json::json!({"error": crate::send_record::BROADCAST_TEXT, "txid": txid}),
             );
         }
-        SendResult::PrepareFailed(e) => {
-            return Response::json(
-                502,
-                &serde_json::json!({"error": "send failed", "detail": e.to_string()}),
-            )
-        }
+        SendResult::PrepareFailed(e) => return prepare_failed(e, plan),
         SendResult::RecordFailed(why) => {
             eprintln!("konclave serve: the send was not recorded, so nothing was sent: {why}");
             return Response::json(
@@ -2556,6 +2565,39 @@ fn reconcile_handler(cfg: &Config, want: Option<&str>) -> Response {
 
 #[cfg(test)]
 mod tests {
+
+    /// #1053. The local bridge answers an expired destination as the coordinator does, by its line
+    /// on a payroll, and leaves any other failure the 502 it was.
+    #[test]
+    fn the_bridge_answers_an_expired_destination_as_the_coordinator_does() {
+        use crate::send::{DestinationExpired, Expiry, PayrollDest, SpendPlan};
+        let d = DestinationExpired {
+            line: 0,
+            expiry: Expiry::ExpiresTooSoon,
+        };
+        let failed = |code: i32, stdout: String| crate::tools::ToolError::NonZero {
+            program: "konclave-signer".into(),
+            code: Some(code),
+            stderr: String::new(),
+            stdout,
+        };
+        let payroll = SpendPlan::Payroll {
+            lines: vec![PayrollDest {
+                address: "u1x".into(),
+                value_zat: 1,
+                memo: None,
+            }],
+        };
+        let r = super::prepare_failed(failed(4, d.to_line()), &payroll);
+        assert_eq!(r.status, 422);
+        let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(b, crate::send::destination_expired_body(d, true));
+        assert_eq!(b["line"], 1);
+        assert_eq!(
+            super::prepare_failed(failed(1, d.to_line()), &payroll).status,
+            502
+        );
+    }
 
     #[test]
     fn the_served_page_carries_a_content_security_policy() {
