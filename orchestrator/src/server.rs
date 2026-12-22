@@ -2039,6 +2039,8 @@ fn send_for_real(
     if let Some(e) = &record_error {
         eprintln!("konclave serve: sent, but a record was not written: {e}");
     }
+    // The payment left either way: the txid and any record error are in every answer, so a proposal
+    // that still reads as before is never taken for one that was not sent.
     let updated = match store.get_proposal(&id) {
         Ok(Some(r)) => r,
         _ => {
@@ -2052,7 +2054,8 @@ fn send_for_real(
         200,
         &serde_json::json!({
             "proposal": ProposalDto::with_store(updated, &store),
-            "txid": txid
+            "txid": txid,
+            "record_error": record_error
         }),
     )
 }
@@ -4695,6 +4698,60 @@ mod tests {
             .filter(|l| l.starts_with("build-payroll"))
             .count();
         assert_eq!(builds, 1);
+        drop(listener);
+    }
+
+    /// A send that went out but whose proposal could not be marked sent says so: the answer carries
+    /// the txid and the record error beside the proposal as it still reads, so the screen does not
+    /// take an unchanged proposal for an unsent payment.
+    #[cfg(unix)]
+    #[test]
+    fn a_send_that_went_out_but_was_not_recorded_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("konclave-unrecorded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let db_dir = dir.join("db");
+        std::fs::create_dir_all(&db_dir).unwrap();
+        let db = db_dir.join("bridge.db").to_string_lossy().into_owned();
+        let txid = "b00389cb8e27c8cd7d293dc21578c88e216703e54a47371313220c2026e12d33".to_string();
+        // The broadcast succeeds and, as it does, the database's folder stops taking new files, so
+        // the write that marks the proposal sent fails while the proposal can still be read.
+        let (sc, _log, listener) = scripted_ceremony(
+            &dir,
+            &format!("chmod 555 {}; echo {txid}", db_dir.display()),
+            "exit 1",
+        );
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db, None);
+        cfg.ceremony = Some(sc);
+        let id = ready_payroll(&cfg);
+
+        let r = handle(
+            &cfg,
+            "POST",
+            &format!("/api/proposals/{id}/send"),
+            br#"{"dry_run":false}"#,
+        );
+        let probe = std::fs::write(db_dir.join("probe"), b"").is_ok();
+        std::fs::set_permissions(&db_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            !probe,
+            "this test needs a folder it cannot write to (it is running as root)"
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let b = body_json(&r);
+        assert_eq!(b["txid"], txid.as_str());
+        assert!(
+            b["record_error"].as_str().is_some_and(|e| !e.is_empty()),
+            "the record error is in the answer: {b}"
+        );
+        assert_eq!(
+            b["proposal"]["state"], "ready",
+            "the proposal as it still reads"
+        );
         drop(listener);
     }
 

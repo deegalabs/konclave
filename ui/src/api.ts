@@ -1308,7 +1308,9 @@ export function proposalReadFailure(id: string | null): ReadFailureInfo | null {
 }
 
 export type SendResult =
-  | { ok: true; dryRun: boolean; txid?: string; sighash?: string; proposal?: Proposal }
+  /** `recordError`: the payment went out but the bridge could not record it, so `proposal` (when
+   *  present) still reads as it did before the send. */
+  | { ok: true; dryRun: boolean; txid?: string; sighash?: string; proposal?: Proposal; recordError?: string }
   | { ok: false; error: string; detail?: string; expired?: DestinationExpired }
 
 /**
@@ -1329,9 +1331,10 @@ export async function sendProposal(id: string, dryRun: boolean): Promise<SendRes
       return {
         ok: true,
         dryRun: Boolean(data.dry_run),
-        txid: data.txid as string | undefined,
-        sighash: data.sighash as string | undefined,
+        txid: typeof data.txid === 'string' ? data.txid : undefined,
+        sighash: typeof data.sighash === 'string' ? data.sighash : undefined,
         proposal: data.proposal as Proposal | undefined,
+        ...(typeof data.record_error === 'string' && data.record_error ? { recordError: data.record_error } : {}),
       }
     }
     return bridgeFailure(data, res.status)
