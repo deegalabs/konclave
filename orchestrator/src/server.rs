@@ -342,7 +342,7 @@ pub fn handle(cfg: &Config, method: &str, raw_path: &str, body: &[u8]) -> Respon
             return create_proposal(cfg, body, vsel);
         }
         if path == "/api/payroll/preview" {
-            return payroll_preview(body);
+            return payroll_preview(cfg, body);
         }
         if path == "/api/payroll" {
             return payroll_create(cfg, body, vsel);
@@ -1086,7 +1086,6 @@ struct NewBeneficiary {
 }
 
 fn beneficiary_add(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
-    use crate::validation::AddressKind;
     let input: NewBeneficiary = match serde_json::from_slice(body) {
         Ok(v) => v,
         Err(e) => return bad(e.to_string(), "bad request"),
@@ -1094,8 +1093,8 @@ fn beneficiary_add(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
     if input.name.trim().is_empty() {
         return bad("enter a name for the beneficiary", "missing name");
     }
-    if AddressKind::classify(&input.address) == AddressKind::Unknown {
-        return bad("unrecognized Zcash address", "invalid address");
+    if let Err(r) = crate::validation::destination(&input.address, cfg.wallet.is_none()) {
+        return refused(r.text().to_string(), r);
     }
     let store = match open_store(cfg) {
         Ok(s) => s,
@@ -1203,13 +1202,28 @@ fn bad(detail: impl Into<String>, what: &str) -> Response {
     )
 }
 
+/// A refused destination (#1187): the case's text and its stable code, under the error word the bridge
+/// already used, `invalid address` for what is not an address of this network and `unpayable address`
+/// for a valid one the vault cannot pay. A valid address is never answered as invalid.
+fn refused(detail: String, r: crate::address::Refusal) -> Response {
+    use crate::address::Refusal;
+    let what = match r {
+        Refusal::Malformed | Refusal::WrongNetwork => "invalid address",
+        _ => "unpayable address",
+    };
+    Response::json(
+        400,
+        &serde_json::json!({"error": what, "detail": detail, "reason": r.code()}),
+    )
+}
+
 /// `POST /api/proposals` - validate at the boundary, then persist an Awaiting (or, for a
 /// 1-of-n vault, Ready) proposal with the proposer as first approval. No funds move here;
 /// spendability is authoritative at broadcast time (step 2c).
 fn create_proposal(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
     use crate::proposal::Proposal;
     use crate::validation::{
-        available_to_propose, estimate_fee_for_payment, validate_amount, validate_memo, AddressKind,
+        available_to_propose, estimate_fee_for_payment, validate_amount, validate_memo,
     };
 
     let input: NewProposal = match serde_json::from_slice(body) {
@@ -1220,29 +1234,13 @@ fn create_proposal(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
         return bad("enter who is proposing", "missing proposer");
     }
 
-    // Destination: reject unrecognized encodings; transparent is allowed but flagged
-    // downstream (is_public) so the UI warns.
-    let addr_kind = AddressKind::classify(&input.to_address);
-    if addr_kind == AddressKind::Unknown {
-        return bad("unrecognized Zcash address", "invalid address");
-    }
-
-    // Authoritative decode when real funds are at stake (a live wallet is configured).
-    // The prefix heuristic above lets malformed / wrong-network / Sapling-only strings
-    // through; the builder would then try to pay them and lock the funds (§8). Demo mode
-    // (no wallet) keeps the lenient check so placeholder addresses work.
-    if cfg.wallet.is_some() {
-        match crate::address::validate_recipient(&input.to_address) {
-            Ok(rep) if rep.is_payable() => {}
-            Ok(_) => {
-                return bad(
-                    "this address can't receive from an Orchard vault - the funds would be locked",
-                    "unpayable address",
-                )
-            }
-            Err(e) => return bad(e.human(), "invalid address"),
-        }
-    }
+    // Destination: the one verdict (#1187). Transparent is allowed but flagged downstream
+    // (is_public) so the UI warns. Sapling-only, TEX, Sprout, another network or no readable
+    // receiver would lock or misdirect the funds (§8) and are refused by name.
+    let addr_kind = match crate::validation::destination(&input.to_address, cfg.wallet.is_none()) {
+        Ok(k) => k,
+        Err(r) => return refused(r.text().to_string(), r),
+    };
 
     // Amount (no floating point) - must be > 0.
     let value = match Zatoshis::from_zec_str(&input.value_zec) {
@@ -1356,19 +1354,49 @@ struct PayrollCreateReq {
     lines: Vec<PayrollLineIn>,
 }
 
-/// Convert one input line to a validated domain line (address/value/memo checked).
-fn line_in_to_payroll(l: &PayrollLineIn) -> Result<crate::payroll::PayrollLine, String> {
-    use crate::validation::{validate_memo, AddressKind};
-    let kind = AddressKind::classify(&l.address);
-    if kind == AddressKind::Unknown {
-        return Err(format!("unrecognized address: {}", l.address));
+/// Why one payroll line is refused: its destination, by the verdict's case (#1187), or its value or memo.
+#[derive(Debug)]
+enum LineRefusal {
+    Address(crate::address::Refusal),
+    Other(String),
+}
+
+impl LineRefusal {
+    fn reason(&self) -> Option<&'static str> {
+        match self {
+            LineRefusal::Address(r) => Some(r.code()),
+            LineRefusal::Other(_) => None,
+        }
     }
-    let value = Zatoshis::from_zec_str(&l.value_zec).map_err(|e| e.to_string())?;
+}
+
+impl std::fmt::Display for LineRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LineRefusal::Address(r) => f.write_str(r.text()),
+            LineRefusal::Other(s) => f.write_str(s),
+        }
+    }
+}
+
+/// Convert one input line to a validated domain line (address/value/memo checked). `placeholders` is
+/// the demo bridge's leniency, as in [`crate::validation::destination`].
+fn line_in_to_payroll(
+    l: &PayrollLineIn,
+    placeholders: bool,
+) -> Result<crate::payroll::PayrollLine, LineRefusal> {
+    use crate::validation::validate_memo;
+    let kind =
+        crate::validation::destination(&l.address, placeholders).map_err(LineRefusal::Address)?;
+    let value =
+        Zatoshis::from_zec_str(&l.value_zec).map_err(|e| LineRefusal::Other(e.to_string()))?;
     if value.is_zero() {
-        return Err("the value must be greater than zero".into());
+        return Err(LineRefusal::Other(
+            "the value must be greater than zero".into(),
+        ));
     }
     let memo = l.memo.clone().unwrap_or_default();
-    validate_memo(&memo, kind).map_err(|e| e.to_string())?;
+    validate_memo(&memo, kind).map_err(|e| LineRefusal::Other(e.to_string()))?;
     Ok(crate::payroll::PayrollLine {
         label: l.label.clone(),
         address: l.address.clone(),
@@ -1408,7 +1436,7 @@ fn payroll_summary_json(plan: &crate::payroll::PayrollPlan) -> serde_json::Value
 
 /// `POST /api/payroll/preview` - parse CSV or structured lines and report accepted lines,
 /// per-row errors, and the aggregate summary. No state change (local parse, spec §4.3).
-fn payroll_preview(body: &[u8]) -> Response {
+fn payroll_preview(cfg: &Config, body: &[u8]) -> Response {
     use crate::payroll::{import_csv, PayrollPlan};
     let req: PreviewReq = match serde_json::from_slice(body) {
         Ok(v) => v,
@@ -1426,9 +1454,11 @@ fn payroll_preview(body: &[u8]) -> Response {
         let mut ls = Vec::new();
         let mut errs = Vec::new();
         for (i, l) in ins.iter().enumerate() {
-            match line_in_to_payroll(l) {
+            match line_in_to_payroll(l, cfg.wallet.is_none()) {
                 Ok(pl) => ls.push(pl),
-                Err(r) => errs.push(serde_json::json!({"row": i + 1, "reason": r})),
+                Err(r) => errs.push(
+                    serde_json::json!({"row": i + 1, "reason": r.to_string(), "code": r.reason()}),
+                ),
             }
         }
         (ls, errs)
@@ -1461,33 +1491,21 @@ fn payroll_create(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
     }
     let mut lines = Vec::new();
     for (i, l) in req.lines.iter().enumerate() {
-        match line_in_to_payroll(l) {
+        match line_in_to_payroll(l, cfg.wallet.is_none()) {
             Ok(pl) => lines.push(pl),
-            Err(r) => return bad(format!("line {}: {}", i + 1, r), "invalid line"),
-        }
-    }
-    let plan = PayrollPlan::new(lines);
-
-    // Authoritative per-line decode when a live wallet is configured (real funds). A
-    // single Sapling-only / malformed / wrong-network beneficiary would lock the whole
-    // multi-output envelope (§8). Demo mode keeps the lenient prefix check.
-    if cfg.wallet.is_some() {
-        for (i, l) in plan.lines.iter().enumerate() {
-            match crate::address::validate_recipient(&l.address) {
-                Ok(rep) if rep.is_payable() => {}
-                Ok(_) => {
-                    return bad(
-                        format!(
-                            "line {}: this address can't receive from an Orchard vault (funds would lock)",
-                            i + 1
-                        ),
-                        "invalid line",
-                    )
-                }
-                Err(e) => return bad(format!("line {}: {}", i + 1, e.human()), "invalid line"),
+            Err(r) => {
+                return Response::json(
+                    400,
+                    &serde_json::json!({
+                        "error": "invalid line",
+                        "detail": format!("line {}: {}", i + 1, r),
+                        "reason": r.reason(),
+                    }),
+                )
             }
         }
     }
+    let plan = PayrollPlan::new(lines);
 
     let mut store = match open_store(cfg) {
         Ok(s) => s,
@@ -1942,6 +1960,20 @@ impl crate::send_record::SendTarget for BridgeTarget<'_> {
     }
 }
 
+/// A send that failed before anything left. An address the wallet library refused for its expiry
+/// is answered as the coordinator answers it (#1053), named by its line on a payroll; anything else
+/// is the 502 it was.
+fn prepare_failed(e: crate::tools::ToolError, plan: &crate::send::SpendPlan) -> Response {
+    if let Some(d) = crate::send::destination_expired_of(&e) {
+        let payroll = matches!(plan, crate::send::SpendPlan::Payroll { .. });
+        return Response::json(422, &crate::send::destination_expired_body(d, payroll));
+    }
+    Response::json(
+        502,
+        &serde_json::json!({"error": "send failed", "detail": e.to_string()}),
+    )
+}
+
 /// A real send from the bridge: through the one function that records an attempt before its
 /// broadcast and settles an earlier one before anything is built.
 fn send_for_real(
@@ -1988,12 +2020,7 @@ fn send_for_real(
                 &serde_json::json!({"error": crate::send_record::BROADCAST_TEXT, "txid": txid}),
             );
         }
-        SendResult::PrepareFailed(e) => {
-            return Response::json(
-                502,
-                &serde_json::json!({"error": "send failed", "detail": e.to_string()}),
-            )
-        }
+        SendResult::PrepareFailed(e) => return prepare_failed(e, plan),
         SendResult::RecordFailed(why) => {
             eprintln!("konclave serve: the send was not recorded, so nothing was sent: {why}");
             return Response::json(
@@ -2538,6 +2565,39 @@ fn reconcile_handler(cfg: &Config, want: Option<&str>) -> Response {
 
 #[cfg(test)]
 mod tests {
+
+    /// #1053. The local bridge answers an expired destination as the coordinator does, by its line
+    /// on a payroll, and leaves any other failure the 502 it was.
+    #[test]
+    fn the_bridge_answers_an_expired_destination_as_the_coordinator_does() {
+        use crate::send::{DestinationExpired, Expiry, PayrollDest, SpendPlan};
+        let d = DestinationExpired {
+            line: 0,
+            expiry: Expiry::ExpiresTooSoon,
+        };
+        let failed = |code: i32, stdout: String| crate::tools::ToolError::NonZero {
+            program: "konclave-signer".into(),
+            code: Some(code),
+            stderr: String::new(),
+            stdout,
+        };
+        let payroll = SpendPlan::Payroll {
+            lines: vec![PayrollDest {
+                address: "u1x".into(),
+                value_zat: 1,
+                memo: None,
+            }],
+        };
+        let r = super::prepare_failed(failed(4, d.to_line()), &payroll);
+        assert_eq!(r.status, 422);
+        let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(b, crate::send::destination_expired_body(d, true));
+        assert_eq!(b["line"], 1);
+        assert_eq!(
+            super::prepare_failed(failed(1, d.to_line()), &payroll).status,
+            502
+        );
+    }
 
     #[test]
     fn the_served_page_carries_a_content_security_policy() {
@@ -3988,6 +4048,62 @@ mod tests {
         let r = handle(&cfg, "POST", "/api/payroll", body.as_bytes());
         assert_eq!(r.status, 400);
         assert_eq!(body_json(&r)["error"], "invalid line");
+    }
+
+    // #1187, #1186: Revision 2 addresses with an Orchard receiver, built by zcash_address from the
+    // Orchard receiver of `SpendingKey::from_bytes([7; 32])` (konclave-seal/tests/verdict.rs) and a
+    // fixed P2PKH. Public keys: send nothing to them.
+    const ZU_ORCHARD: &str = "zu1hy9eg8r42mygq28gh74ychuzdlh3nt99rnvtyz0c5frj86uqnvk6h7wxss28ygq2jllp6xu4ejzgzejnus6c6rys79z24z9xwg7qyw83";
+    const TU_P2PKH_ORCHARD: &str = "tu13x64p4ms7ym5shfj5a996daattyg4kzum5459yecy6e257xshpld3w25jnhjh3uamd59syxqt7ylqd5yhh8jka2wrcsdgspezlvyae455pht3kj3mz70mvaz505ay7kujnkm72xste6";
+    // ZIP 320's own example.
+    const TEX_ADDR: &str = "tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte";
+
+    #[test]
+    fn a_revision_2_address_with_an_orchard_receiver_is_accepted_with_live_wallet() {
+        // The prefix heuristic called these "unrecognized" before any real decode ran.
+        let cfg = live_cfg();
+        for a in [ZU_ORCHARD, TU_P2PKH_ORCHARD] {
+            let body = format!(
+                r#"{{"proposer":"Ana","to_address":"{a}","value_zec":"0.001","memo":"x"}}"#
+            );
+            let r = handle(&cfg, "POST", "/api/proposals", body.as_bytes());
+            assert_eq!(r.status, 201, "{a}: {}", body_json(&r));
+            assert_eq!(body_json(&r)["is_public"], false, "{a}");
+        }
+        let body = format!(
+            r#"{{"proposer":"Ana","lines":[{{"address":"{ZU_ORCHARD}","value_zec":"0.001"}},{{"address":"{TU_P2PKH_ORCHARD}","value_zec":"0.001"}}]}}"#
+        );
+        let r = handle(&cfg, "POST", "/api/payroll", body.as_bytes());
+        assert_eq!(r.status, 201, "{}", body_json(&r));
+    }
+
+    #[test]
+    fn a_valid_address_the_vault_cannot_pay_is_refused_by_name_not_as_invalid() {
+        let cfg = live_cfg();
+        for (a, reason) in [
+            (TEX_ADDR, "tex_address"),
+            (SAPLING_ADDR, "sapling_destination"),
+            (TESTNET_UA, "wrong_network"),
+        ] {
+            let body = format!(r#"{{"proposer":"Ana","to_address":"{a}","value_zec":"0.001"}}"#);
+            let r = handle(&cfg, "POST", "/api/proposals", body.as_bytes());
+            assert_eq!(r.status, 400, "{a}");
+            let v = body_json(&r);
+            assert_eq!(v["reason"], reason, "{a}: {v}");
+            if reason != "wrong_network" {
+                assert_ne!(v["error"], "invalid address", "{a}: {v}");
+            }
+            let body = format!(
+                r#"{{"proposer":"Ana","lines":[{{"address":"{a}","value_zec":"0.001"}}]}}"#
+            );
+            let r = handle(&cfg, "POST", "/api/payroll", body.as_bytes());
+            assert_eq!(r.status, 400, "{a}");
+            assert_eq!(body_json(&r)["reason"], reason, "{a}");
+            let body = format!(r#"{{"name":"Nova","address":"{a}"}}"#);
+            let r = handle(&cfg, "POST", "/api/beneficiaries", body.as_bytes());
+            assert_eq!(r.status, 400, "{a}");
+            assert_eq!(body_json(&r)["reason"], reason, "{a}");
+        }
     }
 
     #[test]

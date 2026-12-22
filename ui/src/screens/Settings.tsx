@@ -20,7 +20,7 @@ import { DENIAL_COPY } from '../prf-denial-copy'
 import { readSecretFor } from '../session'
 import { buildVaultBackup, incompleteNotices } from '../build-backup'
 import { ReleaseCheck } from '../release-check'
-import { sealAgain, stillInClear } from '../vault-local'
+import { sealAgain, stillInClear, whileKept } from '../vault-local'
 import { getVault, health, shortAddr, deleteVault, IS_NET, type Vault } from '../api'
 import { vaultNetwork } from '../TestAmounts'
 import { getSelectedVault, pinnedAnswer, refusalKey, shownVault } from '../shown-vault'
@@ -198,13 +198,16 @@ export default function Settings() {
     setPkBusy(true); setPkErr(null); setPkSynced(false)
     try {
       const label = vault?.name || t('settings.vault')
+      const kept = whileKept(id) // taken before the prompt: a vault removed while it is open is not written back
       const r = await enrolPrf(navigator.credentials, id, s, location.hostname, label)
       // `enrolPrf` returns a denial rather than a wrap on ANY failure, cancellation included.
       // Nothing is stored, and the passphrase is untouched - a shortcut that fails must cost
       // nothing. What it must NOT do is fail namelessly: #538 was two days of guessing because
       // this screen said the same sentence whichever of them had happened.
       if (typeof r === 'string') { setPkErr(t(DENIAL_COPY[r])); return }
-      savePrfWrap(id, r)
+      // A removal while the prompt was open stopped the save: said, like every other way this fails.
+      // The save's own answer is read, not the check again, so the screen says what was done.
+      if (!savePrfWrap(id, r, kept)) { setPkErr(t('error.storageRemoved')); return }
       setHasPasskey(true)
       // Only a BE we read as SET earns the notice. Null (nothing readable) is unknown, not a reason
       // to alarm anyone, and the always-shown access note below already says the rule.

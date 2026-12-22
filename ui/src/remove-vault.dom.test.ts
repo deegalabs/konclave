@@ -21,6 +21,7 @@ import { savePrfWrap } from './prf-store'
 import { pushRecentPayee, recentPayees } from './recent-payees'
 import { savePayrollDraft, readPayrollDraft } from './payroll-draft'
 import { writeSeen } from './seen-store'
+const KEPT = () => true // nothing removed while these were read
 
 const A = 'aa'.repeat(32)
 const B = 'bb'.repeat(32)
@@ -31,14 +32,14 @@ const data = (name: string, gk: number): VaultData => ({
 
 function seedLocal(id: string) {
   localStorage.setItem(`konclave.benef.${id}`, JSON.stringify([{ id: 'p1', name: 'Bob', address: 'u1bob', memo: '', is_public: false }]))
-  savePrfWrap(id, { credentialId: 'cred', salt: 'salt', iv: 'iv', ct: 'ct' } as never)
+  savePrfWrap(id, { credentialId: 'cred', salt: 'salt', iv: 'iv', ct: 'ct' } as never, KEPT)
   localStorage.setItem(`konclave.folha.rascunho.${id}`, '{"lines":[]}')
   localStorage.setItem(`konclave.signed.${id}`, '[]')
   setSelectedVault(id)
   localStorage.setItem(`konclave.recentPayees.${id}`, JSON.stringify([`u1recent${id.slice(0, 4)}`]))
   setReadSecret(id, new Uint8Array(32).fill(9))
   localStorage.setItem(`konclave.status.${id}`, JSON.stringify({ openCount: 0, proposalsAt: 1 }))
-  writeSeen(id, { at: 1, states: { p1: 'awaiting' } })
+  writeSeen(id, { at: 1, states: { p1: 'awaiting' } }, KEPT)
 }
 const keysWith = (id: string) => Object.keys(localStorage).filter((k) => k.includes(id))
 
@@ -169,7 +170,7 @@ const STORAGE_WRITES: Record<string, Record<string, Fate>> = {
   'seen-store.ts': { 'seenKey(id)': 'cleared' /* what "What changed" last showed for this vault */ },
   'signed-record.ts': { k: 'kept' /* what this device signed: hashes and expiries, refuses a second tx */ },
   'theme.ts': { KEY: 'device' },
-  'vault-local.ts': { q: 'cleared' /* a value that would not open, or came so in a backup: kept aside */, k: 'cleared' /* the payee book, sealed or not */, here: 'cleared' /* the same key as k, rewritten where it lies */, slot: 'cleared' /* k or q, rewritten where it lies */ },
+  'vault-local.ts': { REMOVED: 'device' /* the most recent removals: random tokens, no vault id */, q: 'cleared' /* a value that would not open, or came so in a backup: kept aside */, k: 'cleared' /* the payee book, sealed or not */, here: 'cleared' /* the same key as k, rewritten where it lies */, slot: 'cleared' /* k or q, rewritten where it lies */ },
   'vault-status.ts': { 'key(vault)': 'cleared' /* what the vault list last showed for this vault */ },
 }
 

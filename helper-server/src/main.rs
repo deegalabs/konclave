@@ -1031,6 +1031,16 @@ fn funding_answer(f: Funding, plan: &SpendPlan) -> Option<Resp> {
             // #821. Built, and too large for the devices to be asked to sign: its signing request would not
             // fit the one relay message it crosses as. Refused while it is being created, not after the
             // quorum approved it, which is where it used to die.
+            // #1053. The wallet library refused a line's address for its expiry. 422: well formed,
+            // and cannot be paid as it is; the remedy is a current address from the recipient.
+            Funding::DestinationExpired(d) => Some(resp(
+                422,
+                orchestrator::send::destination_expired_body(
+                    d,
+                    matches!(plan, SpendPlan::Payroll { .. }),
+                )
+                .to_string(),
+            )),
             Funding::TooLarge { actions, max } => Some(too_many_actions_resp(
                 orchestrator::net_send::TooLarge {
                     actions,
@@ -1485,6 +1495,7 @@ fn handle_proposal_send(
     // this function returns: readers are told a send is in progress only for a send that is. The
     // proposal's own id, not the path's.
     let proposal_id = p.id.clone();
+    let payroll = matches!(plan, Ok(SpendPlan::Payroll { .. }));
     let sending: std::cell::RefCell<Option<concurrency::SendingMark<'_>>> =
         std::cell::RefCell::new(None);
     let result = send_proposal(&cfg.vaults_dir, p, asked, &steps, |_| {
@@ -1540,7 +1551,7 @@ fn handle_proposal_send(
             }
         }
     });
-    send_result_resp(result)
+    send_result_resp(payroll, result)
 }
 
 /// The plan a proposal spends, each destination and amount validated again at execution time.
@@ -1549,7 +1560,10 @@ fn send_plan_for(cfg: &HelperConfig, p: &HelperProposal) -> Result<SpendPlan, Re
         let mut dests = Vec::with_capacity(p.lines.len());
         for l in &p.lines {
             if let Err(e) = payment_plan(&l.to, l.amount_zat, l.memo.clone(), cfg.network_type()) {
-                return Err(resp(400, json!({ "error": e.to_string() }).to_string()));
+                return Err(resp(
+                    400,
+                    json!({ "error": e.to_string(), "reason": e.reason() }).to_string(),
+                ));
             }
             dests.push(PayrollDest {
                 address: l.to.clone(),
@@ -1559,8 +1573,12 @@ fn send_plan_for(cfg: &HelperConfig, p: &HelperProposal) -> Result<SpendPlan, Re
         }
         Ok(SpendPlan::Payroll { lines: dests })
     } else {
-        payment_plan(&p.to, p.amount_zat, p.memo.clone(), cfg.network_type())
-            .map_err(|e| resp(400, json!({ "error": e.to_string() }).to_string()))
+        payment_plan(&p.to, p.amount_zat, p.memo.clone(), cfg.network_type()).map_err(|e| {
+            resp(
+                400,
+                json!({ "error": e.to_string(), "reason": e.reason() }).to_string(),
+            )
+        })
     }
 }
 
@@ -1659,7 +1677,8 @@ fn not_ready_resp(state: &str) -> Resp {
 use orchestrator::send_record::{BROADCAST_TEXT, RECORD_TEXT, UNSETTLED_TEXT};
 
 /// The one place a send's result becomes a status and a body.
-fn send_result_resp(result: SendResult<Resp>) -> Resp {
+/// `payroll` words an expired destination by its line (#1053).
+fn send_result_resp(payroll: bool, result: SendResult<Resp>) -> Resp {
     match result {
         SendResult::Sent {
             txid,
@@ -1710,6 +1729,20 @@ fn send_result_resp(result: SendResult<Resp>) -> Resp {
         // at creation, not a 502 "send failed".
         SendResult::PrepareFailed(e) if orchestrator::net_send::TooLarge::of(&e).is_some() => {
             too_many_actions_resp(orchestrator::net_send::TooLarge::of(&e).expect("checked above"))
+        }
+        // #1053. The address expired between the proposal and the send, or will before this
+        // transaction could be mined. Nothing was built for the devices, nothing was published.
+        SendResult::PrepareFailed(e)
+            if orchestrator::send::destination_expired_of(&e).is_some() =>
+        {
+            resp(
+                422,
+                orchestrator::send::destination_expired_body(
+                    orchestrator::send::destination_expired_of(&e).expect("checked above"),
+                    payroll,
+                )
+                .to_string(),
+            )
         }
         SendResult::PrepareFailed(e) => resp(502, json!({ "error": e.to_string() }).to_string()),
         SendResult::RecordFailed(_) => resp(500, json!({ "error": RECORD_TEXT }).to_string()),
@@ -1837,7 +1870,10 @@ fn handle_create_proposal(state: &HelperState, cfg: &HelperConfig, body: &[u8]) 
         req.memo.clone(),
         cfg.network_type(),
     ) {
-        return resp(400, json!({ "error": e.to_string() }).to_string());
+        return resp(
+            400,
+            json!({ "error": e.to_string(), "reason": e.reason() }).to_string(),
+        );
     }
     // The vault must be able to PAY it, not merely address it. Asked of the wallet, which is the
     // only thing that knows its own note selection, and asked HERE: before a single member is shown
@@ -1857,7 +1893,12 @@ fn handle_create_proposal(state: &HelperState, cfg: &HelperConfig, body: &[u8]) 
             // same as a vault that cannot pay, and the send path asks again anyway.
             Err(_) => {}
         },
-        Err(e) => return resp(400, json!({ "error": e.to_string() }).to_string()),
+        Err(e) => {
+            return resp(
+                400,
+                json!({ "error": e.to_string(), "reason": e.reason() }).to_string(),
+            )
+        }
     }
 
     let now = now_unix();
@@ -1982,7 +2023,10 @@ fn handle_create_payroll(state: &HelperState, cfg: &HelperConfig, body: &[u8]) -
     let mut lines = Vec::with_capacity(req.lines.len());
     for l in req.lines {
         if let Err(e) = payment_plan(&l.to, l.amount_zat, l.memo.clone(), cfg.network_type()) {
-            return resp(400, json!({ "error": e.to_string() }).to_string());
+            return resp(
+                400,
+                json!({ "error": e.to_string(), "reason": e.reason() }).to_string(),
+            );
         }
         total = match total.checked_add(l.amount_zat) {
             Some(t) => t,
@@ -3509,9 +3553,12 @@ mod tests {
     #[test]
     fn an_upgrade_refusal_is_a_409_with_its_reason() {
         let body = |r: Resp| serde_json::from_str::<serde_json::Value>(&r.body).unwrap();
-        let r = send_result_resp(SendResult::NeedsNewSignature {
-            held_until: Some(3_534_560),
-        });
+        let r = send_result_resp(
+            false,
+            SendResult::NeedsNewSignature {
+                held_until: Some(3_534_560),
+            },
+        );
         assert_eq!(r.status, 409);
         let b = body(r);
         assert_eq!(
@@ -3526,7 +3573,7 @@ mod tests {
             b.get("state").is_none(),
             "an error that says `ready` reads as 'may be on the network'"
         );
-        let r = send_result_resp(SendResult::NeedsNewSignature { held_until: None });
+        let r = send_result_resp(false, SendResult::NeedsNewSignature { held_until: None });
         let b = body(r);
         assert!(b["held_until"].is_null());
         assert_eq!(b["error"], orchestrator::epoch::NEEDS_NEW_SIGNATURE_TEXT);
@@ -3538,9 +3585,10 @@ mod tests {
             (orchestrator::epoch::Refusal::NotUpdated, "not_updated"),
         ] {
             let text = kind.text();
-            let r = send_result_resp(SendResult::PrepareFailed(orchestrator::epoch::refusal(
-                kind,
-            )));
+            let r = send_result_resp(
+                false,
+                SendResult::PrepareFailed(orchestrator::epoch::refusal(kind)),
+            );
             assert_eq!(r.status, 409, "{text}");
             let b = body(r);
             assert_eq!(
@@ -3553,14 +3601,17 @@ mod tests {
         // #821. Too large to sign, found inside the send: the same 422 as at creation, with the numbers
         // and the plan the app words its message from.
         for (payroll, plan) in [(true, "payroll"), (false, "payment")] {
-            let r = send_result_resp(SendResult::PrepareFailed(
-                orchestrator::net_send::TooLarge {
-                    actions: 7,
-                    max: 5,
-                    payroll,
-                }
-                .into_error(),
-            ));
+            let r = send_result_resp(
+                false,
+                SendResult::PrepareFailed(
+                    orchestrator::net_send::TooLarge {
+                        actions: 7,
+                        max: 5,
+                        payroll,
+                    }
+                    .into_error(),
+                ),
+            );
             assert_eq!(r.status, 422);
             let b = body(r);
             assert_eq!(
@@ -3586,9 +3637,13 @@ mod tests {
             }
         }
         // An ordinary engine failure stays a 502.
-        let r = send_result_resp(SendResult::PrepareFailed(
-            orchestrator::tools::ToolError::parse("ceremony", "a device refused"),
-        ));
+        let r = send_result_resp(
+            false,
+            SendResult::PrepareFailed(orchestrator::tools::ToolError::parse(
+                "ceremony",
+                "a device refused",
+            )),
+        );
         assert_eq!(r.status, 502);
     }
 
@@ -3741,20 +3796,66 @@ mod tests {
         assert_eq!(body(r)["short_zat"].as_u64(), Some(2));
     }
 
+    /// #1053. An address the wallet library refused for its expiry is one refusal, at creation and
+    /// at the send, named by its line on a payroll, and never the 502 "send failed".
+    #[test]
+    fn an_expired_destination_is_one_refusal_at_creation_and_at_the_send() {
+        use orchestrator::send::{DestinationExpired, Expiry};
+        let body = |r: Resp| serde_json::from_str::<serde_json::Value>(&r.body).unwrap();
+        let d = DestinationExpired {
+            line: 1,
+            expiry: Expiry::Expired,
+        };
+        let payment = SpendPlan::Payment {
+            to: "u1x".into(),
+            value_zat: 1,
+            memo: None,
+        };
+        let payroll = SpendPlan::Payroll { lines: vec![] };
+        let r = funding_answer(Funding::DestinationExpired(d), &payment).expect("refused");
+        assert_eq!(r.status, 422);
+        let b = body(r);
+        assert_eq!(b["reason"], "destination_expired");
+        assert!(b.get("line").is_none(), "{b}");
+        let r = funding_answer(Funding::DestinationExpired(d), &payroll).expect("refused");
+        assert_eq!((r.status, body(r)["line"].as_u64()), (422, Some(2)));
+
+        let failed = |code: i32, stdout: String| {
+            SendResult::PrepareFailed(orchestrator::tools::ToolError::NonZero {
+                program: "konclave-signer".into(),
+                code: Some(code),
+                stderr: "Error: the address of line 2 has expired".into(),
+                stdout,
+            })
+        };
+        let r = send_result_resp(true, failed(4, d.to_line()));
+        assert_eq!(r.status, 422);
+        let b = body(r);
+        assert_eq!(
+            (b["reason"].as_str(), b["line"].as_u64()),
+            (Some("destination_expired"), Some(2))
+        );
+        // The same status without the signer's line is any other failure.
+        assert_eq!(send_result_resp(true, failed(4, String::new())).status, 502);
+    }
+
     #[test]
     fn a_send_result_maps_to_one_status_and_body() {
         let body = |r: Resp| serde_json::from_str::<serde_json::Value>(&r.body).unwrap();
         let tx = "ab".repeat(32);
 
-        let r = send_result_resp(SendResult::Unsettled { why: "x".into() });
+        let r = send_result_resp(false, SendResult::Unsettled { why: "x".into() });
         assert_eq!(r.status, 409);
         assert_eq!(body(r)["error"], UNSETTLED_TEXT);
 
         // Found mined: the screen reads a 200 with a txid as success, and it is the truth.
-        let r = send_result_resp(SendResult::AlreadySent {
-            txid: tx.clone(),
-            record_error: None,
-        });
+        let r = send_result_resp(
+            false,
+            SendResult::AlreadySent {
+                txid: tx.clone(),
+                record_error: None,
+            },
+        );
         assert_eq!(r.status, 200);
         let b = body(r);
         assert_eq!(b["txid"], tx.as_str());
@@ -3763,34 +3864,43 @@ mod tests {
 
         // A broadcast that errored is never a clean "nothing was sent": it carries the txid and
         // the cautious text.
-        let r = send_result_resp(SendResult::BroadcastFailed {
-            txid: tx.clone(),
-            error: orchestrator::tools::ToolError::Io(std::io::Error::other("reset")),
-        });
+        let r = send_result_resp(
+            false,
+            SendResult::BroadcastFailed {
+                txid: tx.clone(),
+                error: orchestrator::tools::ToolError::Io(std::io::Error::other("reset")),
+            },
+        );
         assert_eq!(r.status, 502);
         let b = body(r);
         assert_eq!(b["error"], BROADCAST_TEXT);
         assert_eq!(b["txid"], tx.as_str());
 
         // A send that went out but whose own record was not written says so, with the txid.
-        let r = send_result_resp(SendResult::Sent {
-            txid: tx.clone(),
-            sighash: "cd".repeat(32),
-            record_error: Some("proposal record: disk full".into()),
-        });
+        let r = send_result_resp(
+            false,
+            SendResult::Sent {
+                txid: tx.clone(),
+                sighash: "cd".repeat(32),
+                record_error: Some("proposal record: disk full".into()),
+            },
+        );
         assert_eq!(r.status, 200);
         let b = body(r);
         assert_eq!(b["txid"], tx.as_str());
         assert_eq!(b["state"], "sent");
         assert_eq!(b["record_error"], "proposal record: disk full");
 
-        let r = send_result_resp(SendResult::RecordFailed("io".into()));
+        let r = send_result_resp(false, SendResult::RecordFailed("io".into()));
         assert_eq!(r.status, 500);
         assert_eq!(body(r)["error"], RECORD_TEXT);
 
-        let r = send_result_resp(SendResult::NotReady {
-            state: "pending".into(),
-        });
+        let r = send_result_resp(
+            false,
+            SendResult::NotReady {
+                state: "pending".into(),
+            },
+        );
         assert_eq!(r.status, 409);
         let b = body(r);
         assert_eq!(b["error"], "proposal is not ready to send");
@@ -8059,6 +8169,29 @@ mod tests {
         assert_eq!(r.status, 400, "{}", r.body);
         let b: serde_json::Value = serde_json::from_str(&r.body).unwrap();
         assert_eq!(b["error"], NOT_ORCHARD_TEXT, "{}", r.body);
+        assert_eq!(b["reason"], "sapling_destination", "{}", r.body);
+    }
+
+    /// #1187/#1292: the refusal carries its case, so a screen names it instead of matching text,
+    /// and the text stays the one app versions already installed word from.
+    #[test]
+    fn a_payment_to_a_tex_address_is_refused_by_name() {
+        let c = mainnet(cfg());
+        let st = HelperState::new();
+        seed(&st, "aaaa");
+        let body = r#"{"vault":"aaaa","proposer":"alice","to":"tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte","amount_zat":1000}"#;
+        let r = handle(
+            &st,
+            &c,
+            &Method::Post,
+            "/api/vault/proposals",
+            body.as_bytes(),
+        );
+        assert_eq!(r.status, 400, "{}", r.body);
+        let b: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+        assert_eq!(b["error"], NOT_ORCHARD_TEXT, "{}", r.body);
+        assert_eq!(b["reason"], "tex_address", "{}", r.body);
+        no_proposal_stored(&c, "aaaa");
     }
 
     fn no_proposal_stored(c: &HelperConfig, vault: &str) {

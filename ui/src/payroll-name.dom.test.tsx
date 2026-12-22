@@ -6,6 +6,7 @@ import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
 import { ptBR as pt } from './i18n/pt-BR'
 import { PAYROLL_TITLE_MAX, payrollName } from './proposal-name'
+import { U1 } from './test-addresses'
 const en = (k: string): string => dict[k] ?? k
 
 /* #1212: the summary card showed "Payroll · {period}" while the save built "Payroll · {period} ·
@@ -40,7 +41,7 @@ vi.mock('./toast', () => ({ useToast: () => ({ ok: () => {}, err: () => {}, warn
 
 const { default: NewPayroll } = await import('./screens/NewPayroll')
 
-const ADDR = 'u1' + 'q'.repeat(76)
+const ADDR = U1[9]
 const mount = () => render(<MemoryRouter><I18nProvider><NewPayroll /></I18nProvider></MemoryRouter>)
 const submit = () => screen.getByRole('button', { name: en('payroll.submitBtn') }) as HTMLButtonElement
 const cardTitle = () => document.querySelector('.plf-title')!.textContent

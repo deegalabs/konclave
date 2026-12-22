@@ -345,6 +345,8 @@ pub fn same_member(a: &str, b: &str) -> bool {
     a.trim() == b.trim()
 }
 
+pub mod build_status;
+
 #[cfg(feature = "pczt")]
 pub mod spends;
 

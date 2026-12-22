@@ -8,7 +8,7 @@
 # Built in WSL2/Ubuntu with rustc 1.96.1.
 
 format = 2
-network_target = "NU7"                                            # NU6.3 (Ironwood, mainnet 2026-07-28, block 3,428,143) until block 3,543,405, NU7 from it
+network_target = "NU8"                                            # NU7 from block 3,543,405 until block 3,685,000, NU8 from it (ZIP 280)
 reference_tutorial = "https://frost.zfnd.org/zcash/ywallet-demo.html"
 ciphersuite = "redpallas"                                         # pass `-C redpallas` -> Rerandomized FROST
 
@@ -621,7 +621,7 @@ role   = "register: derive the Orchard address + UFVK from the group key (`gener
 # what a build of this source produced. CI rebuilds and compares on every push.
 [wasm]
 wasm_pack     = "0.13.1"
-source_digest = "b52b09206f972d567246c52148c1ce6b00176f4f5453a261fbbc4de16b4d01b7"
+source_digest = "8a165e87ab9b95d2d3a9314dd56c20e5b7419ca7da12d64293fdc1b088b51327"
 
 [[wasm_file]]
 name   = "README.md"
@@ -630,23 +630,23 @@ bytes  = 2826
 
 [[wasm_file]]
 name   = "konclave_wasm.d.ts"
-sha256 = "9fd893b1457f8b09b92b531357e9d1587ec4c0c73e6ebf26934950f752d57f6c"
-bytes  = 36819
+sha256 = "4f571f97e09ad3dc8e6b2c7c17726f9cc5782760271d6b326d5de4745d7b7f77"
+bytes  = 37149
 
 [[wasm_file]]
 name   = "konclave_wasm.js"
-sha256 = "26bdf66db36ce57b9e59689220ec7d38cefb1a67d061cf357b79453295a3c72f"
-bytes  = 88665
+sha256 = "e138d4a1b4dcdad6a8b3ac7104d324eb5a28c931cdde31cfc5130ed3e4a1cdb4"
+bytes  = 89390
 
 [[wasm_file]]
 name   = "konclave_wasm_bg.wasm"
-sha256 = "eba4e5e5ce7811da074baccb2303e738d6c2132543ef5d42562d29668b135e9c"
-bytes  = 1653416
+sha256 = "ebeee5b78c3eb6eb8969fbc6394f2b2dfc77e043ddcdbe58d39537f940aed4e3"
+bytes  = 1649025
 
 [[wasm_file]]
 name   = "konclave_wasm_bg.wasm.d.ts"
-sha256 = "09d16f63ed2429a00640c24840022f8bff3916402b5304b6ccbc41fe3040b44f"
-bytes  = 11849
+sha256 = "c48f579da8841ce362b1af1f35b100977c16147756687174a431de5a726312d1"
+bytes  = 11926
 
 [[wasm_file]]
 name   = "package.json"

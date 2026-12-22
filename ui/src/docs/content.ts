@@ -36,6 +36,51 @@ export type Section = {
   blocks: Block[]
 }
 
+// How to leave a vault today, step by step. Written now and held from the help until it is cleared
+// for publication: flip LEAVE_A_VAULT_PUBLISHED and the page joins the list after "Security", with
+// nothing else to change. Step 3 is there because Max leaves room for the
+// fee of a payment that spends one or two notes, and a vault that received several deposits needs a
+// higher one; a dedicated "move everything out" action is planned to replace it.
+export const LEAVE_A_VAULT_PUBLISHED = false
+
+export const LEAVE_A_VAULT: Section = {
+  id: 'leave-a-vault',
+  nav: { 'pt-BR': 'Sair de um cofre', en: 'Leave a vault' },
+  title: { 'pt-BR': 'Como tirar os fundos de um cofre hoje', en: 'How to move the funds out of a vault today' },
+  lead: {
+    'pt-BR': 'Um pagamento normal, aprovado pelo quórum como qualquer outro, para uma carteira blindada comum, de uma só assinatura. Mandá-los para outro cofre Konclave não adianta.',
+    en: 'A normal payment, approved by the quorum like any other, to an ordinary single-signature shielded wallet. Moving them to another Konclave vault does not help.',
+  },
+  blocks: [
+    { k: 'h', t: { 'pt-BR': 'Passo a passo', en: 'Step by step' } },
+    {
+      k: 'ul',
+      items: [
+        {
+          'pt-BR': '**1. Pegue um endereço blindado.** Na carteira que vai receber, copie o endereço de recebimento blindado. Ele não pode ser o endereço de outro cofre.',
+          en: '**1. Get a shielded address.** In the wallet that will receive the funds, copy its shielded receiving address. It must not be another vault\u2019s address.',
+        },
+        {
+          'pt-BR': '**2. Libere o saldo.** Uma proposta aberta reserva parte do saldo. Recuse as que não vão ser pagas, ou espere que expirem (72 horas).',
+          en: '**2. Free the balance.** An open proposal reserves part of the balance. Refuse the ones that will not be paid, or wait for them to expire (72 hours).',
+        },
+        {
+          'pt-BR': '**3. Proponha o pagamento com Máx.** Em Propor pagamento, cole o endereço e toque em Máx. Se o coordenador recusar dizendo que o cofre tem X e o pagamento precisa de Y, diminua o valor em Y menos X e proponha de novo. Isso acontece quando o cofre recebeu vários depósitos: o pagamento gasta mais notas e a taxa de rede é maior do que a que o Máx reserva.',
+          en: '**3. Propose the payment with Max.** In Propose payment, paste the address and tap Max. If the coordinator refuses it, saying the vault holds X and the payment needs Y, lower the amount by Y minus X and propose again. This happens when the vault received several deposits: the payment spends more notes, and the network fee is higher than the one Max leaves room for.',
+        },
+        {
+          'pt-BR': '**4. Aprove, assine e envie.** Os membros aprovam até o quórum, os aparelhos assinam e alguém envia pela mesa, com a confirmação de sempre.',
+          en: '**4. Approve, sign and send.** The members approve up to the quorum, their devices sign, and one member sends it from the desk, with the usual confirmation.',
+        },
+        {
+          'pt-BR': '**5. Confira.** Quando a transação entrar num bloco, a carteira que recebeu mostra os fundos. Quando o envio é montado na taxa menor, parte do que foi reservado para a taxa fica no cofre como resto: 8,000 zatoshis (0.00008 ZEC) quando o envio gasta uma ou duas notas, e 4,000 a mais para cada nota além disso, ou seja 20,000 (0.0002 ZEC) para cinco. Todo envio é conferido na taxa antiga, que pede o valor mais pelo menos 10,000 zatoshis, então 8,000 zatoshis desse resto não podem ser retirados depois. Um resto maior pode sair num segundo pagamento, até sobrarem esses 8,000. Uma ação que tira tudo do cofre está planejada e ainda não existe (#1355).',
+          en: '**5. Check.** Once the transaction is in a block, the receiving wallet shows the funds. Where the send is built at the lower fee, part of what was set aside for the fee stays in the vault as a remainder: 8,000 zatoshis (0.00008 ZEC) when the send spends one or two notes, and 4,000 more for each note after that, so 20,000 (0.0002 ZEC) for five. Every send is checked at the old fee, which needs the amount plus at least 10,000 zatoshis, so 8,000 zatoshis of that remainder cannot be moved out afterwards. A larger remainder can be sent out with a second payment, down to those 8,000. An action that moves everything out is planned and not built yet (#1355).',
+        },
+      ],
+    },
+  ],
+}
+
 export const SECTIONS: Section[] = [
   {
     id: 'introduction',
@@ -689,6 +734,7 @@ export const SECTIONS: Section[] = [
       },
     ],
   },
+  ...(LEAVE_A_VAULT_PUBLISHED ? [LEAVE_A_VAULT] : []),
   // What you can check, what is open, and what we do not claim, in both languages: docs/WHAT_IS_PROVEN.md
   // is its English source in the repository, and this section says the same thing (#1041). A claim
   // changed there is changed here, no softer: the open limits keep the README's and SECURITY.md's words.
