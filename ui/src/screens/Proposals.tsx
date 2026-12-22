@@ -9,7 +9,7 @@ import { approvalsShown } from '../stance'
 import { getProposals, getVault, mySeat, readTransactions, type Proposal, type Vault, type WalletTx } from '../api'
 import { proposalName } from '../proposal-name'
 import { listVaults } from '../storage'
-import { rankDesk, expiredByClock, stampKey, type Band } from '../desk'
+import { rankDesk, expiredByClock, stampKey, stateKeyOf, type Band } from '../desk'
 import { settlementOf, isConfirmed } from '../settlement'
 import { expiryLabel, fmtZec } from '../format'
 import { useLoading } from '../loading'
@@ -34,8 +34,8 @@ function Row({ p, band, last, personal, threshold, t, tr, open, who }: RowProps)
   const closed = isClosed(p)
   const sent = p.state === 'sent'
   // Neutral wording when the device does not know its member name (stampKey, desk.ts).
-  const stamp = closed ? t('state.' + (expiredByClock(p) ? 'expired' : p.state)) : sent ? '' : band ? t(stampKey(band, personal)) : ''
-  const tail = sent && p.txid ? `tx ${p.txid.slice(0, 8)}…` : closed ? '' : (p.expiry_unix ? expiryLabel(p.expiry_unix, t) : '')
+  const stamp = closed ? t(stateKeyOf(p)) : sent ? '' : band ? t(stampKey(band, personal)) : ''
+  const tail = sent && p.txid ? `tx ${p.txid.slice(0, 8)}…` : closed || band === 'pending' ? '' : (p.expiry_unix ? expiryLabel(p.expiry_unix, t) : '')
   return (
     <div className={'plist-row' + (closed ? ' closed' : '')} role="listitem" onClick={() => open(p)}>
       <Identicon seed={seedForName(who.vaultId, who.list, p.proposer)} size={34} />
@@ -44,7 +44,7 @@ function Row({ p, band, last, personal, threshold, t, tr, open, who }: RowProps)
           <Link to="/proposal" state={{ id: p.id }} className="plist-link" onClick={(e) => e.stopPropagation()}>
             {proposalName(p, p.kind === 'payroll' ? t('kind.payroll') : t('kind.payment'))}
           </Link>
-          {stamp && <span className={'plist-stamp' + (band === 'sign' ? ' sign' : '')}>{stamp}</span>}
+          {stamp && <span className={'plist-stamp' + (band === 'sign' ? ' sign' : band === 'pending' ? ' pending' : '')}>{stamp}</span>}
           {last && <span className="plist-stamp sign">{t('desk.signSends')}</span>}
         </div>
         <div className="plist-sub">
@@ -176,7 +176,9 @@ export default function Proposals({ embedded = false }: { embedded?: boolean }) 
   // group holds only what is ready to sign and the second everything still awaiting approval:
   // no awaiting proposal sits under a heading that promises a signature.
   const needsYou = desk.items.filter((i) => desk.personal ? i.band === 'sign' || i.band === 'vote' : i.band === 'sign')
-  const withOthers = desk.items.filter((i) => desk.personal ? i.band === 'wait' || i.band === 'voted' : i.band !== 'sign')
+  const withOthers = desk.items.filter((i) => desk.personal ? i.band === 'wait' || i.band === 'voted' : i.band !== 'sign' && i.band !== 'pending')
+  // A held send is neither "ready to sign" nor waiting on anyone's vote: its own group, first.
+  const pendingSend = desk.items.filter((i) => i.band === 'pending')
   // Only a list actually read can say "awaiting a block". A read that failed (asked, still null)
   // leaves every sent one unknown, as the proposal page says (`proposal.confirmationsUnknown`).
   const sent = all.filter((p) => p.state === 'sent')
@@ -198,6 +200,11 @@ export default function Proposals({ embedded = false }: { embedded?: boolean }) 
       {rows !== null && (
         <>
           {stale && <ReadState compact title={t('proposals.unreadTitle')} failure={lastReadFailure('/api/vault/proposals') ?? lastReadFailure('/api/proposals')} busy={retrying} onRetry={retry} />}
+          {pendingSend.length > 0 && (
+            <Group id="pl-send-pending" label={t('proposals.sendPending')} count={pendingSend.length}>
+              {pendingSend.map((i) => <Row key={i.p.id} p={i.p} band={i.band} {...rowProps} />)}
+            </Group>
+          )}
           {needsYou.length > 0 && (
             <Group id="pl-needs-you" label={desk.personal ? t('proposals.needsYou') : t('proposals.readyToSign')} count={needsYou.length} ready={needsYou.some((i) => i.band === 'sign')}>
               {needsYou.map((i) => <Row key={i.p.id} p={i.p} band={i.band} last={i.last} {...rowProps} />)}
@@ -208,7 +215,7 @@ export default function Proposals({ embedded = false }: { embedded?: boolean }) 
               {withOthers.map((i) => <Row key={i.p.id} p={i.p} band={i.band} {...rowProps} />)}
             </Group>
           )}
-          {needsYou.length === 0 && withOthers.length === 0 && (
+          {needsYou.length === 0 && withOthers.length === 0 && pendingSend.length === 0 && (
             <div className="empty-note mt">{desk.personal ? t('proposals.nothingForYou') : t('proposals.nothingAwaiting')} <Link className="link" to="/pay">{t('proposal.proposePaymentLink')}</Link></div>
           )}
           {sentOpen.length > 0 && (

@@ -3,7 +3,7 @@
 // A local comparison: the states of the proposals, by id, as they were when the member last
 // said "seen" on this device, against the list read now. Nothing is asked of the coordinator
 // beyond the list it already serves, and nothing is written anywhere but this device.
-import { expiredByClock, personalBand } from './desk'
+import { clockStateOf, personalBand, sendPendingOf } from './desk'
 import type { Proposal } from './api'
 
 /** The proposals' states by id, as last seen on this device. */
@@ -13,10 +13,6 @@ export type ChangeKind = 'arrived' | 'ready' | 'sent' | 'confirmed' | 'refused' 
 export type Change = { id: string; kind: ChangeKind; from: string | null; to: string; proposal: Proposal }
 
 const ORDER: ChangeKind[] = ['arrived', 'ready', 'sent', 'confirmed', 'refused', 'withdrawn', 'expired', 'new', 'changed']
-
-/** The state as this device reads it: an open proposal past its deadline on this device's clock has
- *  expired, as on the desk, even before the coordinator recomputes it. */
-const stateOf = (p: Proposal) => (expiredByClock(p) ? 'expired' : p.state)
 
 function kindOf(from: string | null, to: string, p: Proposal, me: string | null): ChangeKind {
   // New since the last look and still open: for you when it waits on your vote. One that was created
@@ -39,7 +35,7 @@ export function changesSince(prev: Snapshot | null, now: readonly Proposal[], me
   if (prev === null) return null
   const out: Change[] = []
   for (const p of now) {
-    const to = stateOf(p)
+    const to = clockStateOf(p)
     const from = Object.prototype.hasOwnProperty.call(prev, p.id) ? prev[p.id]! : null
     if (from === to) continue
     out.push({ id: p.id, kind: kindOf(from, to, p, me), from, to, proposal: p })
@@ -50,11 +46,14 @@ export function changesSince(prev: Snapshot | null, now: readonly Proposal[], me
 /** The words for a change: its own for what is new, otherwise the state's word the proposal list
  *  already uses (`stamp.*`), so the two screens name a state alike. */
 export function changeLabelKey(c: Change): string {
-  return c.kind === 'arrived' || c.kind === 'new' ? `since.kind.${c.kind}` : `stamp.${c.to}`
+  if (c.kind === 'arrived' || c.kind === 'new') return `since.kind.${c.kind}`
+  // A held send is not "ready": it may already be on the network.
+  if (c.to === 'ready' && sendPendingOf(c.proposal)) return 'stamp.sendPending'
+  return `stamp.${c.to}`
 }
 
 export function snapshotOf(now: readonly Proposal[]): Snapshot {
   const s: Snapshot = {}
-  for (const p of now) s[p.id] = stateOf(p)
+  for (const p of now) s[p.id] = clockStateOf(p)
   return s
 }

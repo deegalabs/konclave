@@ -716,7 +716,7 @@ fn kind_from(s: &str) -> Result<ProposalKind, StoreError> {
     }
 }
 
-fn state_str(s: ProposalState) -> &'static str {
+pub(crate) fn state_str(s: ProposalState) -> &'static str {
     match s {
         ProposalState::Draft => "draft",
         ProposalState::Awaiting => "awaiting",
