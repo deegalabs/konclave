@@ -462,8 +462,47 @@ fn open_store(cfg: &Config) -> Result<Store, Response> {
         )
     })?;
     // Enforce time-based proposal expiry on every read (no background job needed).
-    let _ = store.expire_due(now_unix().unwrap_or(0));
+    sweep_expiry(cfg, &store);
     Ok(store)
+}
+
+/// Expire what is past its deadline: an `awaiting` proposal, and a `ready` one unless its send is on
+/// record and not settled (it stays held, reserving its funds, until the network is checked). The
+/// held set is the one the screen and the reconcile read ([`held_payments`]). When it cannot be
+/// read, only `awaiting` proposals expire: a payment whose send may have left keeps its state.
+fn sweep_expiry(cfg: &Config, store: &Store) {
+    let now = now_unix().unwrap_or(0);
+    let held = held_ids_if_any_due(cfg, store, now);
+    let _ = store.expire_due(now, held.as_ref());
+}
+
+/// The ids of the payments with a send on record, read only when some `ready` payment is past its
+/// expiry. `None` when it cannot be read.
+fn held_ids_if_any_due(
+    cfg: &Config,
+    store: &Store,
+    now: i64,
+) -> Option<std::collections::HashSet<String>> {
+    use std::collections::{HashMap, HashSet};
+    let due = store.vaults_with_ready_past_expiry(now).ok()?;
+    if due.is_empty() {
+        return Some(HashSet::new());
+    }
+    // Per directory, not per vault: two vault ids can file under one name.
+    let mut by_dir: HashMap<String, Vec<ProposalRecord>> = HashMap::new();
+    for v in store.list_vaults().ok()? {
+        let all = store.list_all_proposals(&v.id).ok()?;
+        by_dir
+            .entry(crate::helper::proposal_file_stem(&v.id))
+            .or_default()
+            .extend(all.into_iter().filter(|r| r.vault_id == v.id));
+    }
+    let records = send_records_dir(cfg);
+    let mut held = HashSet::new();
+    for (dir, all) in &by_dir {
+        held.extend(held_payments(&records, dir, all).into_keys());
+    }
+    Some(held)
 }
 
 /// Read a query-string parameter (`?key=value`) from a raw request path.
@@ -2030,6 +2069,8 @@ fn settle_proposal(cfg: &Config, id: &str) -> Response {
     };
     let mut extra = serde_json::Map::new();
     if let Some((by_epoch, held_until)) = archived {
+        // The closed record no longer holds the payment: one past its expiry reads expired now.
+        sweep_expiry(cfg, &store);
         extra.insert("by_epoch".into(), serde_json::json!(by_epoch));
         extra.insert("held_until".into(), serde_json::json!(held_until));
     }
@@ -2282,6 +2323,9 @@ impl crate::send_record::SendTarget for BridgeTarget<'_, '_> {
             return "sent".into();
         }
         format!("{:?}", self.rec.state).to_lowercase()
+    }
+    fn expiry_unix(&self) -> Option<i64> {
+        self.rec.expiry_unix
     }
     /// The payment is on the network (or found mined): the proposal is `Sent` with its txid, whatever
     /// it reads now, as the coordinator records one.
@@ -6505,6 +6549,127 @@ mod tests {
         nothing_was_built_or_sent(&c);
     }
 
+    /// Put the payment's expiry in the past, as the clock would after the window.
+    #[cfg(unix)]
+    fn pass_the_expiry(cfg: &Config, id: &str) {
+        let mut store = Store::open(&cfg.db_path).unwrap();
+        let mut rec = store.get_proposal(id).unwrap().unwrap();
+        rec.expiry_unix = Some(1);
+        store.update_proposal(&rec).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn state_in_the_book(cfg: &Config, id: &str) -> crate::proposal::ProposalState {
+        Store::open(&cfg.db_path)
+            .unwrap()
+            .get_proposal(id)
+            .unwrap()
+            .unwrap()
+            .state
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_ready_payment_past_its_expiry_reads_expired_and_send_refuses_it() {
+        let dir = std::env::temp_dir().join(format!("konclave-ready-past-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let sent_marker = dir.join("broadcast-ran");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (sc, signer_log, _listener) = scripted_ceremony(
+            &dir,
+            &format!("touch {}; exit 1", sent_marker.display()),
+            "exit 1",
+        );
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db, None);
+        cfg.ceremony = Some(sc);
+        let id = ready_payroll(&cfg);
+        pass_the_expiry(&cfg, &id);
+
+        let r = handle(
+            &cfg,
+            "POST",
+            &format!("/api/proposals/{id}/send"),
+            br#"{"dry_run":false}"#,
+        );
+        assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["error"], "not ready");
+        assert!(j["detail"].as_str().unwrap().contains("expired"), "{j}");
+        assert_eq!(
+            state_in_the_book(&cfg, &id),
+            crate::proposal::ProposalState::Expired
+        );
+        let builds = std::fs::read_to_string(&signer_log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("build-payroll"))
+            .count();
+        assert_eq!(builds, 0, "nothing was built");
+        assert!(!sent_marker.exists(), "nothing was sent");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_ready_payment_with_a_send_on_record_keeps_its_state_past_its_expiry() {
+        let b = held_bridge("held-past-expiry", 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        let one = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        assert_eq!(body_json(&one)["proposal"]["state"], "ready");
+        assert_eq!(body_json(&one)["proposal"]["send_pending"]["txid"], TX_A);
+        // Not mined, and still possible: the send answers as it did, builds nothing.
+        let s = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/send", b.id),
+            br#"{"dry_run":false}"#,
+        );
+        assert_eq!(s.status, 409);
+        assert_eq!(body_json(&s)["error"], crate::send_record::UNSETTLED_TEXT);
+        nothing_was_built_or_sent(&b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_ready_payment_past_its_expiry_stays_ready_while_the_records_cannot_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and no side effects.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("SKIPPED: running as root, which reads a directory of mode 000");
+            return;
+        }
+        let b = held_bridge("unread-past-expiry", 1_000_000, &[], 100);
+        pass_the_expiry(&b.cfg, &b.id);
+        let at = record_file_of(&b).parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let one = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(body_json(&one)["proposal"]["state"], "ready");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_that_closes_a_dead_send_past_the_expiry_answers_the_payment_as_expired() {
+        let b = held_bridge("settle-past-expiry", 1_000_000, &[], 100);
+        pass_the_expiry(&b.cfg, &b.id);
+        // Still held when read: the record is there.
+        let one = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        assert_eq!(body_json(&one)["proposal"]["state"], "ready");
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(body_json(&r)["proposal"]["state"], "expired");
+        nothing_was_built_or_sent(&b);
+    }
+
     /// A second proposal of the demo vault whose row cannot be decoded: reading the vault's proposals
     /// fails, while reading the one held payment by its id still works.
     fn break_the_listing_of_the_vaults_proposals(db: &str) {
@@ -6515,6 +6680,92 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+
+    /// A vault row that cannot be decoded (a quorum no vault has): listing the vaults fails.
+    #[cfg(unix)]
+    fn break_the_listing_of_the_vaults(db: &str) {
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.execute(
+            "INSERT INTO vaults (id, name, threshold, total, group_pubkey, orchard_address, ufvk)
+             VALUES ('zz-bad-vault', 'zz', 9, 1, 'g', 'o', 'u')",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_held_payment_past_the_expiry_stays_ready_when_the_proposals_cannot_be_listed() {
+        let b = held_bridge("held-unlisted", 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        break_the_listing_of_the_vaults_proposals(&b.cfg.db_path);
+        let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &b.id),
+            crate::proposal::ProposalState::Ready
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_held_payment_past_the_expiry_stays_ready_when_the_vaults_cannot_be_listed() {
+        let b = held_bridge("held-vaults-unlisted", 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        break_the_listing_of_the_vaults(&b.cfg.db_path);
+        let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &b.id),
+            crate::proposal::ProposalState::Ready
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_held_payment_past_the_expiry_stays_ready_when_the_overdue_vaults_cannot_be_read() {
+        let b = held_bridge("held-overdue-unread", 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        // A ready row past its expiry whose vault id is not text: asking which vaults hold an
+        // overdue payment fails.
+        let conn = rusqlite::Connection::open(&b.cfg.db_path).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        conn.execute(
+            "INSERT INTO proposals (id, vault_id, kind, state, proposer, value_total, expiry_unix)
+             VALUES ('zz-blob', x'00ff', 'payment', 'ready', 'x', 1, 1)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &b.id),
+            crate::proposal::ProposalState::Ready
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn send_on_a_dead_record_past_the_expiry_is_refused_on_the_bridge() {
+        // The record is dead (its expiry height has passed), so the sweep keeps the payment
+        // `ready` while the record is on file; the answer comes from the send itself.
+        let b = held_bridge("send-dead-past", 1_000_000, &[], 100);
+        pass_the_expiry(&b.cfg, &b.id);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/send", b.id),
+            br#"{"dry_run":false}"#,
+        );
+        assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+        assert!(
+            body_json(&r)["detail"]
+                .as_str()
+                .unwrap_or("")
+                .contains("expired"),
+            "{}",
+            String::from_utf8_lossy(&r.body)
+        );
+        nothing_was_built_or_sent(&b);
     }
 
     #[cfg(unix)]

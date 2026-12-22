@@ -551,6 +551,8 @@ export default function Proposal() {
             {p.state === 'cancelled' && tr('proposal.terminalCancelled')}
           </div>
         )}
+        {/* A check that closed a dead send on a payment now read expired says so in the deadline's words. */}
+        {isExpired && releasedText && note?.kind === 'released' && !note.found.byEpoch && <div className="hint warn mt" role="status" tabIndex={-1} ref={noteRef}>{releasedText}</div>}
 
         {isAwaiting && open && (() => {
           // Unknown (an older coordinator): no 'remaining' sentence, rather than one the app cannot back.

@@ -356,6 +356,11 @@ pub(crate) trait SendSteps {
     fn epoch_rules(&self) -> (Table, bool) {
         (MAINNET, crate::epoch::cap_is_on())
     }
+    /// The clock a payment's expiry is read against, in unix seconds: the wall clock, unless a test
+    /// says otherwise.
+    fn clock_unix(&self) -> i64 {
+        i64::try_from(now_unix()).unwrap_or(i64::MAX)
+    }
 }
 
 // What a screen shows when a send did not finish cleanly. The web app turns any error it reads into
@@ -378,6 +383,11 @@ pub(crate) trait SendTarget {
     fn proposal_id(&self) -> &str;
     /// `"ready"`, `"sent"`, or any other state's name.
     fn state(&self) -> String;
+    /// The unix second after which the approval no longer stands, when this proposal carries one.
+    /// The coordinator's proposal does not say it here (its state is recomputed on every load).
+    fn expiry_unix(&self) -> Option<i64> {
+        None
+    }
     /// Record the payment as made with `txid`. Returns what could not be written.
     fn mark_sent(self, vaults_dir: &Path, a: &Attempt, txid: &str) -> Vec<String>;
 }
@@ -487,7 +497,7 @@ pub fn send_proposal<R>(
 /// 2. A send first SETTLES any earlier attempt against the chain, BEFORE the state check: a
 ///    payment that went out can read `expired` or `pending` by now (the state is recomputed on every
 ///    load), and checking state first would leave it out of the ledger for good.
-/// 3. Only a `ready` proposal goes on, through the caller's own gates (`preflight`: plan, capacity,
+/// 3. Only a `ready` proposal inside its expiry goes on, through the caller's own gates (`preflight`: plan, capacity,
 ///    funding), which run before any room opens.
 /// 4. The volume is checked able to hold a record, then `prepare`, then the record, then the
 ///    broadcast. If the record cannot be written, nothing is broadcast.
@@ -532,6 +542,14 @@ pub(crate) fn send_with<S: SendSteps, P: SendTarget, R>(
 
     if p.state() != "ready" {
         return SendResult::NotReady { state: p.state() };
+    }
+    // A ready payment past its expiry reads expired, as the screen reads it (`expiredByClock`: past
+    // when the expiry is strictly before now). Settling above has already answered for any send on
+    // record, so this only meets a payment with none, or whose record was just archived.
+    if p.expiry_unix().is_some_and(|e| e < steps.clock_unix()) {
+        return SendResult::NotReady {
+            state: "expired".into(),
+        };
     }
     if let Err(r) = preflight(&p) {
         return SendResult::Refused(r);
@@ -1390,6 +1408,7 @@ mod tests {
         view: Result<WalletView, ()>,
         /// The table and cap switch `settle` reads; `None` = the live ones.
         rules: Option<(Table, bool)>,
+        now: Cell<i64>,
         dir: RefCell<Option<PathBuf>>,
         calls: RefCell<Vec<&'static str>>,
     }
@@ -1406,6 +1425,7 @@ mod tests {
                 sabotage_records: false,
                 view: Ok(view(4_000, &[])),
                 rules: None,
+                now: Cell::new(2_000),
                 dir: RefCell::new(None),
                 calls: RefCell::new(vec![]),
             }
@@ -1457,6 +1477,9 @@ mod tests {
         }
         fn epoch_rules(&self) -> (Table, bool) {
             self.rules.unwrap_or((MAINNET, crate::epoch::cap_is_on()))
+        }
+        fn clock_unix(&self) -> i64 {
+            self.now.get()
         }
     }
 
@@ -1656,6 +1679,98 @@ mod tests {
         });
         assert!(matches!(r, SendResult::AlreadySent { .. }), "{r:?}");
         assert!(!asked.get(), "the gate is not even asked");
+    }
+
+    /// A proposal that carries its expiry, as the bridge's does.
+    struct Dated(HelperProposal, Option<i64>);
+
+    impl SendTarget for Dated {
+        fn vault_id(&self) -> &str {
+            self.0.vault_id()
+        }
+        fn proposal_id(&self) -> &str {
+            self.0.proposal_id()
+        }
+        fn state(&self) -> String {
+            self.0.state()
+        }
+        fn expiry_unix(&self) -> Option<i64> {
+            self.1
+        }
+        fn mark_sent(self, dir: &Path, a: &Attempt, txid: &str) -> Vec<String> {
+            self.0.mark_sent(dir, a, txid)
+        }
+    }
+
+    fn go_dated(dir: &Path, expiry: Option<i64>, now: i64, f: &Fake) -> SendResult<()> {
+        f.dir.replace(Some(dir.to_path_buf()));
+        f.now.set(now);
+        send_with(dir, Dated(proposal("ready"), expiry), f, |_| {
+            Ok::<(), ()>(())
+        })
+    }
+
+    #[test]
+    fn send_refuses_an_expired_proposal_before_anything_is_built() {
+        let dir = vaults();
+        let f = Fake::new();
+        let r = go_dated(&dir, Some(1_000), 2_000, &f);
+        assert!(
+            matches!(&r, SendResult::NotReady { state } if state == "expired"),
+            "{r:?}"
+        );
+        assert!(!f.ran("prepare") && !f.ran("broadcast"));
+        assert!(load_attempt(&dir, VAULT, "p1").unwrap().is_none());
+    }
+
+    #[test]
+    fn send_with_a_record_that_settles_mined_answers_already_sent_past_the_expiry() {
+        let dir = vaults();
+        record_attempt(&dir, &attempt(TXID, 5_000)).unwrap();
+        let mut f = Fake::new();
+        f.view = Ok(view(4_100, &[TXID]));
+        let r = go_dated(&dir, Some(1_000), 2_000, &f);
+        assert!(matches!(r, SendResult::AlreadySent { .. }), "{r:?}");
+        assert!(!f.ran("prepare"));
+    }
+
+    #[test]
+    fn send_with_a_record_still_possible_answers_unsettled_past_the_expiry() {
+        let dir = vaults();
+        record_attempt(&dir, &attempt(TXID, 4_000 + 50_000)).unwrap();
+        let mut f = Fake::new();
+        f.view = Ok(view(4_100, &[]));
+        let r = go_dated(&dir, Some(1_000), 2_000, &f);
+        assert!(matches!(r, SendResult::Unsettled { .. }), "{r:?}");
+    }
+
+    #[test]
+    fn send_after_a_dead_record_is_archived_refuses_an_expired_proposal() {
+        let dir = vaults();
+        record_attempt(&dir, &attempt(TXID, 1_000)).unwrap();
+        let mut f = Fake::new();
+        f.view = Ok(view(1_000 + u64::from(REORG_MARGIN) + 1, &[]));
+        let r = go_dated(&dir, Some(1_000), 2_000, &f);
+        assert!(
+            matches!(&r, SendResult::NotReady { state } if state == "expired"),
+            "{r:?}"
+        );
+        assert!(!f.ran("prepare") && !f.ran("broadcast"));
+    }
+
+    #[test]
+    fn send_before_the_expiry_goes_on_and_the_edge_is_not_past() {
+        for (expiry, now) in [(Some(3_000), 2_000), (Some(2_000), 2_000), (None, 2_000)] {
+            let dir = vaults();
+            let f = Fake::new();
+            let r = go_dated(&dir, expiry, now, &f);
+            assert!(matches!(r, SendResult::Sent { .. }), "{expiry:?}: {r:?}");
+            assert!(f.ran("prepare") && f.ran("broadcast"));
+        }
+        let dir = vaults();
+        let f = Fake::new();
+        let r = go_dated(&dir, Some(2_000), 2_001, &f);
+        assert!(matches!(r, SendResult::NotReady { .. }), "{r:?}");
     }
 
     #[test]

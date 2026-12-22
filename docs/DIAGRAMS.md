@@ -152,6 +152,7 @@ stateDiagram-v2
   Awaiting --> Refused: refusal makes quorum unreachable
   Awaiting --> Expired: past the expiry window
   Ready --> Sent: sign (FROST) and broadcast
+  Ready --> Expired: past the expiry window, unless a send is on record
   Ready --> Refused: refusal before send
   Refused --> [*]
   Expired --> [*]

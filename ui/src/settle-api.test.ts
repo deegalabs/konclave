@@ -68,6 +68,9 @@ describe('one place words what a check found', () => {
     const past = { state: 'ready', expiry_unix: 1 } as never
     expect(settledNoteOf({}, past).key).toBe('proposal.settledPastDeadline')
     expect(settledNoteOf({}, past, false).key).toBe('proposal.settledPastDeadline')
+    const expired = { state: 'expired', expiry_unix: 1 } as never
+    expect(settledNoteOf({}, expired).key).toBe('proposal.settledPastDeadline')
+    expect(settledNoteOf({}, expired, false).key).toBe('proposal.settledPastDeadline')
     for (const k of ['proposal.settledClosed', 'proposal.settledPastDeadline', 'proposal.checkNetworkMeans']) {
       expect(en[k], k).not.toMatch(/send it again/i)
     }
