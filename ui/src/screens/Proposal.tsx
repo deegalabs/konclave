@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SkeletonDetail } from '../skeleton'
 import ReadState from '../ReadState'
 import type { ReadFailureInfo } from '../read-failure'
@@ -8,7 +8,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { Secret, SentenceWithSecret, SECRET_MARK, Dialog } from '../components'
 import { PageHeader } from '../page'
 import { Identicon, seedForName } from '../avatar'
-import { fmtZecExact, fmtDateTime, expiryLabel } from '../format'
+import { explorerTxUrl, fmtZecExact, fmtDateTime, expiryLabel } from '../format'
 import CopyButton from '../CopyButton'
 import { settlementOf, isConfirmed } from '../settlement'
 import { estimatorOf, useFeeEstimate } from '../fee-estimate'
@@ -17,7 +17,7 @@ import { useT, useTr, useI18n } from '../i18n'
 import { useToast } from '../toast'
 import {
   getProposalDetail, proposalReadFailure, getProposals, getVault, voteProposal, sendProposal, shortAddr, humanError, getBalance, vaultRefusalText,
-  readTransactions, IS_NET, mySeat, ACTING_KEYS, type Proposal, type PayrollLine, type WalletTx, type Book,
+  readTransactions, IS_NET, mySeat, ACTING_KEYS, SEND_UNCLEAR, type Proposal, type PayrollLine, type WalletTx, type Book,
 } from '../api'
 import { getSelectedVault, pinnedAnswer } from '../shown-vault'
 import { useVaultReadable } from '../vault-readable'
@@ -80,6 +80,11 @@ export default function Proposal() {
   const [book, setBook] = useState<Book | undefined>(undefined)
   const unusual = useUnusual(readable ? p : null, lines, book)
 
+  // Set once this screen has seen its payment leave: a read that started before the send, or a
+  // record the bridge could not write, never shows it as sendable again here. Every read of the
+  // proposal goes through `mayReplace`, the first load and the poll alike.
+  const wentOut = useRef(false)
+  const mayReplace = (q: { state: string } | null | undefined) => !wentOut.current || (!!q && ['sent', 'confirmed'].includes(q.state))
   useEffect(() => {
     if (!readable) return
     let on = true
@@ -101,7 +106,7 @@ export default function Proposal() {
       // note's own read.
       let opened: Book | undefined
       try { opened = detail?.book?.() } catch { opened = undefined }
-      if (on) {
+      if (on && mayReplace(detail?.proposal)) {
         setBook(opened)
         setPid(id ?? null)
         setP(detail?.proposal ?? null)
@@ -130,7 +135,7 @@ export default function Proposal() {
     if (busy || sending) return
     void (async () => {
       const detail = pid ? await getProposalDetail(pid) : null
-      if (detail?.proposal) { setP(detail.proposal); setLines(detail.lines ?? []) }
+      if (detail?.proposal && mayReplace(detail.proposal)) { setP(detail.proposal); setLines(detail.lines ?? []) }
     })()
   }, 8000, !!pid && !terminal)
 
@@ -190,12 +195,30 @@ export default function Proposal() {
     setError(null); setDryOk(null); setSending(dryRun ? 'dry' : 'real')
     const res = await sendProposal(p.id, dryRun)
     setSending(null)
-    if (!res.ok) { setError(humanError(t, res.error, res.detail)); return }
-    if (res.dryRun) {
-      setDryOk(res.sighash ?? t('proposal.validSignature'))
-    } else if (res.proposal) {
-      setP(res.proposal) // now Sent, carries the txid
+    if (!res.ok) {
+      // #1053: a line is named only if the proposal has it.
+      // The plan this page shows, read the one way (`readPlan`); no plan names no line.
+      const shown = readPlan(p.id, p, { proposal: p, lines })
+      const expired = res.expired && { refusal: res.expired, lines: shown?.kind === 'payroll' ? shown.lines.length : 0 }
+      setError(humanError(t, res.error, res.detail, undefined, expired))
+      return
     }
+    // What was asked decides a dry run. A real send answered as a dry run is not known to have
+    // left or to have stayed, so it is said as unclear, never as a practice run.
+    if (dryRun) {
+      setDryOk(res.sighash ?? t('proposal.validSignature'))
+      return
+    }
+    if (res.dryRun) { setError(humanError(t, SEND_UNCLEAR)); return }
+    // The bridge answered 200: the payment went out. A proposal it could not mark sent still reads
+    // as it did, so the txid alone decides that this one is sent, and the missing record is said.
+    const recorded = !!res.proposal && (res.proposal.state === 'sent' || res.proposal.state === 'confirmed')
+    const txid = res.txid?.trim() || (recorded ? res.proposal?.txid ?? undefined : undefined)
+    if (recorded && !res.recordError) { wentOut.current = true; setP(res.proposal!); return }
+    if (!txid) { setError(humanError(t, SEND_UNCLEAR)); return }
+    wentOut.current = true
+    setP({ ...(res.proposal ?? p), state: res.proposal?.state === 'confirmed' ? 'confirmed' : 'sent', txid })
+    setError(t('proposal.sentNotRecorded'))
   }
 
   if (loading) {
@@ -481,7 +504,7 @@ export default function Proposal() {
               <div className="p-meta mt">
                 <div>{t('proposal.txid')}</div>
                 <div className="mt-xs"><code>{p.txid}</code></div>
-                <div className="mt-xs"><a className="link" href={`https://mainnet.zcashexplorer.app/transactions/${p.txid}`} target="_blank" rel="noreferrer">{t('proposal.viewExplorer')}</a></div>
+                <div className="mt-xs"><a className="link" href={explorerTxUrl(p.txid)} target="_blank" rel="noreferrer">{t('proposal.viewExplorer')}</a></div>
                 {/* The signing evidence that produced this txid lives one screen away; point at it. */}
                 <div className="mt-xs"><Link className="link" to="/activity" state={{ tab: 'evidence', txid: p.txid }}>{t('proposal.viewEvidence')}</Link></div>
               </div>

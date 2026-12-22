@@ -2,7 +2,7 @@
 // nothing else, kept in clear: the reminder must read it while the vault is locked. It is never sent
 // anywhere, and removing the vault from the device removes it (VAULT_KEYS).
 import type { BackupCheck, BackupProblem } from './backup-check'
-import { vaultKey } from './vault-local'
+import { vaultKey, type Kept } from './vault-local'
 
 type Opened = Extract<BackupCheck, { opens: true }>
 
@@ -24,7 +24,9 @@ export function backupPassed(c: BackupCheck, secured: boolean): boolean {
   return c.opens && backupVerdict(c, secured) === 'passed'
 }
 
-export function recordBackupChecked(vaultId: string, at: number = Date.now()): void {
+/** `kept` is taken before the check began: a vault removed meanwhile gets no date back (#1358). */
+export function recordBackupChecked(vaultId: string, kept: Kept, at: number = Date.now()): void {
+  if (!kept()) return
   try { localStorage.setItem(vaultKey('checked', vaultId), String(at)) } catch { /* storage unavailable */ }
 }
 

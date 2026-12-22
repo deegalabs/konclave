@@ -7,6 +7,7 @@ import { Dialog, PassphraseField, VaultPassForm } from '../components'
 import { useT, type TFn } from '../i18n'
 import { checkBackup, type BackupCheck } from '../backup-check'
 import { PROBLEM_KEY, VERDICT_KEY, backupPassed, backupVerdict, recordBackupChecked } from '../backup-checked'
+import { whileKept } from '../vault-local'
 import { StorageError, storageErrorKey } from '../storage-errors'
 
 /** The answer as sentences, the verdict first and then what the file holds. `warn` marks what needs acting on. */
@@ -54,10 +55,12 @@ export function BackupCheckDialog({ vaultId, secured, onClose }: {
   async function run() {
     if (!file || !pass || busy) return
     setBusy(true); setResult(null); setReadErr(false); setRuns((n) => n + 1)
+    // Taken before the waits, read at the write: a vault removed meanwhile gets no date back (#1358).
+    const kept = whileKept(vaultId)
     try {
       const raw = await file.text()
       const c = await checkBackup(raw, pass, vaultId)
-      if (backupPassed(c, secured)) recordBackupChecked(vaultId)
+      if (backupPassed(c, secured)) recordBackupChecked(vaultId, kept)
       setResult(c)
       // The passphrase is not kept once it has been used, unless it is the one to type again.
       if (!(c.opens === false && c.refusal === 'wrong-passphrase')) setPass('')

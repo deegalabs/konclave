@@ -51,6 +51,9 @@ describe('the WASM is initialised in one place', () => {
     // test helper, so the exemption holds only while nothing but tests import it.
     const offenders = sources(SRC)
       .filter((p) => !p.endsWith('test-wasm.ts'))
+      // The vitest setup file (vite.config.ts `test.setupFiles`) runs only under the test runner; the
+      // app build never reaches it. The name is matched exactly, so no other file inherits this.
+      .filter((p) => relative(SRC, p) !== join('test-setup', 'wasm.ts'))
       .filter((p) => TEST_WASM_IMPORT.test(codeAt(p)))
       .map((p) => relative(SRC, p))
     expect(offenders, `app code imports test-wasm: ${offenders.join(', ')}`).toEqual([])

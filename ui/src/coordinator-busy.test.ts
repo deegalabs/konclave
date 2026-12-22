@@ -113,7 +113,7 @@ describe('a send answered busy keeps consent and retries the same request', () =
     const end = readReply(r)
     expect(end).toEqual({ kind: 'busy' })
     const t = (k: string) => k
-    expect(panelStep(end, t)).toEqual({ do: 'busy' })
+    expect(panelStep(end, t, 0)).toEqual({ do: 'busy' })
   })
 
   it('the 409 "held" answer is unchanged', async () => {

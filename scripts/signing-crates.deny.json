@@ -1,15 +1,67 @@
 {
-  "_comment": "Crates and crate features that give code a network or HTTP channel. scripts/check-crate-deps.mjs fails if any of them is in the resolved normal dependency graph of a crate in `guarded`, on any target and with every feature on. A package that does not come from crates.io (a path or git dependency) is refused unless `paths` lists it for that crate: a crate in this repository can open sockets with no dependency at all (konclave-http does). The check and its test both read this file, so the list exists once. Adding a crate to `guarded` or removing a name from either list is a review, see .github/CODEOWNERS.",
+  "_comment": "Crates and crate features that give code a network or HTTP channel. scripts/check-crate-deps.mjs fails if any of them is in the resolved normal dependency graph of a crate in `guarded`, on any target and with every feature on. A package that does not come from crates.io (a path or git dependency) is refused unless `paths` lists it for that crate, a path dependency by name and a git dependency only as { name, git, rev } with its exact URL and full rev: a crate in this repository can open sockets with no dependency at all (konclave-http does). The check and its test both read this file, so the list exists once. Adding a crate to `guarded` or removing a name from either list is a review, see .github/CODEOWNERS.",
   "guarded": [
     "konclave-seal",
     "konclave-wasm",
     "xwing-box"
   ],
   "paths": {
-    "konclave-seal": [],
+    "konclave-seal": [
+      "xwing-box",
+      {
+        "name": "f4jumble",
+        "git": "https://github.com/zcash/librustzcash",
+        "rev": "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+      },
+      {
+        "name": "pczt",
+        "git": "https://github.com/zcash/librustzcash",
+        "rev": "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+      },
+      {
+        "name": "zcash_address",
+        "git": "https://github.com/zcash/librustzcash",
+        "rev": "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+      },
+      {
+        "name": "zcash_encoding",
+        "git": "https://github.com/zcash/librustzcash",
+        "rev": "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+      },
+      {
+        "name": "zcash_protocol",
+        "git": "https://github.com/zcash/librustzcash",
+        "rev": "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+      }
+    ],
     "konclave-wasm": [
       "konclave-seal",
-      "xwing-box"
+      "xwing-box",
+      {
+        "name": "f4jumble",
+        "git": "https://github.com/zcash/librustzcash",
+        "rev": "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+      },
+      {
+        "name": "pczt",
+        "git": "https://github.com/zcash/librustzcash",
+        "rev": "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+      },
+      {
+        "name": "zcash_address",
+        "git": "https://github.com/zcash/librustzcash",
+        "rev": "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+      },
+      {
+        "name": "zcash_encoding",
+        "git": "https://github.com/zcash/librustzcash",
+        "rev": "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+      },
+      {
+        "name": "zcash_protocol",
+        "git": "https://github.com/zcash/librustzcash",
+        "rev": "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
+      }
     ],
     "xwing-box": []
   },

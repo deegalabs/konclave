@@ -42,14 +42,14 @@ describe('an upgrade refusal is decided by its reason', () => {
       answer = { status: 409, body: { error: TEXT, reason } }
       const end = readReply(await send())
       expect(end).toMatchObject({ kind: 'not-sent', why: 'error', epoch: { reason } })
-      expect(panelStep(end, t)).toEqual({ do: 'fail', text: key, raw: TEXT })
+      expect(panelStep(end, t, 0)).toEqual({ do: 'fail', text: key, raw: TEXT })
     })
   }
 
   it('the block the funds are held until comes from held_until, not from the text', async () => {
     answer = { status: 409, body: { error: TEXT, reason: 'needs_new_signature', held_until: 3534560 } }
     const end = readReply(await send())
-    expect(panelStep(end, t)).toEqual({ do: 'fail', text: 'error.fundsHeldUntil {"height":3534560}', raw: TEXT })
+    expect(panelStep(end, t, 0)).toEqual({ do: 'fail', text: 'error.fundsHeldUntil {"height":3534560}', raw: TEXT })
   })
 
   it('with the reason dropped, the screen does NOT read the English text as an upgrade ending', async () => {
@@ -57,11 +57,12 @@ describe('an upgrade refusal is decided by its reason', () => {
       'this payment needs a new signature: the network upgraded before it was mined',
       'the network is upgrading; this payment can be sent once the upgrade block is mined',
       'the network is upgrading; payments are paused and resume once the coordinator is updated for it',
+      'the network is about to upgrade; payments are paused until just before the upgrade block',
     ]) {
       answer = { status: 409, body: { error: text } }
       const end = readReply(await send())
       expect(end).toEqual({ kind: 'not-sent', why: 'error', raw: text })
-      const step = panelStep(end, t)
+      const step = panelStep(end, t, 0)
       expect(step.do === 'fail' && step.text.startsWith('error.upgrade'), text).toBe(false)
       expect(step.do === 'fail' && step.text === 'error.needsNewSignature', text).toBe(false)
     }
@@ -75,14 +76,14 @@ describe('an upgrade refusal is decided by its reason', () => {
   it('/net words each in both languages from the dictionaries, never the raw English', async () => {
     for (const [reason, key] of cases) {
       answer = { status: 409, body: { error: TEXT, reason } }
-      const said = netReplyText(readReply(await send()))
+      const said = netReplyText(readReply(await send()), 0)
       expect(said.en, reason).toBe(en[key])
       expect(said.pt, reason).toBe(ptBR[key])
       expect(said.en + said.pt).not.toContain(TEXT)
       expect(said.stop).toBe(true)
     }
     answer = { status: 409, body: { error: TEXT, reason: 'needs_new_signature', held_until: 3534560 } }
-    const said = netReplyText(readReply(await send()))
+    const said = netReplyText(readReply(await send()), 0)
     expect(said.en).toContain('3534560')
     expect(said.pt).toContain('3534560')
   })

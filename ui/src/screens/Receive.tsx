@@ -6,17 +6,19 @@ import { useToast } from '../toast'
 import { SkeletonDetail, SkeletonQr, SkeletonRows } from '../skeleton'
 import { useVaultHistory } from '../useVaultHistory'
 import encodeQR from '@paulmillr/qr'
-import { getVault, getLedger, shortAddr, IS_NET, type Vault } from '../api'
+import { getVault, getLedger, shortAddr, type Vault } from '../api'
 import { useI18n, useT, useTr } from '../i18n'
 import { PageHeader } from '../page'
 import { BannerWarn } from '../components'
+import { TestAmountsNotice, isTestnetVault } from '../TestAmounts'
 import ReadState from '../ReadState'
 import { getSelectedVault } from '../api'
 import { lastReadFailure } from '../read-failure'
 import '../receive.css'
-import { historyReadKind, isHistoryAnswer } from '../useVaultBalance'
+import { historyReadKind, isHistoryAnswer, useVaultBalance } from '../useVaultBalance'
+import { depositStatus, DEPOSIT_STATUS_KEY, type DepositStatus } from '../deposit-status'
 import { useVaultReadable } from '../vault-readable'
-import { amountAmbiguous, fmtZecExact, typedAmountZat } from '../format'
+import { amountAmbiguous, explorerTxUrl, fmtZecExact, typedAmountZat } from '../format'
 import { copyText } from '../clipboard'
 
 // "Add funds" is the easy side of a vault: receiving needs no key and no signature. The vault
@@ -46,6 +48,31 @@ export function AddressNotice({ differs, missing, gate, id }: { differs: boolean
   if (!differs) return null
   return <BannerWarn id={id} className="rcv-warn">{tr('receive.addressDiffers')}</BannerWarn>
 }
+
+/** The answer to "did it arrive, and can I use it?", above the QR (#310). Nothing until there is
+ *  something to say. The visible sentence is not a live region: while money confirms it changes with
+ *  every block, and would be read out up to ten times while the member reads the address (the same
+ *  decision as `HistoryStatus`). `StatusLive` holds the state's sentence without the count. */
+function StatusBand({ status }: { status: DepositStatus }) {
+  const t = useT()
+  if (status.kind === 'unknown') return null
+  const text = status.kind === 'confirming' && status.confirmations !== null
+    ? t(DEPOSIT_STATUS_KEY.confirming, { n: status.confirmations, of: status.needed })
+    : t(stateKeyOf(status))
+  return <p className={`rcv-status ${status.kind}`}>{text}</p>
+}
+
+/** The state's sentence without the count, so it speaks only when the state changes. It is the
+ *  first child of `<main>` in both of the screen's returns, so it is mounted empty from the first
+ *  render and stays one node when the vault answers: on the web the history and the balance can
+ *  answer first, and a region that appears already holding its sentence is not read out (#1333). */
+function StatusLive({ status }: { status: DepositStatus }) {
+  const t = useT()
+  return <p className="visually-hidden" role="status">{status.kind === 'unknown' ? '' : t(stateKeyOf(status))}</p>
+}
+
+const stateKeyOf = (status: Exclude<DepositStatus, { kind: 'unknown' }>) =>
+  status.kind === 'confirming' ? DEPOSIT_STATUS_KEY.confirmingUncounted : DEPOSIT_STATUS_KEY[status.kind]
 
 /** Whether the on-chain history is being read right now, and when it last answered. The list fills in
  *  from the coordinator's sync, which can take a while, so without this an empty list read as an
@@ -93,8 +120,8 @@ export default function Receive() {
   // #313: said only after the clipboard confirmed the write; a refusal is said instead.
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [copyErr, setCopyErr] = useState(false)
-  // The vault's full on-chain record since creation (browser-native path). Loaded once; the txids
-  // link to a block explorer where the amounts are visible (per-tx amount/direction is a follow-up).
+  // The vault's full on-chain record since creation, on both paths. The txids link to a block
+  // explorer, which shows that a transaction exists and its block, not a shielded payment's amount.
   const [txLoaded, setTxLoaded] = useState(false)
   // A history read in flight (the first one and every refresh), and the time the last one answered.
   const [checking, setChecking] = useState(false)
@@ -104,7 +131,9 @@ export default function Receive() {
   // The vault's OWN broadcast txids (from the ledger). A history tx whose id is in here is a SENT
   // (outgoing) payment this vault made; anything else is a RECEIVED deposit. This gives direction
   // client-side, without needing the tool's per-tx amount/direction fields (#125 v2 slice).
-  const [sentIds, setSentIds] = useState<Set<string>>(new Set())
+  // `null` until the ledger answers: before that no row can be told from the vault's own payment,
+  // and the status band gives no count (#1333 review).
+  const [sentIds, setSentIds] = useState<Set<string> | null>(null)
 
   // One read for the first load and for every retry (two copies of it drift).
   const loadVault = async (first: boolean) => {
@@ -147,6 +176,11 @@ export default function Receive() {
     },
   })
 
+  // How far money coming in has got, the band above the QR (#310): one state, from the history above,
+  // the balance and the chain tip.
+  const { bal } = useVaultBalance({ enabled: readable })
+  const status = depositStatus(bal, txs, sentIds)
+
   const address = vault?.orchard_address ?? ''
   // Each control that hands the address on carries the warning, so a screen reader that missed the
   // one announcement hears it again on the control it is about to use.
@@ -187,6 +221,7 @@ export default function Receive() {
   if (!vault) {
     return (
       <main className="page">
+        <StatusLive status={status} />
         <PageHeader title={t('receive.title')} />
         {!loaded ? <div className="rcv-grid"><SkeletonQr /><SkeletonDetail rows={3} status={false} /></div> : unread
           ? <ReadState title={t('receive.unreadTitle')} failure={unread} attempt={attempt} busy={retrying} onRetry={() => void retryVault()} holds={t('receive.holds')} />
@@ -197,6 +232,7 @@ export default function Receive() {
 
   return (
     <main className="page rcv">
+      <StatusLive status={status} />
       {/* Without an address, the lead's "send ZEC to the vault's address" has nothing to point at. */}
       <PageHeader title={t('receive.title')} subtitle={address ? t('receive.lead') : undefined} />
 
@@ -211,6 +247,10 @@ export default function Receive() {
       {compareErr && (
         <p className="unlock-err" role="alert">{compareErr}</p>
       )}
+
+      <StatusBand status={status} />
+      {/* Test amounts only (TestAmounts.tsx): whoever funds the vault may never have ticked the box. */}
+      {!isTestnetVault(vault) && <TestAmountsNotice />}
 
       {address && (
       <div className="rcv-grid">
@@ -258,40 +298,38 @@ export default function Receive() {
 
       {address && <p className="rcv-note">{t('receive.note')}</p>}
 
-      {/* On-chain history: every transaction this vault recorded since creation. Browser-native
-          only (the bridge/desktop path is a follow-up); each row links to a block explorer. */}
-      {IS_NET && (
-        <section className="rcv-history">
-          <div className="rcv-hist-head">
-            <span className="klab">{t('receive.historyTitle')}</span>
-            {txLoaded && <HistoryStatus checking={checking} checkedAt={checkedAt} failed={failed} />}
+      {/* On-chain history: every transaction this vault recorded since creation, on both paths
+          (`readTransactions`, #211; #310); each row links to a block explorer. */}
+      <section className="rcv-history">
+        <div className="rcv-hist-head">
+          <span className="klab">{t('receive.historyTitle')}</span>
+          {txLoaded && <HistoryStatus checking={checking} checkedAt={checkedAt} failed={failed} />}
+        </div>
+        {!txLoaded ? (
+          failed && !checking ? <p className="rcv-note">{t('receive.historyUnreadable')}</p> : <SkeletonRows n={3} compact />
+        ) : !txs || txs.length === 0 ? (
+          <p className="rcv-note">{t('receive.historyEmpty')}</p>
+        ) : (
+          <div className="rcv-hist-list">
+            {txs.map((x) => {
+              const sent = sentIds?.has(x.txid) ?? false
+              return (
+                <div className="rcv-hist-row" key={x.txid}>
+                  <span className={'rcv-hist-dir ' + (sent ? 'out' : 'in')}>
+                    {sent ? t('receive.txSent') : t('receive.txReceived')}
+                  </span>
+                  <code className="rcv-hist-txid mono">{shortAddr(x.txid, 10, 8)}</code>
+                  <span className={'rcv-hist-state' + (x.mined_height ? ' ok' : '')}>
+                    {x.mined_height ? t('receive.txConfirmed', { h: x.mined_height }) : t('receive.txPending')}
+                  </span>
+                  <a className="link" href={explorerTxUrl(x.txid)} target="_blank" rel="noreferrer">{t('receive.viewTx')} ↗</a>
+                </div>
+              )
+            })}
           </div>
-          {!txLoaded ? (
-            failed && !checking ? <p className="rcv-note">{t('receive.historyUnreadable')}</p> : <SkeletonRows n={3} compact />
-          ) : !txs || txs.length === 0 ? (
-            <p className="rcv-note">{t('receive.historyEmpty')}</p>
-          ) : (
-            <div className="rcv-hist-list">
-              {txs.map((x) => {
-                const sent = sentIds.has(x.txid)
-                return (
-                  <div className="rcv-hist-row" key={x.txid}>
-                    <span className={'rcv-hist-dir ' + (sent ? 'out' : 'in')}>
-                      {sent ? t('receive.txSent') : t('receive.txReceived')}
-                    </span>
-                    <code className="rcv-hist-txid mono">{shortAddr(x.txid, 10, 8)}</code>
-                    <span className={'rcv-hist-state' + (x.mined_height ? ' ok' : '')}>
-                      {x.mined_height ? t('receive.txConfirmed', { h: x.mined_height }) : t('receive.txPending')}
-                    </span>
-                    <a className="link" href={`https://mainnet.zcashexplorer.app/transactions/${x.txid}`} target="_blank" rel="noreferrer">{t('receive.viewTx')} ↗</a>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-          <p className="rcv-note dim">{tr('receive.historyNote')}</p>
-        </section>
-      )}
+        )}
+        <p className="rcv-note dim">{tr('receive.historyNote')}</p>
+      </section>
     </main>
   )
 }

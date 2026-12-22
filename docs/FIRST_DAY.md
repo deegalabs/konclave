@@ -19,7 +19,7 @@ group signs is only as safe as our hosted coordinator. Do not keep significant f
 
 Do these five things while everyone who created the vault is still together.
 
-1. **Compare the fingerprint.** Every member should see the same short code. If one person's code
+1. **Compare the vault fingerprint.** Every member should see the same short code. If one person's code
    differs, that person is not in this vault. The code confirms you are all in the same vault, not
    who each member is, so also check with each person that they joined, and that the vault has as
    many members as there are people. You can find the code again in Settings.
@@ -49,8 +49,9 @@ Do these five things while everyone who created the vault is still together.
    for someone else. Know who the members are and how to reach them, because a payment needs enough
    of them at the same time (section 3).
 
-If someone in the group is comfortable with a terminal, they can check that a backup is complete
-without Konclave: `node scripts/open-export.mjs <file>` (it needs Node.js and a copy of that one
+To check a backup, open **Settings > Keys and spare copy > Check a backup**: it opens the file with
+its passphrase, on that device, and says whether it would restore the vault. If someone in the group
+is comfortable with a terminal, they can also check it without Konclave: `node scripts/open-export.mjs <file>` (it needs Node.js and a copy of that one
 script file) asks for the passphrase and says whether the viewing key and the scan block are inside
 ([RECOVERY.md](RECOVERY.md#opening-an-export-without-konclave)).
 

@@ -34,8 +34,8 @@ import {
 import { fmtZecExact, zatToZec, parseZecToZat } from './format'
 import type { FailureCode } from './background-session'
 import { listVaults, updateVaultMeta, recordChangeReceiver, vaultIsFinished } from './storage'
-import { readLocal, updateLocal, discardUnreadable, REFUSE } from './vault-local'
-import { getUnlockedShare, setUnlockedShare } from './session'
+import { readLocal, updateLocal, discardUnreadable, REFUSE, whileKept } from './vault-local'
+import { getUnlockedShare, rewriteUnlockedShare } from './session'
 import { signGovernanceWrite, type WriteProof } from './device-key'
 import { ensureWasm } from './wasm-ready'
 import { decodeBundle } from './signing'
@@ -192,12 +192,20 @@ function postHeaders(): Record<string, string> {
 
 // Which vault the UI is inside, and the guard a screen asks before it acts: `shown-vault.ts`.
 export { setSelectedVault, getSelectedVault, clearSelectedVault, shownVault, vaultQuery } from './shown-vault'
+import { destinationCode, destinationRefusalKey, isRefusalCode, type AddressRefusal } from './destination'
+import { DESTINATION_EXPIRED, destinationExpiredOf, destinationExpiredText, type DestinationExpired } from './destination-expired'
 import { getSelectedVault, refusalError, refusalFromError, refusalKey, shownVault, vaultQuery } from './shown-vault'
 const refusedVault = (s: { gone?: true }): CreateResult => ({ ok: false, error: refusalError(s) })
 /** The sentence for a refused write that names no payment (a person, a vote, a name); null for any other error. */
 export function vaultRefusalText(t: TFn, error: string | undefined): string | null {
   const r = refusalFromError(error)
   return r ? t(refusalKey(r, 'settings')) : null
+}
+
+/** What a stopped write to this device's people list says: a refusal first, then a removal of the
+ *  vault while the write was under way, else null so the screen keeps its own sentence. */
+export function vaultWriteStopText(t: TFn, error: string | undefined): string | null {
+  return vaultRefusalText(t, error) ?? (error === 'storage removed' ? t('error.storageRemoved') : null)
 }
 
 /** Append `?vault=<selected>` to a path when a vault is selected. */
@@ -391,16 +399,19 @@ export async function getProposals(): Promise<Proposal[] | null> {
   if (NET) {
     const id = getSelectedVault()
     if (!id) return null
+    const kept = whileKept(id) // taken before the read: a vault removed during it is not written back
     const ps = await netListProposals(id)
+    await ensureWasm() // is_public is the verdict's, read from the wasm (#1187)
     const mapped = ps ? ps.map(mapNetProposal) : null
-    rememberProposals(id, mapped) // what the vault list shows as the vault's situation
+    rememberProposals(id, mapped, kept) // what the vault list shows as the vault's situation
     return mapped
   }
   // The vault is named before the request: the selection may change while it is in flight.
   const sel = getSelectedVault()
+  const kept = sel ? whileKept(sel) : null
   const r = await getJson<{ proposals: Proposal[] }>(withVault('/api/proposals'))
   const list = r?.proposals ?? null
-  if (sel) rememberProposals(sel, list)
+  if (sel && kept) rememberProposals(sel, list, kept)
   return list
 }
 
@@ -413,13 +424,14 @@ export async function readBalance(
   if (NET) {
     const id = vaultId ?? getSelectedVault()
     if (!id) return null
+    const kept = whileKept(id)
     const b = await netVaultBalance(id)
     if (b === WALLET_BUSY) return b
     if (!b) return null
     // Since NU6.3 the spendable funds live in the Ironwood pool. Use the helper's combined
     // shielded_spendable_zat (Orchard + Ironwood); fall back to orchard-only for an older helper.
     const spendable = b.shielded_spendable_zat ?? b.orchard_spendable_zat
-    rememberBalance(id, { total_zat: b.total_zat, spendable_zat: spendable }) // for the vault list
+    rememberBalance(id, { total_zat: b.total_zat, spendable_zat: spendable }, kept) // for the vault list
     return {
       configured: true,
       total_zat: b.total_zat,
@@ -436,8 +448,9 @@ export async function readBalance(
   }
   // The vault is named before the request: the selection may change while it is in flight.
   const sel = vaultId ?? getSelectedVault()
+  const kept = sel ? whileKept(sel) : null
   const bal = await getJson<Balance>(vaultId ? vaultQuery('/api/balance', vaultId) : withVault('/api/balance'))
-  if (sel) rememberBalance(sel, bal)
+  if (sel && kept) rememberBalance(sel, bal, kept)
   return bal
 }
 
@@ -464,7 +477,7 @@ export type NewProposal = {
 
 export type CreateResult =
   | { ok: true; proposal: Proposal }
-  | { ok: false; error: string; detail?: string; tooLarge?: TooLarge }
+  | { ok: false; error: string; detail?: string; tooLarge?: TooLarge; expired?: DestinationExpired }
 
 /** POST a new payment proposal. Returns a typed success or a readable error. */
 /** The #288 proof for a governance write, when this device can make one.
@@ -569,6 +582,11 @@ export function proposalFailure(f: HelperPostFailure | null): CreateResult & { o
   if (f?.status === 400 && f.code === SEAT_REQUIRED) return { ok: false, error: 'seat required' }
   // #821: too large to sign. The two counts travel with it, since the message is made of them.
   if (f?.tooLarge) return { ok: false, error: f.error ?? TOO_MANY_ACTIONS, tooLarge: f.tooLarge }
+  // #1053: the library refused an address for its expiry. Worded from which way and which line.
+  if (f?.expired) return { ok: false, error: DESTINATION_EXPIRED, detail: f.error, expired: f.expired }
+  // #1187: a refused destination travels as its case, which `humanError` words by code. The
+  // coordinator's sentence stays as the detail.
+  if (f?.reason && isDestinationReason(f.reason)) return { ok: false, error: f.reason, detail: f.error }
   // The coordinator's own sentence, which names the real cause. `humanError` translates the ones
   // it recognises and shows the rest verbatim, which is still better than a wrong translation.
   if (f?.error) return { ok: false, error: f.error }
@@ -598,6 +616,7 @@ export async function createProposal(vaultId: string, input: NewProposal): Promi
       // Bound to the proposer's name, which the helper checks against the signing seat (#288).
       proof: signed.proof,
     })
+    await ensureWasm()
     if (p) return { ok: true, proposal: mapNetProposal(p) }
     // EVERY failure used to be reported as `invalid address`, whatever went wrong: a locked device
     // that could not sign the write, a vault that could not afford the amount, a coordinator that
@@ -618,32 +637,57 @@ export async function createProposal(vaultId: string, input: NewProposal): Promi
     })
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
     if (res.status === 201) return { ok: true, proposal: data as unknown as Proposal }
-    return { ok: false, error: (data.error as string) ?? `HTTP ${res.status}`, detail: data.detail as string }
+    return bridgeFailure(data, res.status)
   } catch (e) {
     return { ok: false, error: 'no connection', detail: String(e) }
   }
 }
 
-/** Classify a destination the same way the backend does (drives the UI warnings). */
-export type AddressKind = 'unified' | 'sapling' | 'transparent' | 'unknown'
+/** What kind of destination an address is, from the seal's verdict (#1187), the one the coordinator
+ *  and the bridge read. `refused` is an address that decodes and that no vault can pay (another
+ *  network, a TEX or Sprout address, a unified address with no receiver the vault sends to);
+ *  `unknown` is not a Zcash address; `checking` is the reader not loaded yet. */
+export type AddressKind = 'unified' | 'sapling' | 'transparent' | 'refused' | 'unknown' | 'checking'
 export function classifyAddress(addr: string): AddressKind {
-  if (addr.startsWith('u1')) return 'unified'
-  if (addr.startsWith('zs')) return 'sapling'
-  if (addr.startsWith('t1') || addr.startsWith('t3')) return 'transparent'
-  return 'unknown'
+  const c = destinationCode(addr)
+  if (c === null) return 'checking'
+  if (c === 'shielded') return 'unified'
+  if (c === 'transparent') return 'transparent'
+  if (c === 'sapling_destination') return 'sapling'
+  if (c === 'invalid_address') return 'unknown'
+  return 'refused'
+}
+
+/** A refused answer of the local bridge. A refused destination travels as its case (#1187), which
+ *  `humanError` words by code, as it does the coordinator's; anything else keeps its error word. */
+export function bridgeFailure(data: Record<string, unknown>, status: number): { ok: false; error: string; detail?: string; expired?: DestinationExpired } {
+  // #1053: the bridge answers an expired destination as the coordinator does.
+  const expired = destinationExpiredOf(data)
+  if (expired) return { ok: false, error: DESTINATION_EXPIRED, detail: data.error as string, expired }
+  if (isDestinationReason(data.reason)) return { ok: false, error: data.reason, detail: data.detail as string }
+  return { ok: false, error: (data.error as string) ?? `HTTP ${status}`, detail: data.detail as string }
+}
+
+/** This device's reader of addresses is not loaded yet: nothing was decided about the address. */
+export const CHECKING_ADDRESS = 'checking address'
+
+/** The coordinator's code for a transparent-only destination it will not pay (`SendReject::reason`). */
+export const TRANSPARENT_DESTINATION = 'transparent_destination'
+/** A destination refusal's code, as the coordinator and the bridge send it in `reason`. */
+export function isDestinationReason(r: unknown): r is string {
+  return isRefusalCode(r) || r === TRANSPARENT_DESTINATION
 }
 
 /** Why the vault cannot pay this address, or null. ONE rule for the payment and the payroll line
- *  (#294), and it is the path's. The hosted coordinator pays only an address with an Orchard
- *  receiver (`payment_plan`, orchestrator/src/helper.rs), so on the web a transparent one is refused
- *  too; the local bridge pays a transparent one as a warned public payment (`is_payable`,
- *  orchestrator/src/server.rs). This reads the prefix only: the coordinator still decodes the whole
- *  address, and a u1 with no Orchard receiver is refused by it alone. With `isOwn`, the vault's own
- *  address is refused too (#691). */
-export function addressRefusal(addr: string, net: boolean = NET, isOwn?: (addr: string) => boolean): 'unknown' | 'sapling' | 'transparent' | 'own' | null {
-  const k = classifyAddress(addr)
-  if (k === 'unknown' || k === 'sapling') return k
-  if (k === 'transparent' && net) return k
+ *  (#294), read from the seal's verdict (#1187), so the screen refuses what the coordinator refuses
+ *  and by the same name. The hosted coordinator pays only an address with an Orchard receiver, so on
+ *  the web a transparent one is refused too; the local bridge pays a transparent one as a warned
+ *  public payment. With `isOwn`, the vault's own address is refused too (#691). */
+export function addressRefusal(addr: string, net: boolean = NET, isOwn?: (addr: string) => boolean): AddressRefusal | null {
+  const c = destinationCode(addr)
+  if (c === null) return 'checking'
+  if (c !== 'shielded' && c !== 'transparent') return c
+  if (c === 'transparent' && net) return 'transparent'
   // #691: the vault's own address, which the signing gate reads as change and refuses at the last
   // step. The test comes from `useOwnAddress` (own-address.ts), the gate's receivers and comparison.
   if (isOwn?.(addr)) return 'own'
@@ -705,12 +749,33 @@ export function tooLargeText(t: TFn, tl: TooLarge): string {
   return tl.plan === 'payroll' ? t('error.tooLargePayroll', vars) : t('error.tooLargePayment', vars)
 }
 
-export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: TooLarge): string {
+/** A real send whose answer never came back: it may have reached the network. */
+export const SEND_UNCLEAR = 'send unclear'
+
+/** An expired-address refusal with what the words need: how many lines the request had, and the
+ *  label of a line when the screen holds them. */
+export interface ExpiredRefusal {
+  refusal: DestinationExpired
+  lines: number
+  labelOf?: (line: number) => string | undefined
+}
+
+export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: TooLarge, expired?: ExpiredRefusal): string {
+  // Before every rule that reads the detail: a real send with no answer has its own wording.
+  if (error === SEND_UNCLEAR) return t('error.sendUnclear')
   // #821. Before every rule that reads text: the counts are the message, and its detail must never be
   // mistaken for another refusal.
   if (tooLarge) return tooLargeText(t, tooLarge)
+  // #1053. Before every rule that reads text: which way the address expired, and on which line.
+  if (expired) return destinationExpiredText(t, expired.refusal, expired.lines, expired.labelOf)
+  if (error === DESTINATION_EXPIRED) return t('error.destinationExpired')
   const refused = refusalFromError(error)
   if (refused) return t(refusalKey(refused, 'payment'))
+  // #1187: a refused destination, by the seal's code, before any rule that reads text. A valid
+  // address the vault cannot pay is never worded as an invalid one.
+  if (isRefusalCode(error)) return t(destinationRefusalKey(error, 'error'))
+  if (error === TRANSPARENT_DESTINATION) return t(destinationRefusalKey('transparent', 'error'))
+  if (error === CHECKING_ADDRESS) return t(destinationRefusalKey('checking', 'error'))
   // #591, #660: this device could not say whose name it proposes or votes under; the reason is the message.
   if (error === 'proposer unresolved' && detail && detail in ACTING_KEYS) return t(ACTING_KEYS[detail as keyof typeof ACTING_KEYS])
   if ((error ?? '').toLowerCase() === TOO_MANY_ACTIONS) return t('error.tooLarge')
@@ -778,6 +843,7 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   if (e === 'storage locked') return t('error.storageLocked')
   if (e === 'storage unreadable') return t('error.storageUnreadable')
   if (e === 'storage failed') return t('error.storageFailed')
+  if (e === 'storage removed') return t('error.storageRemoved')
   if (e === 'no destination') return t('error.noDestination')
   if (e === 'empty payroll' || has('payroll has no lines')) return t('error.emptyPayroll')
 
@@ -835,8 +901,7 @@ export async function renameSelf(
     // unlocked share's myName, so a stale name there makes it fail to light your seat (and fall back
     // to guessing the first seat). Patch it in place so presence stays correct after a rename.
     try {
-      const share = getUnlockedShare(id)
-      if (share && share.myName !== nm) setUnlockedShare(id, { ...share, myName: nm })
+      rewriteUnlockedShare(id, (s) => (s.myName === nm ? s : { ...s, myName: nm }))
     } catch { /* nothing unlocked this session - nothing to sync */ }
   }
   return res
@@ -856,8 +921,7 @@ export async function adoptSelfName(shown: string | null, name: string): Promise
   if (!nm) return { error: 'empty name' }
   try { await updateVaultMeta(id, { myName: nm }) } catch { /* record absent */ }
   try {
-    const share = getUnlockedShare(id)
-    if (share && share.myName !== nm) setUnlockedShare(id, { ...share, myName: nm })
+    rewriteUnlockedShare(id, (s) => (s.myName === nm ? s : { ...s, myName: nm }))
   } catch { /* nothing unlocked */ }
   return { ok: true }
 }
@@ -878,6 +942,7 @@ export async function getLedger(): Promise<Proposal[] | null> {
     const id = getSelectedVault()
     if (!id) return null
     const ps = await netListProposals(id)
+    await ensureWasm() // is_public is the verdict's, read from the wasm (#1187)
     return ps ? ps.map(mapNetProposal) : null
   }
   const r = await getJson<{ ledger: Proposal[] }>(withVault('/api/ledger'))
@@ -961,6 +1026,7 @@ export async function createPayroll(
     const signed = await proposeProof(id, who)
     if (!signed) return { ok: false, error: 'proposer unresolved', detail: 'locked' }
     const p = await netCreatePayroll({ vault: id, proposer: who.name, lines: mapped, title: description, proof: signed.proof })
+    await ensureWasm()
     if (p) return { ok: true, proposal: mapNetProposal(p) }
     // The third caller of the same defect. The vote was fixed in #509 and the payment after it;
     // the payroll went on reporting every failure as a bad address, a refused seat included.
@@ -974,7 +1040,7 @@ export async function createPayroll(
     })
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
     if (res.status === 201) return { ok: true, proposal: data.proposal as Proposal }
-    return { ok: false, error: (data.error as string) ?? `HTTP ${res.status}`, detail: data.detail as string }
+    return bridgeFailure(data, res.status)
   } catch (e) {
     return { ok: false, error: 'no connection', detail: String(e) }
   }
@@ -992,7 +1058,7 @@ export async function createVaultDkg(
     })
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
     if (res.status === 201) return { ok: true, vault: data.vault as Vault, passphrase: data.passphrase as string | undefined }
-    return { ok: false, error: (data.error as string) ?? `HTTP ${res.status}`, detail: data.detail as string }
+    return bridgeFailure(data, res.status)
   } catch (e) {
     return { ok: false, error: 'no connection', detail: String(e) }
   }
@@ -1094,7 +1160,12 @@ export async function addBeneficiary(
   if (NET) {
     const addr = address.trim()
     if (!name.trim() || !addr) return { ok: false, error: 'invalidAddress' }
-    if (classifyAddress(addr) === 'unknown') return { ok: false, error: 'invalidAddress' }
+    // #1187: by the verdict. What is not an address, or is one no vault can pay, is not saved as a payee;
+    // each says its own case. A Sapling or transparent one is saved, and refused where it is paid.
+    const c = destinationCode(addr)
+    if (c === 'invalid_address') return { ok: false, error: 'invalidAddress' }
+    if (c === null) return { ok: false, error: CHECKING_ADDRESS }
+    if (c !== 'shielded' && c !== 'transparent' && c !== 'sapling_destination') return { ok: false, error: c }
     const b: Beneficiary = {
       id: crypto.randomUUID(),
       name: name.trim(),
@@ -1104,7 +1175,7 @@ export async function addBeneficiary(
     }
     const w = await updateLocal(sv.id, 'benef', (cur) => appendPerson(cur, b))
     if (w === 'written') return { ok: true, beneficiary: b }
-    return { ok: false, error: w === 'locked' ? 'storage locked' : w === 'unreadable' ? 'storage unreadable' : 'storage failed' }
+    return { ok: false, error: w === 'locked' ? 'storage locked' : w === 'unreadable' ? 'storage unreadable' : w === 'removed' ? 'storage removed' : 'storage failed' }
   }
   try {
     const res = await fetch(`${BASE}${vaultQuery('/api/beneficiaries', sv.id)}`, {
@@ -1114,7 +1185,7 @@ export async function addBeneficiary(
     })
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
     if (res.status === 201) return { ok: true, beneficiary: data.beneficiary as Beneficiary }
-    return { ok: false, error: (data.error as string) ?? `HTTP ${res.status}`, detail: data.detail as string }
+    return bridgeFailure(data, res.status)
   } catch (e) {
     return { ok: false, error: 'no connection', detail: String(e) }
   }
@@ -1124,7 +1195,8 @@ export async function deleteBeneficiary(shown: string | null, id: string): Promi
   const sv = shownVault(shown)
   if (!sv.ok) return { ok: false, error: refusalError(sv) }
   if (NET) {
-    return (await updateLocal(sv.id, 'benef', (cur) => withoutPerson(cur, id))) === 'written' ? { ok: true } : { ok: false, error: 'not removed' }
+    const w = await updateLocal(sv.id, 'benef', (cur) => withoutPerson(cur, id))
+    return w === 'written' ? { ok: true } : { ok: false, error: w === 'removed' ? 'storage removed' : 'not removed' }
   }
   try {
     const res = await fetch(`${BASE}${vaultQuery(`/api/beneficiaries/${encodeURIComponent(id)}/delete`, sv.id)}`, { method: 'POST' })
@@ -1171,6 +1243,7 @@ export async function getBookWithLines(): Promise<Book | null> {
     if (!id) return null
     const ps = await netListProposals(id)
     if (!ps) return null
+    await ensureWasm()
     return bookFromNet(ps)
   }
   const history = await getLedger()
@@ -1217,6 +1290,7 @@ export async function getProposalDetail(
     const ps = await netListProposals(vid)
     const hp = ps?.find((x) => x.id === id)
     if (!ps || !hp) return null
+    await ensureWasm()
     return { proposal: mapNetProposal(hp), lines: netLines(hp), book: () => bookFromNet(ps) }
   }
   const r = await getJson<{ proposal: Proposal; lines: PayrollLine[] }>(`/api/proposals/${encodeURIComponent(id)}`)
@@ -1234,8 +1308,10 @@ export function proposalReadFailure(id: string | null): ReadFailureInfo | null {
 }
 
 export type SendResult =
-  | { ok: true; dryRun: boolean; txid?: string; sighash?: string; proposal?: Proposal }
-  | { ok: false; error: string; detail?: string }
+  /** `recordError`: the payment went out but the bridge could not record it, so `proposal` (when
+   *  present) still reads as it did before the send. */
+  | { ok: true; dryRun: boolean; txid?: string; sighash?: string; proposal?: Proposal; recordError?: string }
+  | { ok: false; error: string; detail?: string; expired?: DestinationExpired }
 
 /**
  * Run the FROST ceremony for a Ready proposal on the LOCAL BRIDGE. `dryRun` signs without
@@ -1255,16 +1331,18 @@ export async function sendProposal(id: string, dryRun: boolean): Promise<SendRes
       return {
         ok: true,
         dryRun: Boolean(data.dry_run),
-        txid: data.txid as string | undefined,
-        sighash: data.sighash as string | undefined,
+        txid: typeof data.txid === 'string' ? data.txid : undefined,
+        sighash: typeof data.sighash === 'string' ? data.sighash : undefined,
         proposal: data.proposal as Proposal | undefined,
+        ...(typeof data.record_error === 'string' && data.record_error ? { recordError: data.record_error } : {}),
       }
     }
-    return { ok: false, error: (data.error as string) ?? `HTTP ${res.status}`, detail: data.detail as string }
+    return bridgeFailure(data, res.status)
   } catch (e) {
-    // A network drop mid-broadcast must never dump a raw exception at the user. 'send failed'
-    // is matched by humanError -> a calm, human message; the raw cause stays in detail for logs.
-    return { ok: false, error: 'send failed', detail: String(e) }
+    // A network drop must never dump a raw exception at the user; the raw cause stays in detail for
+    // logs. A real send with no answer has its own wording; humanError reads 'send unclear' before
+    // any other rule.
+    return { ok: false, error: dryRun ? 'send failed' : SEND_UNCLEAR, detail: String(e) }
   }
 }
 
@@ -1314,6 +1392,7 @@ export async function voteProposal(
     const signed = await seatProof(vid, who, approve ? 'approve' : 'refuse', id)
     if (!signed) return { ok: false, error: 'proposer unresolved', detail: 'locked' }
     const p = await netVote(vid, id, member, approve, signed.proof)
+    await ensureWasm()
     if (p) return { ok: true, proposal: mapNetProposal(p) }
     return { ok: false, error: voteFailure(lastHelperPostFailure()) }
   }
@@ -1325,7 +1404,7 @@ export async function voteProposal(
     })
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
     if (res.ok) return { ok: true, proposal: data.proposal as Proposal }
-    return { ok: false, error: (data.error as string) ?? `HTTP ${res.status}`, detail: data.detail as string }
+    return bridgeFailure(data, res.status)
   } catch (e) {
     return { ok: false, error: 'no connection', detail: String(e) }
   }

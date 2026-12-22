@@ -1,0 +1,1 @@
+- **The signing panel checks its owner's approval once more before a signature leaves the device.** The full account is published with the disclosure of this fix.

@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
 import { denied, parseTree, readDeny, treeArgs } from '../../scripts/check-crate-deps.mjs'
 
-type Deny = { guarded: string[]; paths: Record<string, string[]>; crates: string[]; features: Record<string, string[]> }
+type Pinned = { name: string; git: string; rev: string }
+type Deny = { guarded: string[]; paths: Record<string, (string | Pinned)[]>; crates: string[]; features: Record<string, string[]> }
 const deny: Deny = readDeny()
 
 // Shaped like `cargo tree ... --format '{p}|{f}'` on konclave-seal, including a repeated `(*)` line.
@@ -66,5 +67,43 @@ describe('the crates that hold or touch the share carry no network client', () =
 
   it('a line in another format is an error, not a skipped line', () => {
     expect(() => parseTree('konclave-seal v0.1.0\n└── reqwest v0.12.0')).toThrow(/unexpected/)
+  })
+
+  describe('a git dependency is admitted only by its exact source, never by its name (plan C, A1)', () => {
+    const URL = 'https://github.com/zcash/librustzcash'
+    const REV = '39f34953b88c54302d71ee3a1aae5140a28f3bdd'
+    const pinned: Deny = { ...deny, paths: { ...deny.paths, 'konclave-seal': [{ name: 'pczt', git: URL, rev: REV }, 'local-only'] } }
+    const line = (src: string) => `${CLEAN}\npczt v0.10.0 (${src})|orchard`
+    const refused = ['konclave-seal: depends on pczt, which is not from crates.io and not in "paths"']
+
+    it('the pinned source holds', () => {
+      expect(denied('konclave-seal', parseTree(line(`${URL}?rev=${REV}#39f34953`)), pinned)).toEqual([])
+    })
+    it('the same name at another rev is refused', () => {
+      const other = '39f34953b88c54302d71ee3a1aae5140a28f3bde'
+      expect(denied('konclave-seal', parseTree(line(`${URL}?rev=${other}#39f34953`)), pinned)).toEqual(refused)
+      expect(denied('konclave-seal', parseTree(line(`${URL}?rev=${REV}#deadbeef`)), pinned)).toEqual(refused)
+      expect(denied('konclave-seal', parseTree(line(`${URL}?branch=main#39f34953`)), pinned)).toEqual(refused)
+      expect(denied('konclave-seal', parseTree(line(`${URL}#39f34953`)), pinned)).toEqual(refused)
+    })
+    it('the same name from another repository, or by path, is refused', () => {
+      expect(denied('konclave-seal', parseTree(line(`https://github.com/attacker/librustzcash?rev=${REV}#39f34953`)), pinned)).toEqual(refused)
+      expect(denied('konclave-seal', parseTree(line(`${URL}.evil?rev=${REV}#39f34953`)), pinned)).toEqual(refused)
+      expect(denied('konclave-seal', parseTree(line('/somewhere/pczt')), pinned)).toEqual(refused)
+    })
+    it('a name entry admits a path dependency but never a git one', () => {
+      const local = (src: string) => `${CLEAN}\nlocal-only v0.1.0 (${src})|`
+      expect(denied('konclave-seal', parseTree(local('/repo/local-only')), pinned)).toEqual([])
+      expect(denied('konclave-seal', parseTree(local(`${URL}?rev=${REV}#39f34953`)), pinned)).toEqual([
+        'konclave-seal: depends on local-only, which is not from crates.io and not in "paths"',
+      ])
+    })
+    it('a pinned entry must name a full 40-hex rev and a URL with no query', () => {
+      const bad = (e: unknown) => ({ ...deny, paths: { ...deny.paths, 'konclave-seal': [e] } })
+      expect(() => readDeny(undefined, bad({ name: 'pczt', git: URL, rev: '39f34953' }))).toThrow(/paths/)
+      expect(() => readDeny(undefined, bad({ name: 'pczt', git: `${URL}?rev=${REV}`, rev: REV }))).toThrow(/paths/)
+      expect(() => readDeny(undefined, bad({ name: 'pczt', rev: REV }))).toThrow(/paths/)
+      expect(readDeny(undefined, bad({ name: 'pczt', git: URL, rev: REV })).paths['konclave-seal']).toHaveLength(1)
+    })
   })
 })

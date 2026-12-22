@@ -88,7 +88,7 @@ pub struct SendConfig {
     /// never as a number: the builder reads the table.
     ///
     /// `serde(skip)`: only code sets it (`helper::send_config_for`), never a ceremony file. That is also
-    /// what makes `orchestrate_send` (the local bridge and the CLI, with no chain tip to guard against)
+    /// what makes `orchestrate_send_untracked` (the CLI, with no chain tip to guard against)
     /// legacy-only BY CONSTRUCTION: a config read from JSON always carries `false`.
     #[serde(skip)]
     pub zip2009_permitted: bool,
@@ -173,6 +173,52 @@ pub enum Funding {
     /// message it crosses as (#821). Refused here so that nobody approves a payment that cannot be
     /// sent, which is where it used to fail.
     TooLarge { actions: usize, max: usize },
+    /// The wallet library refused a line's address for its ZIP 316 expiry (#1053): expired, or it
+    /// expires before the transaction would. The library decides; this carries its answer.
+    DestinationExpired(DestinationExpired),
+}
+
+pub use konclave_seal::build_status::{DestinationExpired, Expiry};
+
+/// The library's expiry refusal of a line's address (#1053), if `e` is one. It takes BOTH the
+/// signer's status and the line it printed, so a signer from before the refusal had a form (status
+/// 1, a debug string) is never read as it, and neither is any other failure that happens to exit 4.
+pub fn destination_expired_of(e: &ToolError) -> Option<DestinationExpired> {
+    match e {
+        ToolError::NonZero {
+            code: Some(c),
+            stdout,
+            ..
+        } if *c == konclave_seal::build_status::BUILD_EXIT_DESTINATION_EXPIRED => {
+            DestinationExpired::from_stdout(stdout)
+        }
+        _ => None,
+    }
+}
+
+/// The answer to an expired destination, the same from the coordinator and the local bridge, at
+/// creation and at the send: a stable `reason`, which way it expired, and for a payroll the line
+/// (counted from 1, as the screen numbers them). The app words it from those; `error` is for a
+/// reader of the reply.
+pub fn destination_expired_body(d: DestinationExpired, payroll: bool) -> serde_json::Value {
+    let whose = if payroll {
+        format!("the address on line {}", d.line + 1)
+    } else {
+        "the address you are paying".to_string()
+    };
+    let what = match d.expiry {
+        Expiry::Expired => "has expired",
+        Expiry::ExpiresTooSoon => "expires before this payment could be mined",
+    };
+    let mut body = serde_json::json!({
+        "error": format!("{whose} {what}; ask the recipient for a current one"),
+        "reason": konclave_seal::build_status::DESTINATION_EXPIRED_REASON,
+        "expiry": d.expiry,
+    });
+    if payroll {
+        body["line"] = serde_json::json!(d.line + 1);
+    }
+    body
 }
 
 /// Does this engine error mean "this transaction spends from both shielded pools"?
@@ -325,6 +371,9 @@ fn funding_check_capped(
     match outcome {
         Ok(_) => Ok(Funding::Ok),
         Err(e) => {
+            if let Some(d) = destination_expired_of(&e) {
+                return Ok(Funding::DestinationExpired(d));
+            }
             let text = e.to_string();
             match parse_insufficient_funds(&text) {
                 Some((available, required)) => Ok(Funding::Short {
@@ -470,17 +519,54 @@ fn private_work_file(what: &str) -> Result<crate::secrets::PrivateOutPath, ToolE
     })
 }
 
-/// Run the full spend. On `dry_run` it stops after producing a signed PCZT and does not broadcast it.
-/// Nothing the run wrote stays on disk when it returns, so no signed transaction is left behind.
+/// Build, prove and sign with the local shares of `approvers`, and stop: nothing is broadcast. The
+/// dry run of the local bridge. Nothing the run wrote stays on disk when it returns, so no signed
+/// transaction is left behind.
+pub fn rehearse_send(
+    sc: &SendConfig,
+    plan: &SpendPlan,
+    approvers: &[String],
+) -> Result<SendOutcome, ToolError> {
+    let signed = prepare_local(sc, plan, approvers)?;
+    Ok(SendOutcome {
+        txid: None,
+        sighash: signed.sighash().to_string(),
+        signatures: signed.signatures().to_vec(),
+    })
+}
+
+/// The operator's command line: run the full spend and, unless `dry_run`, broadcast it with NO attempt
+/// record (there is no proposal to record it against). A proposal is sent through
+/// [`crate::send_record`] instead.
 ///
 /// Handles multi-note spends: a transaction may consume several input notes, each a real
 /// Orchard spend needing its own FROST signature (one ceremony round per randomizer).
-pub fn orchestrate_send(
+pub fn orchestrate_send_untracked(
     sc: &SendConfig,
     plan: &SpendPlan,
     approvers: &[String],
     dry_run: bool,
 ) -> Result<SendOutcome, ToolError> {
+    if dry_run {
+        return rehearse_send(sc, plan, approvers);
+    }
+    let signed = prepare_local(sc, plan, approvers)?;
+    let txid = broadcast_signed(sc, &signed)?;
+    Ok(SendOutcome {
+        txid: Some(txid),
+        sighash: signed.sighash().to_string(),
+        signatures: signed.signatures().to_vec(),
+    })
+}
+
+/// Build, prove and sign with the local shares of `approvers`, and stop BEFORE the broadcast. The
+/// local bridge sends a proposal through [`crate::send_record`] with this as its preparation, so a
+/// proposal's transaction leaves only after its attempt is on record.
+pub(crate) fn prepare_local(
+    sc: &SendConfig,
+    plan: &SpendPlan,
+    approvers: &[String],
+) -> Result<SignedSend, ToolError> {
     std::fs::create_dir_all(&sc.work_dir).map_err(ToolError::Io)?;
 
     // 5-D.3: the signing set is WHO APPROVED. Resolve the first `threshold` approvers to
@@ -597,19 +683,12 @@ pub fn orchestrate_send(
     let tx3_path = tx3_file.path().to_string_lossy().into_owned();
     signer::inject(&sc.konclave_signer, &tx2_path, &tx3_path, &signatures)?;
 
-    // 7) broadcast - unless this is a dry-run.
-    let txid = if dry_run {
-        None
-    } else {
-        let tx3 = std::fs::read(&tx3_path).map_err(ToolError::Io)?;
-        Some(broadcast_bytes(sc, &tx3)?)
-    };
-
-    Ok(SendOutcome {
-        txid,
-        sighash: sighash_hex,
-        signatures: signatures.iter().map(|(_, s)| hex_encode(s)).collect(),
-    })
+    // 7) describe it from the signed bytes. The broadcast is the caller's step.
+    SignedSend::describe(
+        &tx3_path,
+        &input.sighash,
+        signatures.iter().map(|(_, s)| hex_encode(s)).collect(),
+    )
 }
 
 /// A transaction that is built, proven and signed by the quorum, and not yet broadcast.
@@ -617,7 +696,8 @@ pub fn orchestrate_send(
 /// This is the seam between "signed" and "on the network". Its fields are private and nothing outside
 /// this module can build one, so the only way to broadcast a signed transaction is to hold one of
 /// these, and the only callers that take one are [`crate::send_record`] (which records the attempt
-/// first) and [`net_orchestrate_send_untracked`] (the operator's command line, which has no proposal).
+/// first, for the coordinator and the local bridge) and the operator's command line
+/// ([`orchestrate_send_untracked`], [`net_orchestrate_send_untracked`]), which has no proposal.
 #[derive(Clone)]
 pub struct SignedSend {
     txid: String,
@@ -707,8 +787,9 @@ impl SignedSend {
     }
 }
 
-/// Broadcast a signed transaction and return the txid the tool reports. `pub(crate)`: callers outside
-/// this crate cannot broadcast except through a path that records the attempt first.
+/// Broadcast a signed transaction and return the txid the tool reports. `pub(crate)`: outside this
+/// crate a transaction is broadcast only through the send record or through the two `_untracked`
+/// functions of the operator's command line, whose names say they keep no record.
 pub(crate) fn broadcast_signed(sc: &SendConfig, signed: &SignedSend) -> Result<String, ToolError> {
     broadcast_bytes(sc, &signed.tx3)
 }
@@ -1836,7 +1917,7 @@ mod tests {
             value_zat: 1000,
             memo: None,
         };
-        let out = orchestrate_send(&sc, &plan, &["ana".to_string()], true);
+        let out = rehearse_send(&sc, &plan, &["ana".to_string()]);
         assert_eq!(out.is_err(), fail_inject, "{out:?}");
         if let Ok(out) = out {
             assert!(out.txid.is_none(), "a dry run broadcasts nothing");
@@ -2753,7 +2834,7 @@ mod tests {
     }
 
     /// A ceremony file cannot turn the fee permission on: the fields are not read from JSON. So
-    /// `orchestrate_send` (no tip, no guard) can only ever build at the legacy fee, and nothing in
+    /// `orchestrate_send_untracked` (no tip, no guard) can only ever build at the legacy fee, and nothing in
     /// production code but the coordinator's own `send_config_for` assigns them.
     #[test]
     fn a_ceremony_file_cannot_grant_the_fee_permission() {
@@ -3341,5 +3422,155 @@ mod funding_tests {
             broadcast_servers(&sc).list(),
             &["a.example:443,b.example:443".to_string()]
         );
+    }
+}
+
+#[cfg(test)]
+mod destination_expiry_tests {
+    use super::*;
+
+    /// The line the signer prints, from the seal, so the input is the signer's own output.
+    fn line(n: usize, expiry: Expiry) -> String {
+        DestinationExpired { line: n, expiry }.to_line()
+    }
+
+    fn non_zero(code: i32, stdout: &str) -> ToolError {
+        ToolError::NonZero {
+            program: "konclave-signer".into(),
+            code: Some(code),
+            stderr: "Error: the address of line 1 has expired".into(),
+            stdout: stdout.into(),
+        }
+    }
+
+    #[test]
+    fn the_signers_refusal_reads_as_an_expired_destination() {
+        assert_eq!(
+            destination_expired_of(&non_zero(4, &line(2, Expiry::Expired))),
+            Some(DestinationExpired {
+                line: 2,
+                expiry: Expiry::Expired
+            })
+        );
+    }
+
+    #[test]
+    fn the_status_without_the_line_or_the_line_without_the_status_is_not_it() {
+        // An older signer exits 1 with a debug string; a status 4 for any other reason prints no
+        // line. Neither may be read as an expired address.
+        assert_eq!(destination_expired_of(&non_zero(4, "")), None);
+        assert_eq!(
+            destination_expired_of(&non_zero(1, &line(0, Expiry::Expired))),
+            None
+        );
+        assert_eq!(
+            destination_expired_of(&non_zero(
+                1,
+                "create_pczt_from_proposal: RecipientAddressExpiry { payment_index: 0, .. }"
+            )),
+            None
+        );
+        assert_eq!(
+            destination_expired_of(&ToolError::parse("x", line(0, Expiry::Expired))),
+            None
+        );
+    }
+
+    #[test]
+    fn a_payment_and_a_payroll_line_are_named_apart() {
+        let pay = destination_expired_body(
+            DestinationExpired {
+                line: 0,
+                expiry: Expiry::Expired,
+            },
+            false,
+        );
+        assert_eq!(pay["reason"], "destination_expired");
+        assert_eq!(pay["expiry"], "expired");
+        assert!(pay.get("line").is_none(), "{pay}");
+        assert_eq!(
+            pay["error"],
+            "the address you are paying has expired; ask the recipient for a current one"
+        );
+        let roll = destination_expired_body(
+            DestinationExpired {
+                line: 2,
+                expiry: Expiry::ExpiresTooSoon,
+            },
+            true,
+        );
+        assert_eq!(
+            roll["line"], 3,
+            "counted from 1, as the screen numbers lines"
+        );
+        assert_eq!(roll["expiry"], "expires_too_soon");
+        assert_eq!(
+            roll["error"],
+            "the address on line 3 expires before this payment could be mined; ask the recipient for a current one"
+        );
+    }
+
+    /// The proposal's check, against a stand-in signer that refuses the way the real one does.
+    #[cfg(unix)]
+    fn check_with(build_payroll: &str) -> Result<Funding, ToolError> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "konclave-expiry-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let signer = dir.join("signer");
+        crate::test_exec::write_script(
+            &signer,
+            &format!(
+                "#!/bin/sh\nif [ \"$1\" = build-payroll ]; then {build_payroll}; fi\nexit 1\n"
+            ),
+        );
+        let sc: SendConfig = serde_json::from_value(serde_json::json!({
+            "devtool": "/x", "wallet_dir": "/w", "lightwalletd": "zec.rocks:443",
+            "account": "acc", "konclave_signer": signer, "frostd": "/x", "frost_client": "/x",
+            "members": [], "threshold": 2, "group": "g", "frostd_cert": "c", "frostd_key": "k",
+            "server_url": "s", "work_dir": dir.join("work"),
+        }))
+        .unwrap();
+        let plan = SpendPlan::Payment {
+            to: "utest1x".into(),
+            value_zat: 1000,
+            memo: None,
+        };
+        let out = funding_check_capped(&sc, &plan, 100);
+        std::fs::remove_dir_all(&dir).ok();
+        out
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_proposal_check_refuses_an_expired_destination() {
+        let out = check_with(&format!(
+            "echo '{}'; echo 'Error: the address of line 2 has expired' >&2; exit 4",
+            line(1, Expiry::Expired)
+        ));
+        assert!(
+            matches!(
+                out,
+                Ok(Funding::DestinationExpired(DestinationExpired {
+                    line: 1,
+                    expiry: Expiry::Expired
+                }))
+            ),
+            "{out:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_older_signers_failure_stays_an_error() {
+        let out = check_with(
+            "echo 'Error: create_pczt_from_proposal: RecipientAddressExpiry { payment_index: 0 }' >&2; exit 1",
+        );
+        assert!(matches!(out, Err(ToolError::NonZero { .. })), "{out:?}");
     }
 }
