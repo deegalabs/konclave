@@ -17,6 +17,12 @@ use std::collections::BTreeSet;
 /// A member is identified by their communication public key (hex).
 pub type MemberId = String;
 
+/// The nine states of a proposal.
+///
+/// **One named exception to "terminal admits no transition":** a proposal that reads `Superseded` or
+/// `Expired` goes to `Sent` when a send of it is found mined. A payment that went out is sent,
+/// whatever the book said. It is not a method of [`Proposal`]: the send record decides it
+/// (`send_record::promote_from`), and the stores write it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProposalState {
     Draft,

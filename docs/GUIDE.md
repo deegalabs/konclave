@@ -285,6 +285,9 @@ stateDiagram-v2
     Ready --> Sent : "broadcast (FROST ceremony signed & sent)"
     Ready --> Superseded : "reconcile: chain can no longer fund it"
 
+    Superseded --> Sent : "its send is found mined"
+    Expired --> Sent : "its send is found mined"
+
     Sent --> Confirmed : "confirm (txid mined)"
 
     Rejected --> [*]
@@ -294,6 +297,11 @@ stateDiagram-v2
     Confirmed --> [*]
 ```
 
+- **One exception to "terminal admits no transition":** a proposal that reads `Superseded` or
+  `Expired` goes to `Sent` when a send of it is found mined - a payment that went out is sent,
+  whatever the book said. The send record decides it (`send_record::promote_from`), not a method of
+  `Proposal`. And reconciliation leaves out of its funding walk any proposal whose send is on
+  record and not yet settled, since that payment may already be on the network.
 - `propose` sets `Ready` immediately when `threshold == 1`, otherwise `Awaiting`.
 - `approve`/`refuse` only act from `Awaiting`; a conflicting vote errors; votes are idempotent.
 - `refuse` auto-rejects when `total - refusals < threshold`.

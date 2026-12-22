@@ -753,7 +753,7 @@ fn settle_as_sent<P: SendTarget, R>(
 }
 
 /// A record of a send whose payment is not yet `sent`.
-enum Held {
+pub(crate) enum Held {
     Record(Attempt),
     /// A record that cannot be read: the file's stem. It refuses every Send for its proposal and
     /// nothing settles it by itself, so it is counted and named, never skipped.
@@ -764,12 +764,24 @@ enum Held {
 /// for good, so the directory's contents are not the list of held payments: this crosses each record
 /// with the proposal's own state. Reads each record and its proposal, every time it is called.
 fn held_in(vaults_dir: &Path, vault: &str) -> Vec<Held> {
+    let now = now_unix();
+    held_in_with(vaults_dir, vault, |id| {
+        load_proposal(vaults_dir, vault, id, now).is_some_and(|p| p.state == "sent")
+    })
+}
+
+/// [`held_in`] with the proposal's state read by the caller: `sent` is asked with the record's
+/// proposal id, or with the file's stem when the record cannot be read, and answers whether that
+/// payment is already `sent`. The hosted coordinator reads its proposal files, the local bridge its
+/// database; what counts as held is decided here for both.
+pub(crate) fn held_in_with(
+    vaults_dir: &Path,
+    vault: &str,
+    sent: impl Fn(&str) -> bool,
+) -> Vec<Held> {
     let Ok(entries) = std::fs::read_dir(attempts_dir(vaults_dir, vault)) else {
         return Vec::new();
     };
-    let now = now_unix();
-    let sent =
-        |id: &str| load_proposal(vaults_dir, vault, id, now).is_some_and(|p| p.state == "sent");
     entries
         .flatten()
         .filter_map(|e| {
@@ -854,15 +866,34 @@ fn promote_at(
             return 0;
         }
     };
+    promote_from(vaults_dir, &mined, held, |id| {
+        load_proposal(vaults_dir, vault, id, now)
+    })
+}
+
+/// THE decider "held and mined -> sent", for the hosted coordinator and the local bridge alike: each
+/// held attempt whose transaction is in `mined` has its proposal (`find`, by the attempt's proposal
+/// id) recorded as made, unless that proposal already reads `sent`. `find` returns the target by
+/// value and each one is consumed before the next is asked for, so a caller that holds a store
+/// behind a cell never has two borrows at once. Returns how many it recorded.
+pub(crate) fn promote_from<P: SendTarget>(
+    vaults_dir: &Path,
+    mined: &[String],
+    held: Vec<Attempt>,
+    mut find: impl FnMut(&str) -> Option<P>,
+) -> usize {
     let mut promoted = 0;
     for a in held {
-        let Some(txid) = mined_txid(&a, &mined).map(str::to_string) else {
+        let Some(txid) = mined_txid(&a, mined).map(str::to_string) else {
             continue;
         };
-        let Some(p) = load_proposal(vaults_dir, vault, &a.proposal_id, now) else {
+        let Some(p) = find(&a.proposal_id) else {
             continue;
         };
-        if mark_mined(vaults_dir, p, &a, &txid).is_empty() {
+        if p.state() == "sent" {
+            continue;
+        }
+        if p.mark_sent(vaults_dir, &a, &txid).is_empty() {
             promoted += 1;
         }
     }
@@ -882,13 +913,25 @@ pub struct HeldPayment {
 
 /// Held payments across every vault, for the boot log. Reads files only.
 pub fn unsettled_attempts(vaults_dir: &Path) -> Vec<HeldPayment> {
+    let now = now_unix();
+    unsettled_attempts_with(vaults_dir, |vault, id| {
+        load_proposal(vaults_dir, vault, id, now).is_some_and(|p| p.state == "sent")
+    })
+}
+
+/// [`unsettled_attempts`] with the proposal's state read by the caller: `sent` is asked with the
+/// vault's directory name and the record's proposal id (or the file's stem for an unreadable one).
+pub fn unsettled_attempts_with(
+    vaults_dir: &Path,
+    sent: impl Fn(&str, &str) -> bool,
+) -> Vec<HeldPayment> {
     let Ok(vaults) = std::fs::read_dir(vaults_dir) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for v in vaults.flatten() {
         let vault = v.file_name().to_string_lossy().into_owned();
-        for h in held_in(vaults_dir, &vault) {
+        for h in held_in_with(vaults_dir, &vault, |id| sent(&vault, id)) {
             let (proposal, unreadable) = match h {
                 Held::Record(a) => (a.proposal_id, false),
                 Held::Unreadable(stem) => (stem, true),
@@ -1644,6 +1687,59 @@ mod tests {
         assert_eq!(promote_at(&dir, VAULT, 2_000, || Ok(vec![TXID.into()])), 1);
         assert_eq!(load_ceremonies(&dir, VAULT).len(), 1);
         assert_eq!(load(&dir).state, "sent");
+    }
+
+    #[test]
+    fn a_failed_read_of_the_wallet_still_writes_the_stamp() {
+        // The stamp goes down BEFORE the read, so a wallet that fails is not asked again for a window.
+        let dir = vaults();
+        save_proposal(&dir, &proposal("ready")).unwrap();
+        record_attempt(&dir, &attempt(TXID, 5_000)).unwrap();
+        promote_at(&dir, VAULT, 3_000, || {
+            Err::<Vec<String>, ToolError>(ToolError::parse("wallet", "down"))
+        });
+        let stamp = std::fs::read_to_string(last_promote_path(&dir, VAULT)).unwrap();
+        assert_eq!(stamp.trim(), "3000");
+    }
+
+    #[test]
+    fn the_boot_list_reads_the_callers_state_and_names_only_a_held_attempt() {
+        let dir = vaults();
+        let mut done = attempt(TXID2, 0);
+        done.proposal_id = "p2".into();
+        record_attempt(&dir, &attempt(TXID, 0)).unwrap();
+        record_attempt(&dir, &done).unwrap();
+        let held = unsettled_attempts_with(&dir, |vault, id| {
+            assert_eq!(vault, VAULT);
+            id == "p2"
+        });
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert_eq!(held[0].proposal, "p1");
+    }
+
+    #[test]
+    fn promote_from_records_a_mined_attempt_once_and_skips_one_already_sent() {
+        let dir = vaults();
+        record_attempt(&dir, &attempt(TXID, 0)).unwrap();
+        save_proposal(&dir, &proposal("ready")).unwrap();
+        let held = |dir: &Path| {
+            held_in(dir, VAULT)
+                .into_iter()
+                .filter_map(|h| match h {
+                    Held::Record(a) => Some(a),
+                    Held::Unreadable(_) => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let find = |id: &str| load_proposal(&dir, VAULT, id, 2_000);
+        let mined = vec![TXID.to_uppercase()];
+        assert_eq!(promote_from(&dir, &mined, held(&dir), find), 1);
+        assert_eq!(load(&dir).state, "sent");
+        // Handed the attempt again, the proposal already reads sent: nothing is written twice.
+        let a = attempt(TXID, 0);
+        assert_eq!(promote_from(&dir, &mined, vec![a], find), 0);
+        // Not mined: nothing.
+        assert_eq!(promote_from(&dir, &[], held(&dir), find), 0);
     }
 
     #[test]
