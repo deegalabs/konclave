@@ -8,11 +8,11 @@ export type RefState = 'open' | 'closed' | 'not-planned' | 'draft' | 'merged' | 
 export type RefInfo = { title: string; state: RefState }
 
 /** The day GitHub was read (its own Date header, UTC). Not the day the step texts were re-read. */
-export const REFS_AS_OF = {"iso":"2026-12-15","pt-BR":"15 de dezembro de 2026","en":"15 December 2026"}
+export const REFS_AS_OF = {"iso":"2026-12-21","pt-BR":"21 de dezembro de 2026","en":"21 December 2026"}
 
 export const REF_INFO: Record<string, RefInfo> = {
-  "issue:638": {"title":"Carry NU7 in the engine before it activates on mainnet: the consensus branch id changes","state":"closed"},
-  "pull:701": {"title":"feat: NU7 groundwork, the epoch rules in one place, inert until the next row (#638)","state":"merged"},
+  "pull:1323": {"title":"fix(release): v0.27.2, payments resume after NU8 on the backport crates","state":"merged"},
+  "issue:1052": {"title":"Upgrade hold (#638 follow-up): finish the TODO on `read_engine_activation`, including a hold on the local path","state":"open"},
   "issue:847": {"title":"ZIP 2009: pay the lower fee from block 3,590,000","state":"closed"},
   "issue:918": {"title":"The fee estimate assumes 3 actions for a single payment, which now costs 2","state":"closed"},
   "issue:575": {"title":"An approval planted while a vault took unsigned writes keeps counting after it requires signatures","state":"closed"},

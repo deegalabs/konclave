@@ -16,7 +16,7 @@ export async function readPayrollDraft(vaultId: string): Promise<unknown | null>
   const r = await readLocal(vaultId, 'draft')
   return r.s === 'ok' ? r.value : null
 }
-/** What the write did: 'written', or why not ('locked', 'failed'). */
+/** What the write did: 'written', or why not ('locked', 'unreadable', 'removed', 'failed'). */
 export async function savePayrollDraft(vaultId: string, draft: unknown): Promise<LocalWrite> {
   return updateLocal(vaultId, 'draft', () => draft)
 }

@@ -13,7 +13,7 @@ import { ptBR } from './i18n/pt-BR'
 import { codeOf } from './source-scan'
 
 const say = (dict: Record<string, string>, k: string): string => { const v = dict[k]; if (v === undefined) throw new Error(`no key ${k}`); return v }
-const dicts = [['en', en, (_p: string, e: string) => e], ['pt-BR', ptBR, (p: string) => p]] as const
+const dicts = [['en', en], ['pt-BR', ptBR]] as const
 
 describe('the governance mode has one name per mode (#1286)', () => {
   afterEach(() => { localStorage.clear() })
@@ -30,12 +30,12 @@ describe('the governance mode has one name per mode (#1286)', () => {
     }
   })
 
-  for (const [lang, dict, pe] of dicts) {
+  for (const [lang, dict] of dicts) {
     for (const g of ['quorum', 'open'] as const) {
       it(`${lang}: the code check shows the ${g} mode and what it means, before anyone confirms`, () => {
         localStorage.setItem('konclave.locale', lang)
         const html = renderToStaticMarkup(
-          <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={2} total={3} governance={g} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} pe={pe} /></I18nProvider>,
+          <I18nProvider><CodeCheck code="ABC-DEF-GHJ" names={['Ana', 'Bia', 'Caio']} quorum={2} total={3} governance={g} mySeat={1} onConfirm={() => {}} onMismatch={() => {}} /></I18nProvider>,
         )
         expect(html).toContain(say(dict, GOV_LABEL_KEY[g]))
         expect(html).toContain(say(dict, GOV_NOTE_KEY[g]))

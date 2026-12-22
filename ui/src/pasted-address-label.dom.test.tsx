@@ -5,10 +5,11 @@ import { RecipientCombobox, pastedLabelKey } from './RecipientCombobox'
 import { I18nProvider } from './i18n'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
+import { SAPLING } from './test-addresses'
 
 // A pasted zs1 address was named "Transparent address" ("Endereço transparente") beside its own
 // "older shielded" chip: the row had a name for unified and one for everything else.
-const ZS = 'zs1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq'
+const ZS = SAPLING
 
 describe('what a pasted address is called', () => {
   afterEach(() => cleanup())

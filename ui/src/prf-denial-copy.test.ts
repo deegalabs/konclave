@@ -39,3 +39,14 @@ describe('every enrolment denial has copy the member can read (#538)', () => {
     expect(new Set(keys).size, 'two denials share a message, which is what #538 was').toBe(keys.length)
   })
 })
+
+describe('a passkey unlock a removal stopped is said on the screen', () => {
+  it('has its own sentence, the one the passphrase unlock shows', () => {
+    expect(OPEN_DENIAL_COPY.removed).toBe('vaults.openRemoved')
+  })
+  it('is not dropped by the screens that offer the passkey', () => {
+    for (const f of ['./LockOverlay.tsx', './screens/Vaults.tsx']) {
+      expect(codeOf(f), `${f} hides a stopped passkey unlock`).not.toMatch(/r !== 'removed'/)
+    }
+  })
+})

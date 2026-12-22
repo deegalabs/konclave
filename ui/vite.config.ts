@@ -161,5 +161,7 @@ export default defineConfig({
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     // Strips the comments of every source once per run for the scans (src/test-setup/strip-cache.ts, #957).
     globalSetup: ['src/test-setup/strip-cache.ts'],
+    // The real wasm in every file: addresses are read by the seal's verdict, as in the app (#1187).
+    setupFiles: ['src/test-setup/wasm.ts'],
   },
 })

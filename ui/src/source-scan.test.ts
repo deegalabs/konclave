@@ -160,6 +160,7 @@ describe('stripComments', () => {
       'golden-vectors.test.ts': 'Rust source and the signers\' test vectors',
       'desktop-bundle-check.test.ts': 'the desktop release workflow and tauri.conf.json',
       'wasm-pkg-check.test.ts': 'the WASM binary, its JS glue and the reviewed imports list',
+      'destination-codes.test.ts': 'Rust source (the seal\'s refusal codes); its TypeScript scan reads through codeAt',
       'wasm-build-record.test.ts': 'the WASM package, its record in engine/versions.lock and the Rust sources it is built from',
     }
     const dir = new URL('./', import.meta.url)

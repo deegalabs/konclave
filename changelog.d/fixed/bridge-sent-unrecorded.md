@@ -1,0 +1,1 @@
+- **The desktop app's local bridge names the record error in every answer to a send.** When the broadcast succeeded but the bridge could not mark the proposal sent, its answer left out the error whenever the old proposal could still be read, so nothing after it could tell that the record was missing.

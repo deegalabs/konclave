@@ -23,7 +23,7 @@ describe('the public roadmap', () => {
       expect(s.n, s.id).toBeUndefined()
       expect(s.status, s.id).toBe('now')
     }
-    expect(ROADMAP_NOW.flatMap((s) => s.refs.map(refKey))).toEqual(expect.arrayContaining(['issue:638', 'pull:701']))
+    expect(ROADMAP_NOW.flatMap((s) => s.refs.map(refKey))).toEqual(expect.arrayContaining(['pull:1323', 'issue:1052']))
   })
 
   it('does not say a step waits for the one before it to be done', () => {

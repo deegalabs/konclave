@@ -37,7 +37,10 @@ export const DENIAL_COPY: Record<PrfDenial, string> = {
  * on the same screen - but calm is not the same as uninformative, which is what one sentence for
  * four causes had been.
  */
-export const OPEN_DENIAL_COPY: Record<PrfOpenDenial, string> = {
+/** What a passkey unlock that did not land can be: a wrap that did not open, or an unlock a removal
+ *  stopped (a removal in another tab, of any vault, stops it too, so it is said and can be tried again). */
+export type PasskeyMiss = PrfOpenDenial | 'removed'
+export const OPEN_DENIAL_COPY: Record<PasskeyMiss, string> = {
   // Permanent, and the only one whose remedy is a different action rather than another attempt:
   // the authenticator answered and its output no longer derives the key the wrap was sealed with.
   'different-key': 'lock.passkeyChanged',
@@ -45,4 +48,5 @@ export const OPEN_DENIAL_COPY: Record<PrfOpenDenial, string> = {
   'no-prf': 'lock.passkeyNoPrf',
   unanswered: 'lock.passkeyNoAnswer',
   cancelled: 'lock.passkeyMiss',
+  removed: 'vaults.openRemoved',
 }

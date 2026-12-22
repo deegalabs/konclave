@@ -95,6 +95,51 @@ pub fn attempt_path(vaults_dir: &Path, vault: &str, proposal_id: &str) -> PathBu
     attempts_dir(vaults_dir, vault).join(format!("{}.json", proposal_file_stem(proposal_id)))
 }
 
+/// Make a vault's record directory exist, and make its name durable at every level: the record
+/// directory in the vault's, the vault's in the records root, the root in its own parent, and any
+/// directory above the root this call creates in its parent. Each level is synced on EVERY call, not
+/// only when this call made it: a directory that exists may have been made by a call that failed
+/// before its sync, or by another writer that never syncs, and existing is not being durable. A
+/// relative root with no directory part (`konclave.db.sends`) has the current directory as its
+/// parent. The ONE way the record directory is made, for the record and for the probe that runs
+/// before the devices sign.
+fn ensure_record_dir(
+    vaults_dir: &Path,
+    vault: &str,
+    sync: &impl Fn(&Path) -> std::io::Result<()>,
+) -> std::io::Result<PathBuf> {
+    let dir = attempts_dir(vaults_dir, vault);
+    let mut above_root = Vec::new();
+    let mut at = vaults_dir;
+    while !at.exists() {
+        match at.parent() {
+            Some(p) if !p.as_os_str().is_empty() => {
+                at = p;
+                if !at.exists() {
+                    above_root.push(at.to_path_buf());
+                }
+            }
+            _ => break,
+        }
+    }
+    std::fs::create_dir_all(&dir)?;
+    let parent_of = |p: &Path| match p.parent() {
+        Some(q) if q.as_os_str().is_empty() => Some(PathBuf::from(".")),
+        q => q.map(Path::to_path_buf),
+    };
+    let mut levels: Vec<PathBuf> = above_root;
+    levels.reverse();
+    levels.push(vaults_dir.to_path_buf());
+    levels.push(vaults_dir.join(vault));
+    levels.push(dir.clone());
+    for made in &levels {
+        if let Some(parent) = parent_of(made) {
+            sync(&parent)?;
+        }
+    }
+    Ok(dir)
+}
+
 /// Write the record durably and atomically, and only if none exists. The content is written to a
 /// temporary file and synced BEFORE it takes the final name, by a hard link that fails if the name is
 /// taken, so the final path is never seen empty or half written and two attempts cannot both own it.
@@ -114,8 +159,8 @@ fn record_attempt_with(
     if stem.is_empty() {
         return Err(RecordError::Io("the proposal id names no file".into()));
     }
-    let dir = attempts_dir(vaults_dir, &a.vault_id);
-    std::fs::create_dir_all(&dir).map_err(|e| RecordError::Io(e.to_string()))?;
+    let dir = ensure_record_dir(vaults_dir, &a.vault_id, &sync)
+        .map_err(|e| RecordError::Io(e.to_string()))?;
     let json = serde_json::to_vec(a).map_err(|e| RecordError::Io(e.to_string()))?;
 
     let tmp = unique_tmp(&dir, &stem, "tmp");
@@ -171,8 +216,16 @@ pub fn probe_volume(dir: &Path) -> Result<(), String> {
 /// [`probe_volume`] on a vault's own record directory, created if need be. Run BEFORE the devices are
 /// asked to sign, so a volume that cannot hold the record refuses at no cost to anyone.
 pub fn probe_record_dir(vaults_dir: &Path, vault: &str) -> Result<(), String> {
-    let dir = attempts_dir(vaults_dir, vault);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create the directory: {e}"))?;
+    probe_record_dir_with(vaults_dir, vault, sync_dir)
+}
+
+fn probe_record_dir_with(
+    vaults_dir: &Path,
+    vault: &str,
+    sync: impl Fn(&Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let dir = ensure_record_dir(vaults_dir, vault, &sync)
+        .map_err(|e| format!("cannot make the directory durable: {e}"))?;
     probe_volume(&dir)
 }
 
@@ -397,7 +450,7 @@ fn log_line(vault: &str, proposal: &str, what: &str) -> String {
     )
 }
 
-fn log(vault: &str, proposal: &str, what: &str) {
+pub(crate) fn log(vault: &str, proposal: &str, what: &str) {
     eprintln!("{}", log_line(vault, proposal, what));
 }
 
@@ -700,7 +753,7 @@ fn settle_as_sent<P: SendTarget, R>(
 }
 
 /// A record of a send whose payment is not yet `sent`.
-enum Held {
+pub(crate) enum Held {
     Record(Attempt),
     /// A record that cannot be read: the file's stem. It refuses every Send for its proposal and
     /// nothing settles it by itself, so it is counted and named, never skipped.
@@ -711,12 +764,48 @@ enum Held {
 /// for good, so the directory's contents are not the list of held payments: this crosses each record
 /// with the proposal's own state. Reads each record and its proposal, every time it is called.
 fn held_in(vaults_dir: &Path, vault: &str) -> Vec<Held> {
+    let now = now_unix();
+    held_in_with(vaults_dir, vault, |n| {
+        hosted_sent(vaults_dir, vault, n.as_str(), now)
+    })
+}
+
+/// Whether the coordinator's proposal `id` of `vault` already reads `sent`: the one reading of that
+/// for [`held_in`] and [`unsettled_attempts`].
+fn hosted_sent(vaults_dir: &Path, vault: &str, id: &str, now: u64) -> bool {
+    load_proposal(vaults_dir, vault, id, now).is_some_and(|p| p.state == "sent")
+}
+
+/// What a record names its payment by: the exact proposal id when the record can be read, only the
+/// file's stem when it cannot (several ids can file under one stem). The caller's `sent` is told which,
+/// so an unreadable record is judged by every proposal under its stem and never by a proposal whose
+/// id merely equals the stem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named<'a> {
+    Id(&'a str),
+    Stem(&'a str),
+}
+
+impl Named<'_> {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Named::Id(s) | Named::Stem(s) => s,
+        }
+    }
+}
+
+/// [`held_in`] with the proposal's state read by the caller: `sent` is asked how the record names
+/// its payment ([`Named`]) and answers whether that payment is already `sent`. The hosted coordinator
+/// reads its proposal files, the local bridge its database; what counts as held is decided here for
+/// both.
+pub(crate) fn held_in_with(
+    vaults_dir: &Path,
+    vault: &str,
+    sent: impl Fn(Named<'_>) -> bool,
+) -> Vec<Held> {
     let Ok(entries) = std::fs::read_dir(attempts_dir(vaults_dir, vault)) else {
         return Vec::new();
     };
-    let now = now_unix();
-    let sent =
-        |id: &str| load_proposal(vaults_dir, vault, id, now).is_some_and(|p| p.state == "sent");
     entries
         .flatten()
         .filter_map(|e| {
@@ -730,8 +819,8 @@ fn held_in(vaults_dir: &Path, vault: &str) -> Vec<Held> {
                 .map_err(|e| e.to_string())
                 .and_then(|t| parse_attempt(&t))
             {
-                Ok(a) => (!sent(&a.proposal_id)).then_some(Held::Record(a)),
-                Err(_) => (!sent(&stem)).then_some(Held::Unreadable(stem)),
+                Ok(a) => (!sent(Named::Id(&a.proposal_id))).then_some(Held::Record(a)),
+                Err(_) => (!sent(Named::Stem(&stem))).then_some(Held::Unreadable(stem)),
             }
         })
         .collect()
@@ -801,15 +890,39 @@ fn promote_at(
             return 0;
         }
     };
+    promote_from(vaults_dir, &mined, held, |id| {
+        load_proposal(vaults_dir, vault, id, now)
+    })
+}
+
+/// The decider "held and mined -> sent" for a payment found on the chain, for the hosted coordinator
+/// and the local bridge alike (a send that finds its own earlier attempt mined settles it through
+/// [`settle_as_sent`]): each held attempt whose transaction is in `mined` has its proposal (`find`,
+/// by the attempt's exact proposal id) recorded as made, whatever state it reads now, unless it
+/// already reads `sent`. Which proposals `find` offers is the caller's rule: the hosted coordinator
+/// offers every proposal of the vault (its states are `pending`, `ready`, `refused`, `expired` and
+/// `sent`, and a payment that went out is sent whatever the vote reads now), the local bridge only
+/// those that read ready, superseded or expired. `find` returns the target by
+/// value and each one is consumed before the next is asked for, so a caller that holds a store
+/// behind a cell never has two borrows at once. Returns how many it recorded.
+pub(crate) fn promote_from<P: SendTarget>(
+    vaults_dir: &Path,
+    mined: &[String],
+    held: Vec<Attempt>,
+    mut find: impl FnMut(&str) -> Option<P>,
+) -> usize {
     let mut promoted = 0;
     for a in held {
-        let Some(txid) = mined_txid(&a, &mined).map(str::to_string) else {
+        let Some(txid) = mined_txid(&a, mined).map(str::to_string) else {
             continue;
         };
-        let Some(p) = load_proposal(vaults_dir, vault, &a.proposal_id, now) else {
+        let Some(p) = find(&a.proposal_id) else {
             continue;
         };
-        if mark_mined(vaults_dir, p, &a, &txid).is_empty() {
+        if p.state() == "sent" {
+            continue;
+        }
+        if p.mark_sent(vaults_dir, &a, &txid).is_empty() {
             promoted += 1;
         }
     }
@@ -829,13 +942,25 @@ pub struct HeldPayment {
 
 /// Held payments across every vault, for the boot log. Reads files only.
 pub fn unsettled_attempts(vaults_dir: &Path) -> Vec<HeldPayment> {
+    let now = now_unix();
+    unsettled_attempts_with(vaults_dir, |vault, n| {
+        hosted_sent(vaults_dir, vault, n.as_str(), now)
+    })
+}
+
+/// [`unsettled_attempts`] with the proposal's state read by the caller: `sent` is asked with the
+/// vault's directory name and how the record names its payment ([`Named`]).
+pub fn unsettled_attempts_with(
+    vaults_dir: &Path,
+    sent: impl Fn(&str, Named<'_>) -> bool,
+) -> Vec<HeldPayment> {
     let Ok(vaults) = std::fs::read_dir(vaults_dir) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for v in vaults.flatten() {
         let vault = v.file_name().to_string_lossy().into_owned();
-        for h in held_in(vaults_dir, &vault) {
+        for h in held_in_with(vaults_dir, &vault, |n| sent(&vault, n)) {
             let (proposal, unreadable) = match h {
                 Held::Record(a) => (a.proposal_id, false),
                 Held::Unreadable(stem) => (stem, true),
@@ -1594,6 +1719,120 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_read_of_the_wallet_still_writes_the_stamp() {
+        // The stamp goes down BEFORE the read, so a wallet that fails is not asked again for a window.
+        let dir = vaults();
+        save_proposal(&dir, &proposal("ready")).unwrap();
+        record_attempt(&dir, &attempt(TXID, 5_000)).unwrap();
+        promote_at(&dir, VAULT, 3_000, || {
+            Err::<Vec<String>, ToolError>(ToolError::parse("wallet", "down"))
+        });
+        let stamp = std::fs::read_to_string(last_promote_path(&dir, VAULT)).unwrap();
+        assert_eq!(stamp.trim(), "3000");
+    }
+
+    #[test]
+    fn the_boot_list_reads_the_callers_state_and_names_only_a_held_attempt() {
+        let dir = vaults();
+        let mut done = attempt(TXID2, 0);
+        done.proposal_id = "p2".into();
+        record_attempt(&dir, &attempt(TXID, 0)).unwrap();
+        record_attempt(&dir, &done).unwrap();
+        let held = unsettled_attempts_with(&dir, |vault, n| {
+            assert_eq!(vault, VAULT);
+            n == Named::Id("p2")
+        });
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert_eq!(held[0].proposal, "p1");
+    }
+
+    #[test]
+    fn promote_from_records_a_mined_attempt_once_and_skips_one_already_sent() {
+        let dir = vaults();
+        record_attempt(&dir, &attempt(TXID, 0)).unwrap();
+        save_proposal(&dir, &proposal("ready")).unwrap();
+        let held = |dir: &Path| {
+            held_in(dir, VAULT)
+                .into_iter()
+                .filter_map(|h| match h {
+                    Held::Record(a) => Some(a),
+                    Held::Unreadable(_) => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let find = |id: &str| load_proposal(&dir, VAULT, id, 2_000);
+        let mined = vec![TXID.to_uppercase()];
+        assert_eq!(promote_from(&dir, &mined, held(&dir), find), 1);
+        assert_eq!(load(&dir).state, "sent");
+        // Handed the attempt again, the proposal already reads sent: nothing is written twice.
+        let a = attempt(TXID, 0);
+        assert_eq!(promote_from(&dir, &mined, vec![a], find), 0);
+        // Not mined: nothing. Put back to ready, so the held list is not empty and the call has
+        // something to decline.
+        save_proposal(&dir, &proposal("ready")).unwrap();
+        assert_eq!(held(&dir).len(), 1);
+        assert_eq!(promote_from(&dir, &[], held(&dir), find), 0);
+        assert_eq!(load(&dir).state, "ready");
+        // Whatever the state it reads (the caller's `find` decides which proposals it offers), a mined
+        // attempt is recorded once, and a proposal that already reads sent is left alone.
+        struct Stub(&'static str, std::cell::Cell<u32>);
+        impl SendTarget for &Stub {
+            fn vault_id(&self) -> &str {
+                VAULT
+            }
+            fn proposal_id(&self) -> &str {
+                "p1"
+            }
+            fn state(&self) -> String {
+                self.0.into()
+            }
+            fn mark_sent(self, _: &Path, _: &Attempt, _: &str) -> Vec<String> {
+                self.1.set(self.1.get() + 1);
+                Vec::new()
+            }
+        }
+        for (state, promoted) in [
+            ("sent", 0),
+            ("pending", 1),
+            ("refused", 1),
+            ("rejected", 1),
+            ("ready", 1),
+            ("superseded", 1),
+            ("expired", 1),
+        ] {
+            let stub = Stub(state, std::cell::Cell::new(0));
+            let n = promote_from(&dir, &mined, vec![attempt(TXID, 0)], |_| Some(&stub));
+            assert_eq!((n, stub.1.get()), (promoted, promoted as u32), "{state}");
+        }
+    }
+
+    #[test]
+    fn a_mined_payment_is_recorded_sent_whatever_the_vote_reads_now() {
+        // The send went out while the proposal read ready; a later vote moved the reading to
+        // pending (one approval left) or refused. The payment is on the chain: it is sent.
+        for (approvals, refusals, reads) in [
+            (vec!["alice"], vec![], "pending"),
+            (vec!["alice"], vec!["bob", "carol"], "refused"),
+        ] {
+            let dir = vaults();
+            let mut p = proposal("ready");
+            p.approvals = approvals.iter().map(|s| s.to_string()).collect();
+            p.refusals = refusals.iter().map(|s| s.to_string()).collect();
+            save_proposal(&dir, &p).unwrap();
+            record_attempt(&dir, &attempt(TXID, 0)).unwrap();
+            assert_eq!(load(&dir).state, reads);
+            assert_eq!(
+                promote_at(&dir, VAULT, 2_000, || Ok(vec![TXID.into()])),
+                1,
+                "{reads}"
+            );
+            let after = load(&dir);
+            assert_eq!(after.state, "sent", "{reads}");
+            assert_eq!(after.txid.as_deref(), Some(TXID));
+        }
+    }
+
+    #[test]
     fn the_archive_of_a_dead_attempt_is_not_a_held_payment() {
         let dir = vaults();
         save_proposal(&dir, &proposal("ready")).unwrap();
@@ -1984,6 +2223,195 @@ mod tests {
         let r = record_attempt_with(&dir, &a, |_| Err(std::io::Error::other("no fsync here")));
         assert!(matches!(r, Err(RecordError::Io(_))), "{r:?}");
         assert!(load_attempt(&dir, VAULT, "p1").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_new_record_directory_is_made_durable_in_its_parent() {
+        // A directory made for the first record is a new name in its parent; the parent is synced
+        // before the record counts as written, or a crash can drop the directory with the record.
+        let dir = vaults();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        assert!(synced.contains(&dir.join(VAULT)), "{synced:?}");
+        assert!(synced.contains(&attempts_dir(&dir, VAULT)), "{synced:?}");
+    }
+
+    #[test]
+    fn every_directory_made_for_a_record_is_synced_in_its_parent() {
+        // The vault directory itself may be new too: each created level is synced in its parent.
+        let dir = vaults();
+        std::fs::remove_dir_all(dir.join(VAULT)).unwrap();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        assert!(synced.contains(&dir), "{synced:?}");
+        assert!(synced.contains(&dir.join(VAULT)), "{synced:?}");
+    }
+
+    #[test]
+    fn a_records_root_made_for_the_first_send_is_synced_in_its_parent() {
+        // The bridge keeps its records in a tree beside its database that the first send creates.
+        let base = vaults();
+        let root = base.join("db.sends");
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&root, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        for d in [&base, &root, &root.join(VAULT)] {
+            assert!(synced.contains(d), "{d:?} not in {synced:?}");
+        }
+        assert!(load_attempt(&root, VAULT, "p1").unwrap().is_some());
+    }
+
+    #[test]
+    fn every_missing_level_above_the_records_root_is_synced_after_it_is_made() {
+        // The first send may make more than the root: each new level is a new name in its parent.
+        let base = vaults();
+        let root = base.join("state").join("db.sends");
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&root, &attempt(TXID, 5_000), |p| {
+            assert!(p.is_dir(), "{p:?} synced before it exists");
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        for d in [&base, &base.join("state"), &root, &root.join(VAULT)] {
+            assert!(synced.contains(d), "{d:?} not in {synced:?}");
+        }
+    }
+
+    #[test]
+    fn an_existing_record_directory_is_still_synced_at_every_level() {
+        // Existing is not being durable: an earlier call may have made it and failed before its sync.
+        let dir = vaults();
+        std::fs::create_dir_all(attempts_dir(&dir, VAULT)).unwrap();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        for d in [
+            dir.parent().unwrap(),
+            &dir,
+            &dir.join(VAULT),
+            &attempts_dir(&dir, VAULT),
+        ] {
+            assert!(synced.contains(&d.to_path_buf()), "{d:?} not in {synced:?}");
+        }
+    }
+
+    #[test]
+    fn a_retry_after_a_failed_sync_syncs_what_the_first_call_made() {
+        let dir = vaults();
+        let leaf = attempts_dir(&dir, VAULT);
+        let first = record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            if p == leaf {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("no fsync here"))
+            }
+        });
+        assert!(first.is_err(), "{first:?}");
+        assert!(leaf.exists(), "the first call left its directory behind");
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert!(synced.into_inner().contains(&dir.join(VAULT)));
+    }
+
+    #[test]
+    fn a_relative_root_with_no_directory_part_is_kept_in_the_current_directory() {
+        // The desktop bridge's default database is `konclave.db`, so its records root is
+        // `konclave.db.sends`, whose parent is the empty path.
+        let name = format!(
+            "konclave-relative-root-{}-{}.sends",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let root = Path::new(&name);
+        let probed = probe_record_dir(root, VAULT);
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        let recorded = record_attempt_with(root, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        });
+        let found = load_attempt(root, VAULT, "p1");
+        let _ = std::fs::remove_dir_all(root);
+        assert!(probed.is_ok(), "{probed:?}");
+        assert!(recorded.is_ok(), "{recorded:?}");
+        assert!(synced.into_inner().contains(&PathBuf::from(".")));
+        assert!(matches!(found, Ok(Some(_))), "{found:?}");
+    }
+
+    #[test]
+    fn a_second_send_is_refused_after_a_crash_right_after_the_record() {
+        // A crash keeps a directory made by the call only if its parent was synced after it was
+        // made. Model that crash after the first record, then try the same send again.
+        let dir = vaults();
+        let made = attempts_dir(&dir, VAULT);
+        assert!(!made.exists());
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        if !synced.into_inner().contains(&dir.join(VAULT)) {
+            std::fs::remove_dir_all(&made).unwrap();
+        }
+
+        let second = Fake::new();
+        let r = go(&dir, proposal("ready"), &second);
+        assert!(matches!(r, SendResult::Unsettled { .. }), "{r:?}");
+        assert!(!second.ran("broadcast"), "no second transaction");
+    }
+
+    #[test]
+    fn a_parent_that_cannot_be_synced_refuses_before_any_record_is_written() {
+        let dir = vaults();
+        let leaf = attempts_dir(&dir, VAULT);
+        let r = record_attempt_with(&dir, &attempt(TXID, 5_000), |p| {
+            if p == leaf {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("no fsync here"))
+            }
+        });
+        assert!(matches!(r, Err(RecordError::Io(_))), "{r:?}");
+        assert!(load_attempt(&dir, VAULT, "p1").unwrap().is_none());
+    }
+
+    #[test]
+    fn the_probe_makes_a_new_record_directory_durable_in_its_parent() {
+        let dir = vaults();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        probe_record_dir_with(&dir, VAULT, |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert!(synced.into_inner().contains(&dir.join(VAULT)));
     }
 
     // ---- the doors --------------------------------------------------------------------------

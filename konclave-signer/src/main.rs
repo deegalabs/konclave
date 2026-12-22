@@ -292,6 +292,58 @@ impl std::fmt::Display for SignatureRejected {
 
 impl std::error::Error for SignatureRejected {}
 
+/// The wallet library refused a line's address for its ZIP 316 expiry (#1053). Carried as a type so
+/// `main` can say it in the form the coordinator reads, instead of a debug string.
+#[derive(Debug)]
+struct ExpiredDestination(konclave_seal::build_status::DestinationExpired);
+
+/// What `main` says for a build the wallet library refused for an address's expiry (#1053): the one
+/// line the coordinator reads on stdout, and the status that tells it to read that line. Any other
+/// failure is `None`, and ends as an ordinary error.
+fn expired_report(e: &anyhow::Error) -> Option<(String, i32)> {
+    let ExpiredDestination(d) = e.downcast_ref::<ExpiredDestination>()?;
+    Some((
+        d.to_line(),
+        konclave_seal::build_status::BUILD_EXIT_DESTINATION_EXPIRED,
+    ))
+}
+
+impl std::fmt::Display for ExpiredDestination {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use konclave_seal::build_status::Expiry;
+        let why = match self.0.expiry {
+            Expiry::Expired => "has expired",
+            Expiry::ExpiresTooSoon => "expires before this transaction would",
+        };
+        write!(f, "the address of line {} {why}", self.0.line + 1)
+    }
+}
+
+impl std::error::Error for ExpiredDestination {}
+
+/// The library's expiry refusal, as the one status the coordinator reads; `None` for every other
+/// build error. Every variant of the library's reason is mapped, and one it adds later reads as an
+/// expired address, because what it asks of the member is the same: a current address.
+fn expired_destination<A, B, C, D, E, F>(
+    e: &zcash_client_backend::data_api::error::Error<A, B, C, D, E, F>,
+) -> Option<konclave_seal::build_status::DestinationExpired> {
+    use konclave_seal::build_status::{DestinationExpired, Expiry};
+    use zcash_client_backend::data_api::error::{AddressExpiryError as Why, Error as WalletErr};
+    match e {
+        WalletErr::RecipientAddressExpiry {
+            payment_index,
+            error,
+        } => Some(DestinationExpired {
+            line: *payment_index,
+            expiry: match error {
+                Why::ExpiryHeightConflict { .. } => Expiry::ExpiresTooSoon,
+                _ => Expiry::Expired,
+            },
+        }),
+        _ => None,
+    }
+}
+
 fn inject(path: &str, out_path: &str, sigs: Vec<(usize, [u8; 64])>) -> Result<()> {
     let pczt = read_pczt(path)?;
     let signed = inject_sigs(pczt, &sigs)?;
@@ -525,7 +577,10 @@ where
     )
     .map_err(
         |e: WalletErr<_, _, std::convert::Infallible, _, std::convert::Infallible, _>| {
-            anyhow!("create_pczt_from_proposal: {e:?}")
+            match expired_destination(&e) {
+                Some(d) => anyhow::Error::new(ExpiredDestination(d)),
+                None => anyhow!("create_pczt_from_proposal: {e:?}"),
+            }
         },
     )
 }
@@ -564,7 +619,14 @@ fn main() -> Result<()> {
             zip2009_from,
             selection,
             single_change,
-        ),
+        )
+        .inspect_err(|e| {
+            if let Some((line, status)) = expired_report(e) {
+                println!("{line}");
+                eprintln!("Error: {e:#}");
+                std::process::exit(status);
+            }
+        }),
     }
 }
 
@@ -1119,6 +1181,9 @@ mod note_order {
         pay: u64,
         memo: Option<&'static str>,
         to_vault: bool,
+        /// The outside address carries a ZIP 316 expiry height this many blocks from the chain
+        /// tip (negative: already passed).
+        expires_in: Option<i32>,
     }
 
     impl Line {
@@ -1127,6 +1192,7 @@ mod note_order {
                 pay,
                 memo,
                 to_vault: false,
+                expires_in: None,
             }
         }
     }
@@ -1139,6 +1205,28 @@ mod note_order {
         selection: Selection,
         single_change: bool,
     ) -> Result<(Pczt, orchard::keys::FullViewingKey), String> {
+        build_lines_err(w, lines, selection, single_change).map_err(|e| e.to_string())
+    }
+
+    /// [`build_lines`], with the builder's error as it is, for a test that reads its type.
+    fn build_lines_err(
+        w: &Wallet,
+        lines: &[Line],
+        selection: Selection,
+        single_change: bool,
+    ) -> anyhow::Result<(Pczt, orchard::keys::FullViewingKey)> {
+        build_lines_at(w, lines, selection, single_change, PROBE_MARGINAL)
+    }
+
+    /// [`build_lines_err`] at a marginal fee of the caller's choice: the send's own build, where
+    /// the probe always builds at [`PROBE_MARGINAL`].
+    fn build_lines_at(
+        w: &Wallet,
+        lines: &[Line],
+        selection: Selection,
+        single_change: bool,
+        marginal: u64,
+    ) -> anyhow::Result<(Pczt, orchard::keys::FullViewingKey)> {
         let mut st = TestBuilder::new()
             .with_network(network(w.nu7))
             .with_data_store_factory(TestDbFactory::default())
@@ -1217,6 +1305,28 @@ mod note_order {
                     vault.to_zcash_address(zcash_protocol::consensus::Parameters::network_type(
                         st.network(),
                     ))
+                } else if let Some(n) = line.expires_in {
+                    let tip = *heights.last().unwrap();
+                    let at = BlockHeight::from_u32((u32::from(tip) as i64 + n as i64) as u32);
+                    let receiver = match &outside {
+                        zcash_client_backend::address::Address::Unified(ua) => {
+                            *ua.orchard().unwrap()
+                        }
+                        _ => unreachable!("the outside address is unified"),
+                    };
+                    zcash_client_backend::address::UnifiedAddress::from_receivers(
+                        Some(receiver),
+                        None,
+                        None,
+                        Some(at),
+                        None,
+                    )
+                    .unwrap()
+                    .to_zcash_address_revision(
+                        zcash_protocol::consensus::Parameters::network_type(st.network()),
+                        zcash_address::unified::Revision::R2,
+                    )
+                    .unwrap()
                 } else {
                     outside.to_zcash_address(st.network())
                 };
@@ -1243,12 +1353,104 @@ mod note_order {
             &params,
             account_id,
             request,
-            PROBE_MARGINAL,
+            marginal,
             selection,
             single_change,
         )
         .map(|p| (p, ofvk))
-        .map_err(|e| e.to_string())
+    }
+
+    /// `main`'s answer for an expired address is the coordinator's reader in reverse: the line it
+    /// prints parses back to the same refusal, with the status that says to read it, also through
+    /// a context; any other failure has no answer and ends as an ordinary error.
+    #[test]
+    fn main_reports_an_expired_destination_in_the_form_the_coordinator_reads() {
+        use konclave_seal::build_status::{
+            DestinationExpired, Expiry, BUILD_EXIT_DESTINATION_EXPIRED,
+        };
+        for d in [
+            DestinationExpired {
+                line: 3,
+                expiry: Expiry::Expired,
+            },
+            DestinationExpired {
+                line: 1,
+                expiry: Expiry::ExpiresTooSoon,
+            },
+        ] {
+            for e in [
+                anyhow::Error::new(ExpiredDestination(d)),
+                anyhow::Error::new(ExpiredDestination(d)).context("building the payroll"),
+            ] {
+                let (line, status) = expired_report(&e).expect("an expired address is reported");
+                assert_eq!(status, BUILD_EXIT_DESTINATION_EXPIRED);
+                assert_eq!(DestinationExpired::from_stdout(&line), Some(d));
+            }
+        }
+        assert!(expired_report(&anyhow::anyhow!("insufficient funds")).is_none());
+    }
+
+    /// The refusal a build of these lines ends with, read the way `main` reads it.
+    fn expired_line(lines: &[Line]) -> Option<konclave_seal::build_status::DestinationExpired> {
+        let w = Wallet::of(vec![notes(&[ZEC])]);
+        match build_lines_err(&w, lines, Selection::Largest, false) {
+            Ok(_) => None,
+            Err(e) => e.downcast_ref::<ExpiredDestination>().map(|d| d.0),
+        }
+    }
+
+    fn line_expiring(n: i32) -> Line {
+        Line {
+            expires_in: Some(n),
+            ..Line::to_outside(ZEC / 100, None)
+        }
+    }
+
+    #[test]
+    fn an_expired_address_is_refused_by_its_line() {
+        use konclave_seal::build_status::{DestinationExpired, Expiry};
+        assert_eq!(
+            expired_line(&[line_expiring(-5)]),
+            Some(DestinationExpired {
+                line: 0,
+                expiry: Expiry::Expired,
+            })
+        );
+    }
+
+    #[test]
+    fn an_address_that_expires_before_the_transaction_is_refused_by_its_line() {
+        use konclave_seal::build_status::{DestinationExpired, Expiry};
+        assert_eq!(
+            expired_line(&[line_expiring(2)]),
+            Some(DestinationExpired {
+                line: 0,
+                expiry: Expiry::ExpiresTooSoon,
+            })
+        );
+    }
+
+    #[test]
+    fn a_payroll_names_the_one_expired_line_of_three() {
+        use konclave_seal::build_status::{DestinationExpired, Expiry};
+        let lines = vec![
+            Line::to_outside(ZEC / 100, None),
+            Line::to_outside(ZEC / 100, None),
+            line_expiring(-5),
+        ];
+        assert_eq!(
+            expired_line(&lines),
+            Some(DestinationExpired {
+                line: 2,
+                expiry: Expiry::Expired,
+            })
+        );
+    }
+
+    #[test]
+    fn an_address_that_outlives_the_transaction_builds() {
+        let w = Wallet::of(vec![notes(&[ZEC])]);
+        build_lines_err(&w, &[line_expiring(1_000)], Selection::Largest, false).unwrap();
     }
 
     /// The values of the notes a PCZT really spends (padding spends carry zero), both pools, read
@@ -1593,6 +1795,7 @@ mod note_order {
                         pay: ZEC / 100,
                         memo: Some("b"),
                         to_vault: true,
+                        expires_in: None,
                     },
                 ],
                 false,
@@ -1800,5 +2003,207 @@ mod note_order {
             }
         }
         assert!(opened > 0, "the shapes include an output of no value");
+    }
+
+    // ---- Leaving a vault: what "Max" asks the builder for, by note count -------------------------
+    //
+    // The payment screen's Max is the free balance minus the fee estimate for ONE destination
+    // (`ui/src/fee-estimate.ts` -> `konclave_seal::epochs::estimated_fee`, at the highest rate a
+    // device accepts, 5,000 a action: two actions, 10,000). The coordinator checks it by building it
+    // at the legacy rate (`funding_check`, PROBE_MARGINAL). In Ironwood a spend shares an action with
+    // an output, so a payment that spends n notes carries max(n, 2) actions and costs
+    // 5,000 x max(n, 2). Each test below is one row of the table in the exit plan: what the builder
+    // answers to Max for a vault of n equal notes, and what it answers to "the spendable minus the
+    // real fee" (the workaround the help gives until Max is fixed).
+
+    /// What one equal note holds in these rows (0.01 ZEC): large enough that none is dust.
+    const EXIT_NOTE: u64 = 1_000_000;
+
+    /// The Max the payment screen offers today for a vault whose free balance is `spendable`.
+    fn screen_max(spendable: u64) -> u64 {
+        let fee = konclave_seal::epochs::conventional_fee(
+            PROBE_MARGINAL,
+            konclave_seal::epochs::estimated_actions(1),
+        )
+        .unwrap();
+        spendable - fee
+    }
+
+    /// The fee of a payment that spends `n` notes to one outside address and leaves no change.
+    fn real_exit_fee(n: usize) -> u64 {
+        PROBE_MARGINAL * (n as u64).max(2)
+    }
+
+    /// Builds a payment of `pay` from a vault of `n` equal notes.
+    fn exit_build(n: usize, pay: u64) -> Result<Pczt, String> {
+        build(
+            &Wallet::of(vec![notes(&vec![EXIT_NOTE; n])]),
+            1,
+            pay,
+            Selection::Largest,
+        )
+    }
+
+    /// The shortfall the library reports, as (available, required).
+    fn shortfall(e: &str) -> (u64, u64) {
+        let num = |key: &str| -> u64 {
+            let i = e.find(key).unwrap_or_else(|| panic!("no {key} in {e}")) + key.len();
+            let t = &e[i..];
+            let open = t.find('(').unwrap() + 1;
+            let close = t[open..].find(')').unwrap();
+            t[open..open + close].trim().parse().unwrap()
+        };
+        assert!(e.contains("InsufficientFunds"), "{e}");
+        (num("available:"), num("required:"))
+    }
+
+    /// Row n = 1: Max empties the vault. One spend, one output: two actions, the 10,000 reserved.
+    #[test]
+    fn exit_max_from_one_note_empties_the_vault() {
+        let p = exit_build(1, screen_max(EXIT_NOTE)).unwrap();
+        assert_eq!(spent(&p), vec![EXIT_NOTE]);
+        assert_eq!(actions(&p), 2);
+    }
+
+    /// Row n = 2: Max empties the vault. Two spends pair with the output and a padding output:
+    /// still two actions, still the 10,000 reserved.
+    #[test]
+    fn exit_max_from_two_notes_empties_the_vault() {
+        let p = exit_build(2, screen_max(2 * EXIT_NOTE)).unwrap();
+        assert_eq!(spent(&p), vec![EXIT_NOTE; 2]);
+        assert_eq!(actions(&p), 2);
+    }
+
+    /// Row n = 3: Max is refused. Three spends need a third action, so the fee is 15,000 and the
+    /// screen reserved 10,000: the builder reports a shortfall of exactly one action's fee.
+    #[test]
+    fn exit_max_from_three_notes_is_short_by_one_action() {
+        let spendable = 3 * EXIT_NOTE;
+        let e = exit_build(3, screen_max(spendable)).unwrap_err();
+        let (available, required) = shortfall(&e);
+        assert_eq!(available, spendable);
+        assert_eq!(required - available, real_exit_fee(3) - screen_max_fee());
+        assert_eq!(required - available, PROBE_MARGINAL);
+    }
+
+    /// Row n = 5: Max is refused, short by three actions' fee (25,000 needed, 10,000 reserved).
+    #[test]
+    fn exit_max_from_five_notes_is_short_by_three_actions() {
+        let spendable = 5 * EXIT_NOTE;
+        let e = exit_build(5, screen_max(spendable)).unwrap_err();
+        let (available, required) = shortfall(&e);
+        assert_eq!(available, spendable);
+        assert_eq!(required - available, 3 * PROBE_MARGINAL);
+    }
+
+    /// The workaround the help gives, for every row: the spendable minus the real fee empties the
+    /// vault, spending every note, with no change output.
+    #[test]
+    fn exit_spendable_minus_the_real_fee_empties_the_vault_for_every_row() {
+        for n in [1usize, 2, 3, 5] {
+            let spendable = n as u64 * EXIT_NOTE;
+            let p = exit_build(n, spendable - real_exit_fee(n))
+                .unwrap_or_else(|e| panic!("{n} notes: {e}"));
+            assert_eq!(spent(&p), vec![EXIT_NOTE; n], "{n} notes");
+            assert_eq!(actions(&p), n.max(2), "{n} notes");
+            // Every output together is the payment: nothing is left in the vault as change.
+            let out: u64 = seen(&p, true).iter().filter_map(|s| s.value).sum();
+            assert_eq!(out, spendable - real_exit_fee(n), "{n} notes: no change");
+        }
+    }
+
+    /// What a send builds at once ZIP 2009 is in force (`marginal_for_build`, permission on).
+    const LOWER_MARGINAL: u64 = 1_000;
+
+    /// NU7 with the lower fee permitted. The coordinator accepts an amount only if it builds at the
+    /// legacy fee (F3), so the most an exit can pay is the spendable minus 5,000 x max(n, 2). The
+    /// send then builds at 1,000 x max(n, 2), and the difference stays in the vault as change:
+    /// 4,000 x max(n, 2), so 8,000 for one note, 8,000 for two, 12,000 for three and 20,000 for five.
+    #[test]
+    fn exit_on_the_lower_fee_keeps_the_fee_difference_as_change() {
+        for (n, kept) in [(1usize, 8_000u64), (2, 8_000), (3, 12_000), (5, 20_000)] {
+            let spendable = n as u64 * EXIT_NOTE;
+            let mut w = Wallet::of(vec![notes(&vec![EXIT_NOTE; n])]);
+            w.nu7 = true;
+            let most = spendable - real_exit_fee(n);
+            assert!(
+                build_lines_at(
+                    &w,
+                    &[Line::to_outside(most + 1, None)],
+                    Selection::Largest,
+                    false,
+                    PROBE_MARGINAL
+                )
+                .is_err(),
+                "{n} notes: the probe accepts no more than the spendable minus the legacy fee"
+            );
+            let (p, _) = build_lines_at(
+                &w,
+                &[Line::to_outside(most, None)],
+                Selection::Largest,
+                false,
+                LOWER_MARGINAL,
+            )
+            .unwrap_or_else(|e| panic!("{n} notes: {e}"));
+            assert_eq!(spent(&p), vec![EXIT_NOTE; n], "{n} notes");
+            assert_eq!(actions(&p), n.max(2), "{n} notes");
+            let out: u64 = seen(&p, true).iter().filter_map(|s| s.value).sum();
+            assert_eq!(out - most, kept, "{n} notes: the change");
+            assert_eq!(kept, 4_000 * n.max(2) as u64);
+        }
+    }
+
+    /// The remainder of an exit on the lower fee is one note. A later send from it is checked at the
+    /// legacy fee of two actions (10,000) and built at the lower one (2,000), so it pays at most the
+    /// remainder minus 10,000 and leaves 8,000 again: 8,000 never leaves, a larger remainder can be
+    /// sent out down to it, and 8,000 itself pays nothing.
+    #[test]
+    fn a_later_send_from_the_remainder_leaves_8000() {
+        for remainder in [12_000u64, 20_000] {
+            let mut w = Wallet::of(vec![notes(&[remainder])]);
+            w.nu7 = true;
+            let most = remainder - 2 * PROBE_MARGINAL;
+            // The check passes `most` and nothing above it.
+            build_lines_at(
+                &w,
+                &[Line::to_outside(most, None)],
+                Selection::Largest,
+                false,
+                PROBE_MARGINAL,
+            )
+            .unwrap_or_else(|e| panic!("{remainder}: the check refused {most}: {e}"));
+            assert!(build_lines_at(
+                &w,
+                &[Line::to_outside(most + 1, None)],
+                Selection::Largest,
+                false,
+                PROBE_MARGINAL
+            )
+            .is_err());
+            let (p, _) = build_lines_at(
+                &w,
+                &[Line::to_outside(most, None)],
+                Selection::Largest,
+                false,
+                LOWER_MARGINAL,
+            )
+            .unwrap_or_else(|e| panic!("{remainder}: {e}"));
+            let out: u64 = seen(&p, true).iter().filter_map(|s| s.value).sum();
+            assert_eq!(out - most, 8_000, "{remainder}: what stays");
+        }
+        let mut w = Wallet::of(vec![notes(&[8_000])]);
+        w.nu7 = true;
+        assert!(build_lines_at(
+            &w,
+            &[Line::to_outside(1, None)],
+            Selection::Largest,
+            false,
+            PROBE_MARGINAL
+        )
+        .is_err());
+    }
+
+    fn screen_max_fee() -> u64 {
+        EXIT_NOTE - screen_max(EXIT_NOTE)
     }
 }
