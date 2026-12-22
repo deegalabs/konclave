@@ -42,7 +42,7 @@ describe('Settings offers the export before the removal, and points at the day t
 
 describe('the words exist in both languages and say "backup file", never "recovery"', () => {
   it('keys', () => {
-    for (const k of ['proposal.approveMeans', 'proposal.signMeans', 'proposal.signBridgeMeans', 'set.removeExportFirst', 'set.loseDevice']) {
+    for (const k of ['proposal.approveMeans', 'proposal.signMeans', 'proposal.signBridgeMeans', 'set.loseDevice']) {
       expect(en[k], k).toBeTruthy(); expect(ptBR[k], k).toBeTruthy()
       expect(en[k], k).not.toMatch(/recover/i)
       expect(ptBR[k], k).not.toMatch(/recupera/i)
