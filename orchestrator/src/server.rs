@@ -477,7 +477,7 @@ fn sweep_expiry(cfg: &Config, store: &Store) {
 }
 
 /// The ids of the payments with a send on record, read only when some `ready` payment is past its
-/// expiry. `None` when it cannot be read.
+/// expiry, and only in the record folders of the vaults that hold one. `None` when it cannot be read.
 fn held_ids_if_any_due(
     cfg: &Config,
     store: &Store,
@@ -488,12 +488,22 @@ fn held_ids_if_any_due(
     if due.is_empty() {
         return Some(HashSet::new());
     }
-    // Per directory, not per vault: two vault ids can file under one name.
+    let due_dirs: HashSet<String> = due
+        .iter()
+        .map(|v| crate::helper::proposal_file_stem(v))
+        .collect();
+    // Per directory, not per vault: two vault ids can file under one name, so every vault filed
+    // under a folder that holds an overdue payment is read, and no other. Only ids and states are
+    // needed, so the votes are not read.
     let mut by_dir: HashMap<String, Vec<ProposalRecord>> = HashMap::new();
     for v in store.list_vaults().ok()? {
-        let all = store.list_all_proposals(&v.id).ok()?;
+        let dir = crate::helper::proposal_file_stem(&v.id);
+        if !due_dirs.contains(&dir) {
+            continue;
+        }
+        let all = store.list_proposal_heads(&v.id).ok()?;
         by_dir
-            .entry(crate::helper::proposal_file_stem(&v.id))
+            .entry(dir)
             .or_default()
             .extend(all.into_iter().filter(|r| r.vault_id == v.id));
     }
@@ -6737,6 +6747,82 @@ mod tests {
         .unwrap();
         drop(conn);
         let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &b.id),
+            crate::proposal::ProposalState::Ready
+        );
+    }
+
+    /// A second vault whose proposals cannot be read, and in the demo vault two `ready` payments past
+    /// their expiry: `b.id` with its send on record, the other (returned) with none.
+    #[cfg(unix)]
+    fn an_overdue_payment_beside_another_vault_that_cannot_be_read(
+        name: &str,
+    ) -> (HeldBridge, String) {
+        let b = held_bridge(name, 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        let other = ready_payroll(&b.cfg);
+        pass_the_expiry(&b.cfg, &other);
+        let conn = rusqlite::Connection::open(&b.cfg.db_path).unwrap();
+        conn.execute(
+            "INSERT INTO vaults (id, name, threshold, total, group_pubkey, orchard_address, ufvk)
+             VALUES ('vault-other', 'other', 1, 1, 'g', 'o', 'u')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO proposals (id, vault_id, kind, state, proposer, value_total)
+             VALUES ('zz-other', 'vault-other', 'payment', 'bogus', 'x', 1)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        (b, other)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_expiry_reads_only_the_vaults_that_hold_an_overdue_payment() {
+        let (b, other) = an_overdue_payment_beside_another_vault_that_cannot_be_read("sweep-scope");
+        let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &other),
+            crate::proposal::ProposalState::Expired
+        );
+        assert_eq!(
+            state_in_the_book(&b.cfg, &b.id),
+            crate::proposal::ProposalState::Ready
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_expiry_does_not_read_the_votes_of_the_vaults_history() {
+        let b = held_bridge("sweep-no-votes", 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        let other = ready_payroll(&b.cfg);
+        pass_the_expiry(&b.cfg, &other);
+        // An old payment of the same vault whose vote cannot be decoded: reading the vault's full
+        // book fails, reading which payments are held does not need it.
+        let conn = rusqlite::Connection::open(&b.cfg.db_path).unwrap();
+        conn.execute(
+            "INSERT INTO proposals (id, vault_id, kind, state, proposer, value_total)
+             VALUES ('zz-old', 'vault-slice', 'payment', 'sent', 'x', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO proposal_votes (proposal_id, member_id, vote) VALUES ('zz-old', 'x', 'bogus')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &other),
+            crate::proposal::ProposalState::Expired
+        );
+        // The held one keeps its state.
         assert_eq!(
             state_in_the_book(&b.cfg, &b.id),
             crate::proposal::ProposalState::Ready
