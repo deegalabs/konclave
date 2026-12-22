@@ -608,15 +608,24 @@ impl Store {
     /// Every proposal for a vault, newest first - the full ledger (spec §6.7), including
     /// terminal states (sent/confirmed/rejected/expired) for the accounting export.
     pub fn list_all_proposals(&self, vault_id: &str) -> Result<Vec<ProposalRecord>, StoreError> {
+        self.list_proposal_heads(vault_id)?
+            .into_iter()
+            .map(|h| self.attach_votes(h))
+            .collect()
+    }
+
+    /// [`Self::list_all_proposals`] without the votes (`approvals` and `refusals` are left empty), in
+    /// one query: for a reader that needs only each proposal's id and state.
+    pub fn list_proposal_heads(&self, vault_id: &str) -> Result<Vec<ProposalRecord>, StoreError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, vault_id, kind, state, proposer, value_total, memo, expiry_unix, txid, to_address, created_at
              FROM proposals WHERE vault_id = ?1 ORDER BY created_at DESC, id DESC",
         )?;
-        let heads: Vec<ProposalRecord> = stmt
+        let heads = stmt
             .query_map(params![vault_id], row_to_proposal_head)?
             .map(|r| r?)
             .collect::<Result<_, StoreError>>()?;
-        heads.into_iter().map(|h| self.attach_votes(h)).collect()
+        Ok(heads)
     }
 
     /// Reconcile this vault's cached proposals against an authoritative on-chain snapshot and
