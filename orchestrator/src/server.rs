@@ -636,9 +636,14 @@ fn api_proposals(cfg: &Config, want: Option<&str>) -> Response {
     };
     match store.list_open_proposals(&vault_id) {
         Ok(ps) => {
-            let pending = match pending_for(cfg, &store, &vault_id) {
-                Ok(m) => m,
-                Err(r) => return r,
+            // Nothing open, nothing to mark: the held sends are not read.
+            let pending = if ps.is_empty() {
+                Default::default()
+            } else {
+                match pending_for(cfg, &store, &vault_id) {
+                    Ok(m) => m,
+                    Err(r) => return r,
+                }
             };
             let dtos: Vec<ProposalDto> = ps
                 .into_iter()
@@ -4809,6 +4814,25 @@ mod tests {
         seed_demo(&mut store).unwrap();
         drop(store);
         cfg_with(db, wallet)
+    }
+
+    /// With nothing open, the list does not read the vault's history: a history row that cannot be
+    /// read does not turn an empty desk into an error.
+    #[test]
+    fn an_empty_desk_answers_without_reading_the_history() {
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute("UPDATE proposals SET state = 'refused'", [])
+            .unwrap();
+        drop(conn);
+        break_the_listing_of_the_vaults_proposals(&db);
+        let cfg = cfg_with(db, None);
+        let r = handle(&cfg, "GET", "/api/proposals", b"");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert!(body_json(&r)["proposals"].as_array().unwrap().is_empty());
     }
 
     #[test]
