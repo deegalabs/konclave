@@ -6,6 +6,7 @@ import type { Proposal } from './api'
 import { codeOf } from './source-scan'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
+const KEPT = () => true // nothing removed while these were read
 
 // The reservation includes each proposal's fee estimate, which needs the wasm that jsdom does not
 // load: an injected estimator stands in, and nothing here types a number of the real rule.
@@ -35,7 +36,7 @@ describe('what this device remembers of a vault', () => {
     expect(vaultStatus('v1')).toBeNull()
   })
   it('after a balance alone: the balance time, no free figure yet, no pending count', () => {
-    rememberBalance('v1', { total_zat: 10_000, spendable_zat: 8_000 })
+    rememberBalance('v1', { total_zat: 10_000, spendable_zat: 8_000 }, KEPT)
     const s = vaultStatus('v1')!
     expect(s.freeZat).toBeNull()
     expect(s.freeAt).toBeNull()
@@ -43,21 +44,21 @@ describe('what this device remembers of a vault', () => {
     expect(s.proposalsAt).toBeNull()
   })
   it('after the proposals too: free is spendable minus what open proposals hold, in zatoshi', () => {
-    rememberBalance('v1', { total_zat: 10_000, spendable_zat: 8_000 })
-    rememberProposals('v1', [p('a', 'awaiting', 100, 3_000), p('b', 'confirmed', 200, 9_000), p('c', 'ready', 150, 1_000)])
+    rememberBalance('v1', { total_zat: 10_000, spendable_zat: 8_000 }, KEPT)
+    rememberProposals('v1', [p('a', 'awaiting', 100, 3_000), p('b', 'confirmed', 200, 9_000), p('c', 'ready', 150, 1_000)], KEPT)
     const s = vaultStatus('v1')!
     expect(s.freeZat).toBe(8_000 - (3_000 + feeOf(1)) - (1_000 + feeOf(1)))
     expect(s.openCount).toBe(2)
     expect(s.lastProposal).toBe(200)
   })
   it('with the reservation unknown (wasm not ready) it stores none and clears an older figure, so no free amount is shown (#1017)', async () => {
-    rememberBalance('v1', { total_zat: 10_000, spendable_zat: 8_000 })
-    rememberProposals('v1', [p('a', 'awaiting', 100, 3_000)])
+    rememberBalance('v1', { total_zat: 10_000, spendable_zat: 8_000 }, KEPT)
+    rememberProposals('v1', [p('a', 'awaiting', 100, 3_000)], KEPT)
     expect(vaultStatus('v1')!.freeZat).not.toBeNull()
     const fe = await import('./fee-estimate')
     const spy = vi.spyOn(fe, 'readFeeEstimator').mockImplementation(() => { throw new Error('wasm not ready') })
     try {
-      rememberProposals('v1', [p('a', 'awaiting', 100, 3_000)])
+      rememberProposals('v1', [p('a', 'awaiting', 100, 3_000)], KEPT)
     } finally { spy.mockRestore() }
     expect(vaultStatus('v1')!.freeZat).toBeNull()
   })
@@ -67,14 +68,14 @@ describe('what this device remembers of a vault', () => {
     const fe = await import('./fee-estimate')
     const spy = vi.spyOn(fe, 'readFeeEstimator').mockImplementation(() => { throw new Error('wasm not ready') })
     try {
-      rememberProposals('v1', [p('a', 'awaiting', 100, 3_000)])
+      rememberProposals('v1', [p('a', 'awaiting', 100, 3_000)], KEPT)
     } finally { spy.mockRestore() }
     expect(stored('v1').reservedZat).toBeUndefined() // not carried by the merge
     expect(stored('v1').heldZat).toBeUndefined()
     expect(vaultStatus('v1')!.freeZat).toBeNull()
   })
   it('counts as open only what can still move: past its deadline on this clock it is not', () => {
-    rememberProposals('v1', [p('a', 'awaiting', 100, 3_000, { expiry_unix: 1_000 }), p('b', 'ready', 100, 1_000)])
+    rememberProposals('v1', [p('a', 'awaiting', 100, 3_000, { expiry_unix: 1_000 }), p('b', 'ready', 100, 1_000)], KEPT)
     expect(vaultStatus('v1')!.openCount).toBe(1)
   })
   it('the free figure carries the older of its two reads, and the count its own', () => {
@@ -84,14 +85,14 @@ describe('what this device remembers of a vault', () => {
     expect(s.proposalsAt).toBe(5_000)
   })
   it('keeps its times in seconds, as the dates it is shown with expect', () => {
-    rememberProposals('v1', [])
+    rememberProposals('v1', [], KEPT)
     const at = vaultStatus('v1')!.proposalsAt!
     expect(Math.abs(at - nowSec())).toBeLessThan(5)
   })
   it('keeps each vault apart and ignores a failed read', () => {
-    rememberBalance('v1', { total_zat: 1 })
-    rememberBalance('v2', null)
-    rememberProposals('v2', null)
+    rememberBalance('v1', { total_zat: 1 }, KEPT)
+    rememberBalance('v2', null, KEPT)
+    rememberProposals('v2', null, KEPT)
     expect(vaultStatus('v1')).not.toBeNull()
     expect(vaultStatus('v2')).toBeNull()
   })
@@ -103,7 +104,7 @@ describe('what this device remembers of a vault', () => {
     expect(s.freeZat).toBeNull()
     expect(s.openCount).toBeNull()
     expect(s.proposalsAt).toBeNull()
-    rememberBalance('v1', { total_zat: 5 })
+    rememberBalance('v1', { total_zat: 5 }, KEPT)
     expect(vaultStatus('v1')).not.toBeNull()
   })
 })
@@ -111,8 +112,8 @@ describe('what this device remembers of a vault', () => {
 describe('a private vault keeps no amounts on the device', () => {
   it('stores only counts and times for a vault whose secret this tab holds, and shows the amount while it does', () => {
     setReadSecret('v1', new Uint8Array(32).fill(7))
-    rememberBalance('v1', { total_zat: 10_000, spendable_zat: 8_000 })
-    rememberProposals('v1', [p('a', 'awaiting', 100, 3_000)])
+    rememberBalance('v1', { total_zat: 10_000, spendable_zat: 8_000 }, KEPT)
+    rememberProposals('v1', [p('a', 'awaiting', 100, 3_000)], KEPT)
     const s = stored('v1')
     expect(s.totalZat).toBeUndefined()
     expect(s.spendableZat).toBeUndefined()
@@ -131,8 +132,8 @@ describe('a private vault keeps no amounts on the device', () => {
   })
   it('once private, stays private: a read without the secret in this tab writes no amounts', () => {
     localStorage.setItem('konclave.status.v1', JSON.stringify({ private: true, openCount: 1, proposalsAt: 1 }))
-    rememberBalance('v1', { total_zat: 10_000, spendable_zat: 8_000 })
-    rememberProposals('v1', [p('a', 'awaiting', 100, 3_000)])
+    rememberBalance('v1', { total_zat: 10_000, spendable_zat: 8_000 }, KEPT)
+    rememberProposals('v1', [p('a', 'awaiting', 100, 3_000)], KEPT)
     const s = stored('v1')
     expect(s.totalZat).toBeUndefined()
     expect(s.spendableZat).toBeUndefined()
@@ -141,7 +142,7 @@ describe('a private vault keeps no amounts on the device', () => {
     expect(s.balanceAt).toBeGreaterThan(0)
   })
   it('an open vault keeps its figures as before', () => {
-    rememberBalance('v2', { total_zat: 10_000, spendable_zat: 8_000 })
+    rememberBalance('v2', { total_zat: 10_000, spendable_zat: 8_000 }, KEPT)
     expect(stored('v2').spendableZat).toBe(8_000)
   })
 })

@@ -2949,10 +2949,12 @@ name = "konclave-seal"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bech32",
  "blake2b_simd",
  "blake3",
  "chacha20poly1305 0.10.1",
  "ed25519-dalek",
+ "f4jumble",
  "ff 0.14.0",
  "hkdf",
  "orchard",
@@ -2965,9 +2967,12 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "subtle",
  "x25519-dalek 2.0.1",
+ "xwing-box",
  "zcash_address",
  "zcash_protocol",
+ "zeroize",
 ]
 
 [[package]]

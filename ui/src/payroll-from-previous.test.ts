@@ -4,6 +4,7 @@ import type { Beneficiary } from './api'
 import { codeOf } from './source-scan'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
+import { U1 } from './test-addresses'
 
 /* (#332): a payroll starts from the last one, so nobody retypes addresses every month.
  *
@@ -87,7 +88,7 @@ describe('the words exist in both languages', () => {
  * the address field (which retires that mark) also retired the one warning that can stop a payment
  * to an old address. The two marks are apart now, and what a line says is one pure function. */
 describe('what a line says under itself', () => {
-  const ana = 'u1' + 'a'.repeat(60), anaNew = 'u1' + 'n'.repeat(60)
+  const ana = U1[0], anaNew = U1[7]
   const benefs: Beneficiary[] = [{ id: '1', name: 'Ana', address: anaNew, memo: '', is_public: false }]
   const copied = (address: string, label = 'Ana'): Row => ({ label, address, value: '1', memo: '', copied: true, check: true })
   const keyOf = (rows: Row[], i: number) => rowNote(rows, i, benefs)?.key ?? null

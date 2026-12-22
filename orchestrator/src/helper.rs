@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use zcash_protocol::consensus::NetworkType;
 
-use crate::address::{validate_recipient_on, AddressError};
+use crate::address::{validate_recipient_on, AddressError, Refusal};
 use crate::send::{SendConfig, SpendPlan};
 use crate::tools::{run_text_all, ToolError};
 use crate::write_auth::{counted, reconcile_votes, same_member, Basis, Stance, Vote};
@@ -67,20 +67,37 @@ impl HelperConfig {
 /// these are all caller-fixable (bad destination, zero amount), not helper faults.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendReject {
-    /// The destination failed authoritative decode / pool / network validation.
+    /// The destination does not decode, or is for another network.
     Address(AddressError),
-    /// The destination decoded but cannot receive shielded Orchard funds (Sapling-only /
-    /// transparent-only) - Konclave is shielded-first and refuses to lock funds (§8).
-    NotOrchard,
+    /// The destination decoded but the vault cannot pay it shielded: transparent only, Sapling only,
+    /// no Orchard receiver, TEX or Sprout (`None` = transparent only). Konclave's hosted path is
+    /// shielded-first and refuses to lock funds (§8).
+    NotOrchard(Option<Refusal>),
     /// The amount was zero (nothing to send).
     ZeroAmount,
+}
+
+impl SendReject {
+    /// The stable code of the refusal, sent beside the text so a screen words it by case rather than
+    /// by matching English (#1187, #1292). The codes are `konclave_seal::destination::Refusal`'s.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            SendReject::Address(AddressError::Malformed) => Refusal::Malformed.code(),
+            SendReject::Address(AddressError::WrongNetwork) => Refusal::WrongNetwork.code(),
+            SendReject::NotOrchard(Some(r)) => r.code(),
+            SendReject::NotOrchard(None) => "transparent_destination",
+            SendReject::ZeroAmount => "zero_amount",
+        }
+    }
 }
 
 impl std::fmt::Display for SendReject {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             SendReject::Address(e) => write!(f, "{e}"),
-            SendReject::NotOrchard => {
+            // One text for every pool refusal: app versions already in members' hands word it from
+            // this sentence (`ui/src/api.ts`, "cannot receive shielded"). The case is in `reason`.
+            SendReject::NotOrchard(_) => {
                 write!(f, "this address cannot receive shielded Orchard funds")
             }
             SendReject::ZeroAmount => write!(f, "amount must be greater than zero"),
@@ -103,7 +120,7 @@ pub fn payment_plan(
     }
     let report = validate_recipient_on(to, network).map_err(SendReject::Address)?;
     if !report.orchard {
-        return Err(SendReject::NotOrchard);
+        return Err(SendReject::NotOrchard(report.refused));
     }
     Ok(SpendPlan::Payment {
         to: to.to_string(),
@@ -5965,7 +5982,7 @@ mod tests {
         // Shielded-first: a transparent-only destination is refused (would not land in Orchard).
         assert_eq!(
             payment_plan(MAIN_TRANSPARENT, 50_000, None, NetworkType::Main).err(),
-            Some(SendReject::NotOrchard)
+            Some(SendReject::NotOrchard(None))
         );
         // A mainnet address on a testnet helper is a network mismatch, not accepted.
         assert!(matches!(
@@ -5992,7 +6009,7 @@ mod tests {
     fn payment_plan_refuses_a_sapling_only_destination() {
         assert_eq!(
             payment_plan(MAIN_SAPLING, 50_000, None, NetworkType::Main).err(),
-            Some(SendReject::NotOrchard)
+            Some(SendReject::NotOrchard(Some(Refusal::SaplingOnly)))
         );
         // With a memo too: a Sapling receiver can carry one, which must not make it payable.
         assert_eq!(
@@ -6003,7 +6020,7 @@ mod tests {
                 NetworkType::Main
             )
             .err(),
-            Some(SendReject::NotOrchard)
+            Some(SendReject::NotOrchard(Some(Refusal::SaplingOnly)))
         );
     }
 
@@ -6021,7 +6038,14 @@ mod tests {
             .iter()
             .map(|(to, zat)| payment_plan(to, *zat, None, NetworkType::Main).err())
             .collect();
-        assert_eq!(verdicts, vec![None, Some(SendReject::NotOrchard), None]);
+        assert_eq!(
+            verdicts,
+            vec![
+                None,
+                Some(SendReject::NotOrchard(Some(Refusal::SaplingOnly))),
+                None
+            ]
+        );
     }
 
     /// The control for the two tests above: a Unified address with an Orchard receiver is accepted

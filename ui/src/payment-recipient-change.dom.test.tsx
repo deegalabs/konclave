@@ -6,14 +6,15 @@ import { I18nProvider } from './i18n'
 import { ToastProvider } from './toast'
 import { en as dict } from './i18n/en'
 import { mockFeeEstimate } from './fee-estimate-mock'
+import { U1 } from './test-addresses'
 const en = (k: string): string => dict[k] ?? k
 
 // A change of recipient kept the previous payee's memo when the new one had none, so text written
 // for one payee could go, encrypted, to another (#1235).
-const UA = 'u1' + 'a'.repeat(76)
-const UB = 'u1' + 'b'.repeat(76)
-const UC = 'u1' + 'c'.repeat(76)
-const UD = 'u1' + 'd'.repeat(76)
+const UA = U1[0]
+const UB = U1[1]
+const UC = U1[2]
+const UD = U1[3]
 const createProposal = vi.hoisted(() => vi.fn())
 const addBeneficiary = vi.hoisted(() => vi.fn())
 vi.mock('./fee-estimate', async (orig) => ({

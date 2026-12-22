@@ -1,3 +1,4 @@
+import { destinationExpiredOf, type DestinationExpired } from './destination-expired'
 import { recordRead, classifyRead, type ReadFailure } from './read-failure'
 import { ensureWasm } from './wasm-ready'
 import { forgetRefusedServiceUrl, readServiceUrl, storeServiceUrl, type ServiceUrlRefusal } from './service-url'
@@ -259,7 +260,7 @@ export function tooLargeOf(body: unknown): TooLarge | undefined {
   return { actions: b.actions, max: b.max_actions, plan: b.plan }
 }
 
-export interface HelperPostFailure { status: number; error?: string; code?: string; updateRequired?: boolean; busy?: boolean; tooLarge?: TooLarge }
+export interface HelperPostFailure { status: number; error?: string; code?: string; reason?: string; updateRequired?: boolean; busy?: boolean; tooLarge?: TooLarge; expired?: DestinationExpired }
 
 /** The failure from the most recent `postJson`, or null. Cleared by the next call. */
 export function lastHelperPostFailure(): HelperPostFailure | null {
@@ -296,13 +297,13 @@ async function postJsonResult<T>(path: string, body: unknown, extra: Record<stri
       body: sent,
     }), WRITE_BUSY)
     if (!res.ok) {
-      const j = answer as { error?: string; code?: unknown; update_required?: unknown } | null
+      const j = answer as { error?: string; code?: unknown; reason?: unknown; update_required?: unknown } | null
       // Still busy after the retries: `vault busy` is the code `humanError` words, so no caller
       // shows the coordinator's English sentence or reads it as "unreachable".
       const stillBusy = busyWrite(busyOf(res.status, answer))
       return { failure: stillBusy
         ? { status: res.status, error: 'vault busy', busy: true }
-        : { status: res.status, error: j?.error, code: typeof j?.code === 'string' ? j.code : undefined, updateRequired: j?.update_required === true, tooLarge: tooLargeOf(answer) } }
+        : { status: res.status, error: j?.error, code: typeof j?.code === 'string' ? j.code : undefined, reason: typeof j?.reason === 'string' ? j.reason : undefined, updateRequired: j?.update_required === true, tooLarge: tooLargeOf(answer), expired: destinationExpiredOf(answer) } }
     }
     return { ok: answer as T }
   } catch {
@@ -783,10 +784,13 @@ export async function executeProposal(args: {
       const heldUntil = data && 'held_until' in data && typeof data.held_until === 'number' ? data.held_until : undefined
       // #821: too large to sign, found at the send's last gate. Nothing was published or broadcast.
       const tooLarge = tooLargeOf(data)
+      // #1053: an address that expired between the proposal and the send. Nothing was built.
+      const expired = destinationExpiredOf(data)
       if (raw || stillBusy) {
         return {
           error: raw || 'vault busy',
           ...(tooLarge ? { tooLarge } : {}),
+          ...(expired ? { expired } : {}),
           ...(stillBusy ? { busy: stillBusy } : {}),
           ...(state ? { state } : {}),
           ...(txid ? { txid } : {}),

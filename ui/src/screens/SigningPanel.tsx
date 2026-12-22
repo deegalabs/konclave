@@ -682,7 +682,7 @@ export default function SigningPanel() {
       const r = await executeProposal(args)
       console.info('[konclave] send: reply', r)
       // What each ending means for the screen is one tested rule (panelStep, send-preflight.ts).
-      const step = panelStep(readReply(r), t)
+      const step = panelStep(readReply(r), t, plan?.kind === 'payroll' ? plan.lines.length : 0)
       if (step.do === 'resolve') await resolveUnknown(vault.group_pubkey, pid)
       else apply(pid, step)
     } catch (e) {

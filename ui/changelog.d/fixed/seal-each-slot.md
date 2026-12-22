@@ -1,0 +1,1 @@
+- **Unlocking seals the copy set aside even when the value in place cannot be written.** On a protected vault, when the browser's storage refused the write that seals a saved list (a full quota, for example), the copy of that list set aside was not sealed either and stayed in the clear. Each of the two is now sealed on its own.

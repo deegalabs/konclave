@@ -91,9 +91,9 @@ This cycle's work:
 - **Onboarding + UX polish:** the 3-door onboarding redesign, a passphrase strength meter +
   generator, vault export/import, the recipient combobox, and the PWA update prompt + version badge.
 
-> **Network:** mainnet is now **NU6.3 "Ironwood"** (activated 2026-07-28, block 3,428,143), live
-> and safe. Historical phase text below that reads "NU6.2" describes the state at that phase; the
-> current consensus target is NU6.3.
+> **Network:** mainnet is now **NU8** (activated 2026-12-17, block 3,685,000). Historical phase text
+> below that reads "NU6.2" or "NU6.3" describes the state at that phase; the current consensus
+> target is NU8.
 
 ## Shipped since (2026-08-30) - the #388 privacy stack
 

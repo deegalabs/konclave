@@ -36,6 +36,51 @@ export type Section = {
   blocks: Block[]
 }
 
+// How to leave a vault today, step by step. Written now and held from the help until it is cleared
+// for publication: flip LEAVE_A_VAULT_PUBLISHED and the page joins the list after "Security", with
+// nothing else to change. Step 3 is there because Max leaves room for the
+// fee of a payment that spends one or two notes, and a vault that received several deposits needs a
+// higher one; a dedicated "move everything out" action is planned to replace it.
+export const LEAVE_A_VAULT_PUBLISHED = false
+
+export const LEAVE_A_VAULT: Section = {
+  id: 'leave-a-vault',
+  nav: { 'pt-BR': 'Sair de um cofre', en: 'Leave a vault' },
+  title: { 'pt-BR': 'Como tirar os fundos de um cofre hoje', en: 'How to move the funds out of a vault today' },
+  lead: {
+    'pt-BR': 'Um pagamento normal, aprovado pelo quórum como qualquer outro, para uma carteira blindada comum, de uma só assinatura. Mandá-los para outro cofre Konclave não adianta.',
+    en: 'A normal payment, approved by the quorum like any other, to an ordinary single-signature shielded wallet. Moving them to another Konclave vault does not help.',
+  },
+  blocks: [
+    { k: 'h', t: { 'pt-BR': 'Passo a passo', en: 'Step by step' } },
+    {
+      k: 'ul',
+      items: [
+        {
+          'pt-BR': '**1. Pegue um endereço blindado.** Na carteira que vai receber, copie o endereço de recebimento blindado. Ele não pode ser o endereço de outro cofre.',
+          en: '**1. Get a shielded address.** In the wallet that will receive the funds, copy its shielded receiving address. It must not be another vault\u2019s address.',
+        },
+        {
+          'pt-BR': '**2. Libere o saldo.** Uma proposta aberta reserva parte do saldo. Recuse as que não vão ser pagas, ou espere que expirem (72 horas).',
+          en: '**2. Free the balance.** An open proposal reserves part of the balance. Refuse the ones that will not be paid, or wait for them to expire (72 hours).',
+        },
+        {
+          'pt-BR': '**3. Proponha o pagamento com Máx.** Em Propor pagamento, cole o endereço e toque em Máx. Se o coordenador recusar dizendo que o cofre tem X e o pagamento precisa de Y, diminua o valor em Y menos X e proponha de novo. Isso acontece quando o cofre recebeu vários depósitos: o pagamento gasta mais notas e a taxa de rede é maior do que a que o Máx reserva.',
+          en: '**3. Propose the payment with Max.** In Propose payment, paste the address and tap Max. If the coordinator refuses it, saying the vault holds X and the payment needs Y, lower the amount by Y minus X and propose again. This happens when the vault received several deposits: the payment spends more notes, and the network fee is higher than the one Max leaves room for.',
+        },
+        {
+          'pt-BR': '**4. Aprove, assine e envie.** Os membros aprovam até o quórum, os aparelhos assinam e alguém envia pela mesa, com a confirmação de sempre.',
+          en: '**4. Approve, sign and send.** The members approve up to the quorum, their devices sign, and one member sends it from the desk, with the usual confirmation.',
+        },
+        {
+          'pt-BR': '**5. Confira.** Quando a transação entrar num bloco, a carteira que recebeu mostra os fundos. Quando o envio é montado na taxa menor, parte do que foi reservado para a taxa fica no cofre como resto: 8,000 zatoshis (0.00008 ZEC) quando o envio gasta uma ou duas notas, e 4,000 a mais para cada nota além disso, ou seja 20,000 (0.0002 ZEC) para cinco. Todo envio é conferido na taxa antiga, que pede o valor mais pelo menos 10,000 zatoshis, então 8,000 zatoshis desse resto não podem ser retirados depois. Um resto maior pode sair num segundo pagamento, até sobrarem esses 8,000. Uma ação que tira tudo do cofre está planejada e ainda não existe (#1355).',
+          en: '**5. Check.** Once the transaction is in a block, the receiving wallet shows the funds. Where the send is built at the lower fee, part of what was set aside for the fee stays in the vault as a remainder: 8,000 zatoshis (0.00008 ZEC) when the send spends one or two notes, and 4,000 more for each note after that, so 20,000 (0.0002 ZEC) for five. Every send is checked at the old fee, which needs the amount plus at least 10,000 zatoshis, so 8,000 zatoshis of that remainder cannot be moved out afterwards. A larger remainder can be sent out with a second payment, down to those 8,000. An action that moves everything out is planned and not built yet (#1355).',
+        },
+      ],
+    },
+  ],
+}
+
 export const SECTIONS: Section[] = [
   {
     id: 'introduction',
@@ -613,6 +658,10 @@ export const SECTIONS: Section[] = [
         k: 'ul',
         items: [
           {
+            'pt-BR': '**Só valores de teste.** Daira-Emma Hopwood, uma das pessoas que escreveram a especificação do protocolo Zcash, recomenda fortemente não implantar mais cofres deste tipo. Os fundos que ainda estiverem num deles quando o Zcash implantar seu protocolo pós-quântico provisório (uma mudança proposta para lidar com computadores quânticos que quebrem a criptografia de hoje), ou quando o pool Ironwood for congelado numa emergência, provavelmente serão congelados ([pqzcash#49 (em inglês)](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). Por isso cada cofre de mainnet mostra esse aviso, e ninguém cria nem entra num cofre sem confirmar que ele é para valores de teste. Para manter os fundos, Daira-Emma Hopwood recomenda tirá-los agora, com um pagamento normal, para uma carteira blindada comum, de uma só assinatura. Mandá-los para outro cofre Konclave não adianta. Guarde só valores que os membros possam perder.',
+            en: '**Test amounts only.** Daira-Emma Hopwood, one of the authors of the Zcash protocol specification, strongly recommends against any further deployment of this kind of vault. Funds still in one when Zcash deploys its interim post-quantum protocol (a proposed change to deal with quantum computers breaking today\u2019s cryptography), or when the Ironwood pool is frozen in an emergency, will likely be frozen ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). So every mainnet vault shows this notice, and nobody creates or joins one without confirming it is for test amounts. To keep funds, Daira-Emma Hopwood advises moving them out now, with a normal payment, to an ordinary single-signature shielded wallet. Moving them to another Konclave vault does not help. Keep only amounts the members can afford to lose.',
+          },
+          {
             'pt-BR': '**Garantido pela criptografia:** gastar exige a assinatura de um quórum: menos de `t` partes não conseguem assinar nem reconstruir a chave, e criar um cofre por DKG nunca calcula a chave inteira em lugar nenhum. **Garantido pela forma como o app é feito (produto, não protocolo):** o seu pedaço da chave fica selado no seu aparelho e só sai dentro do backup cifrado que você exporta, enquanto o app que você carrega for o que publicamos. Cada versão publica uma lista dos arquivos do app web, e quem tem o Node 22 ou mais novo e uma cópia do repositório consegue conferir, de fora do app, que o app web servido pelo site é uma versão publicada, arquivo por arquivo (`node scripts/verify-web.mjs`, [como conferir](https://github.com/deegalabs/konclave/blob/main/docs/VERIFY-WEB.md)). Isso é detecção, para quem roda a verificação, naquele momento: não impede um servidor comprometido, não prova o que outro membro recebeu, e um app instalado ainda não recusa uma atualização que não seja uma versão publicada (#605). **Garantido pela forma como os serviços são feitos (produto, não protocolo):** o relay carrega mensagens da cerimônia seladas ou públicas; depois que todos os membros destravam o cofre no próprio aparelho, o que registra uma chave pública desse aparelho, o relay não fica sabendo para quem vai um pagamento, embora veja os nomes dos membros e o quórum enquanto um cofre é criado; o coordenador nunca recebe o pedaço da chave de ninguém e não consegue mover fundos sozinho, mas guarda a chave de visualização do cofre, então vê o saldo, os pagamentos, os valores, os memos e os nomes dos membros.',
             en: '**Guaranteed by the cryptography:** a quorum signature is required to spend: fewer than `t` shares can neither sign nor rebuild the key, and creating a vault by DKG never computes the whole key anywhere. **Guaranteed by how the app is built (product, not protocol):** your part of the key stays sealed on your device and leaves only inside the encrypted backup you export, for as long as the app you load is the one we published. Each release publishes a list of the web app’s files, and anyone with Node 22 or later and a copy of the repository can check, from outside the app, that the web app the site serves is a published release, file by file (`node scripts/verify-web.mjs`, [how to check](https://github.com/deegalabs/konclave/blob/main/docs/VERIFY-WEB.md)). That is detection, for whoever runs it, at that moment: it does not stop a compromised server, does not prove what another member received, and an installed app does not yet refuse an update that is not a release (#605). **Guaranteed by how the services are built (product, not protocol):** the relay carries sealed or public ceremony messages; once every member has unlocked the vault on their device, which registers a public key of that device, the relay does not learn who a payment pays, though it sees the members’ names and the quorum while a vault is created; the coordinator never receives anyone’s part of the key and cannot move funds on its own, but it holds the vault’s viewing key, so it sees the balance, the payments, the amounts, the memos and the members’ names.',
           },
@@ -685,6 +734,7 @@ export const SECTIONS: Section[] = [
       },
     ],
   },
+  ...(LEAVE_A_VAULT_PUBLISHED ? [LEAVE_A_VAULT] : []),
   // What you can check, what is open, and what we do not claim, in both languages: docs/WHAT_IS_PROVEN.md
   // is its English source in the repository, and this section says the same thing (#1041). A claim
   // changed there is changed here, no softer: the open limits keep the README's and SECURITY.md's words.
