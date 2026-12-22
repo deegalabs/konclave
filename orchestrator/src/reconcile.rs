@@ -16,6 +16,11 @@
 //!      (FIFO by `created_at`, `id` as the tiebreak), so **every device reaches the same decision**
 //!      regardless of the order its cache holds.
 //!
+//!   3. A proposal whose send is on record and not settled (`held`) is left out of that walk: no
+//!      reservation counted, outcome `Unchanged`. A payment whose send is on record may already be on
+//!      the network; its notes may be gone, so the chain's lower spendable is not evidence against it.
+//!      Whether it went out is decided by the send record (`send_record::promote_from`), never here.
+//!
 //! Store wiring has landed: [`crate::store::Store::reconcile_proposals`] maps the cached records
 //! into this engine and persists the outcomes (`Confirm` → `Confirmed`, `Invalidate` →
 //! `Superseded`). The fresh-sync trigger has landed too - `server::reconcile_vault` +
@@ -48,6 +53,9 @@ pub struct LocalProposal {
     /// Creation time (unix secs). Older proposals keep their reservation first (FIFO), so the
     /// divergence resolves the same way on every device.
     pub created_at: i64,
+    /// A send of this payment is on record and not settled (see `send_record::held_in_with`): it may
+    /// already be on the network.
+    pub held: bool,
 }
 
 /// What reconciliation decides for one proposal. On-chain always wins.
@@ -110,10 +118,13 @@ pub fn reconcile(
     // 1) Promote Sent -> Confirmed when the chain shows the txid.
     for p in locals {
         if p.state == ProposalState::Sent {
-            let confirmed = p
-                .txid
-                .as_ref()
-                .is_some_and(|tx| snapshot.confirmed_txids.iter().any(|c| c == tx));
+            let confirmed = p.txid.as_ref().is_some_and(|tx| {
+                // Compared without regard to case, as the send record compares them.
+                snapshot
+                    .confirmed_txids
+                    .iter()
+                    .any(|c| c.eq_ignore_ascii_case(tx))
+            });
             if confirmed {
                 decisions.push(Decision {
                     id: p.id.clone(),
@@ -132,7 +143,7 @@ pub fn reconcile(
     //    Deterministic order: (created_at, id) - independent of the cache's insertion order.
     let mut live: Vec<&LocalProposal> = locals
         .iter()
-        .filter(|p| matches!(p.state, ProposalState::Awaiting | ProposalState::Ready))
+        .filter(|p| !p.held && matches!(p.state, ProposalState::Awaiting | ProposalState::Ready))
         .collect();
     live.sort_by(|a, b| {
         a.created_at
@@ -171,10 +182,8 @@ pub fn reconcile(
 
     // 3) The rest (Draft + terminal) never diverge here.
     for p in locals {
-        let already = matches!(
-            p.state,
-            ProposalState::Sent | ProposalState::Awaiting | ProposalState::Ready
-        );
+        let already = matches!(p.state, ProposalState::Sent)
+            || (!p.held && matches!(p.state, ProposalState::Awaiting | ProposalState::Ready));
         if !already {
             decisions.push(Decision {
                 id: p.id.clone(),
@@ -216,6 +225,7 @@ mod tests {
             reserved: zat(reserved),
             txid: None,
             created_at,
+            held: false,
         }
     }
 
@@ -226,6 +236,7 @@ mod tests {
             reserved: zat(reserved),
             txid: Some(txid.into()),
             created_at,
+            held: false,
         }
     }
 
@@ -352,5 +363,56 @@ mod tests {
         let r = reconcile(&snap(50_000, &["tx1"]), &locals).unwrap();
         assert_eq!(outcome_of(&r, "s"), &Outcome::Confirm);
         assert!(matches!(outcome_of(&r, "live"), Outcome::Invalidate { .. }));
+    }
+
+    fn held(mut p: LocalProposal) -> LocalProposal {
+        p.held = true;
+        p
+    }
+
+    #[test]
+    fn a_proposal_with_its_send_on_record_is_not_superseded_for_what_the_chain_lacks() {
+        // The payment may already be on the network, so the notes it spent are gone: the chain's
+        // lower spendable is no evidence against it.
+        let locals = [held(prop("h", ProposalState::Ready, 60_000, 1))];
+        let r = reconcile(&snap(10_000, &[]), &locals).unwrap();
+        assert_eq!(outcome_of(&r, "h"), &Outcome::Unchanged);
+        assert!(!r.diverged());
+        // The pair: the same proposal with no send on record is superseded.
+        let locals = [prop("h", ProposalState::Ready, 60_000, 1)];
+        let r = reconcile(&snap(10_000, &[]), &locals).unwrap();
+        assert!(matches!(outcome_of(&r, "h"), Outcome::Invalidate { .. }));
+    }
+
+    #[test]
+    fn a_held_proposal_takes_no_reservation_from_a_newer_one() {
+        // `old` is held and its payment is what lowered the spendable to 60k; `new` fits in what is
+        // left and keeps its place instead of being the one superseded.
+        let locals = [
+            held(prop("old", ProposalState::Ready, 60_000, 1)),
+            prop("new", ProposalState::Ready, 60_000, 2),
+        ];
+        let r = reconcile(&snap(60_000, &[]), &locals).unwrap();
+        assert_eq!(outcome_of(&r, "old"), &Outcome::Unchanged);
+        assert_eq!(outcome_of(&r, "new"), &Outcome::Unchanged);
+        assert_eq!(r.reserved_live, zat(60_000));
+    }
+
+    #[test]
+    fn a_held_proposal_of_any_state_is_reported_once_and_unchanged() {
+        let locals = [
+            held(prop("a", ProposalState::Awaiting, 90_000, 1)),
+            held(prop("s", ProposalState::Superseded, 90_000, 2)),
+        ];
+        let r = reconcile(&snap(0, &[]), &locals).unwrap();
+        assert_eq!(r.decisions.len(), 2);
+        assert!(!r.diverged());
+    }
+
+    #[test]
+    fn a_txid_the_wallet_prints_in_capitals_still_confirms() {
+        let locals = [sent("s", 50_000, "deadbeef", 5)];
+        let r = reconcile(&snap(0, &["DEADBEEF"]), &locals).unwrap();
+        assert_eq!(outcome_of(&r, "s"), &Outcome::Confirm);
     }
 }
