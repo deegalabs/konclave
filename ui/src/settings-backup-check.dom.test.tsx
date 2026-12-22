@@ -31,6 +31,7 @@ vi.mock('./storage', async (orig) => ({
   listVaults: async () => [{ id: 'v', name: 'Treasury', governance: 'quorum', myName: 'Ana', groupKey: 'ab'.repeat(32), roster: ['Ana', 'Bia', 'Caio'], secured: answer.secured }],
 }))
 const { default: Settings } = await import('./screens/Settings')
+const { vaultLocalForgotten } = await import('./vault-local')
 
 const good: Extract<BackupCheck, { opens: true }> = {
   opens: true, version: 2, vaultId: 'v', thisVault: true, onThisDevice: true, seat: 3, threshold: 2, total: 3, members: 3,
@@ -66,6 +67,14 @@ describe('Check a backup, in Settings (#584)', () => {
     expect(out.getAttribute('aria-describedby')).toBe('bc-answer-list')
     expect(document.getElementById('bc-answer-list')!.textContent).toContain(en('bcheck.good'))
     expect(Number(localStorage.getItem(DATE_KEY))).toBeGreaterThan(0)
+  })
+
+  // #1358: a write that finishes after the vault was removed must not bring it back. The check waits
+  // on the file and the passphrase's key derivation, and a removal in another tab can land meanwhile.
+  it('a good backup checked while the vault is removed records no date for it', async () => {
+    checkBackup.mockImplementationOnce(async () => { vaultLocalForgotten('v'); return good })
+    await check(good)
+    expect(localStorage.getItem(DATE_KEY)).toBeNull()
   })
 
   it('a wrong passphrase: the import’s own sentence, and no date', async () => {
