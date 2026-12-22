@@ -112,6 +112,10 @@ export type Proposal = {
    *  estimate takes. Absent or null means it could not be read, and a reader must treat it as
    *  unknown (`proposalCostZat` answers null), never as 1. */
   destinations?: number | null
+  /** Desktop bridge only: a send of this payment is on record on this device and was not settled, so
+   *  it may already be on the network. `txid` is null when the record has none; `unreadable` when the
+   *  record cannot be read at all. Read through `sendPendingOf` in desk.ts and nowhere else. */
+  send_pending?: { txid: string | null; unreadable: boolean; directory?: boolean }
 }
 
 export type Balance = {
@@ -1335,6 +1339,8 @@ export async function sendProposal(id: string, dryRun: boolean): Promise<SendRes
         sighash: typeof data.sighash === 'string' ? data.sighash : undefined,
         proposal: data.proposal as Proposal | undefined,
         ...(typeof data.record_error === 'string' && data.record_error ? { recordError: data.record_error } : {}),
+        ...(data.by_epoch === true ? { byEpoch: true } : {}),
+        ...(typeof data.held_until === 'number' && data.held_until > 0 ? { heldUntil: data.held_until } : {}),
       }
     }
     return bridgeFailure(data, res.status)
@@ -1343,6 +1349,53 @@ export async function sendProposal(id: string, dryRun: boolean): Promise<SendRes
     // logs. A real send with no answer has its own wording; humanError reads 'send unclear' before
     // any other rule.
     return { ok: false, error: dryRun ? 'send failed' : SEND_UNCLEAR, detail: String(e) }
+  }
+}
+
+/** Why the bridge kept a send held when asked to settle it: each has its own thing to do next. */
+export type SettleReason = 'still_possible' | 'unreadable' | 'wallet_unread' | 'archive_failed' | 'directory_unreadable'
+const SETTLE_REASONS: readonly string[] = ['still_possible', 'unreadable', 'wallet_unread', 'archive_failed', 'directory_unreadable']
+
+export type SettleResult =
+  | { ok: true; proposal?: Proposal; txid?: string; recordError?: string; byEpoch?: boolean; heldUntil?: number; unread?: boolean }
+  | { ok: false; error: string; detail?: string; stillHeld?: boolean; reason?: SettleReason; untilHeight?: number }
+
+/**
+ * Ask the local bridge to check the network for a held send of this proposal. It reads the wallet
+ * and settles the record; it never builds, signs or broadcasts, so there is no preview to confirm.
+ */
+export async function settleProposal(id: string): Promise<SettleResult> {
+  try {
+    const res = await fetch(`${BASE}/api/proposals/${encodeURIComponent(id)}/settle`, {
+      method: 'POST',
+      headers: postHeaders(),
+      body: '{}',
+    })
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+    if (res.ok) {
+      return {
+        ok: true,
+        proposal: data.proposal as Proposal | undefined,
+        txid: typeof data.txid === 'string' ? data.txid : undefined,
+        ...(typeof data.record_error === 'string' && data.record_error ? { recordError: data.record_error } : {}),
+        ...(data.by_epoch === true ? { byEpoch: true } : {}),
+        ...(typeof data.held_until === 'number' && data.held_until > 0 ? { heldUntil: data.held_until } : {}),
+        // The check was done but the bridge could not read the payment back: the screen reads it again.
+        ...(data.reload === true ? { unread: true } : {}),
+      }
+    }
+    const failed = bridgeFailure(data, res.status)
+    // A 409 that still says "ready": the record stays, the network could not settle it yet.
+    const held = res.status === 409 && data.state === 'ready'
+    const reason = held && typeof data.reason === 'string' && SETTLE_REASONS.includes(data.reason) ? (data.reason as SettleReason) : undefined
+    return {
+      ok: false, error: failed.error, detail: failed.detail,
+      ...(held ? { stillHeld: true } : {}),
+      ...(reason ? { reason } : {}),
+      ...(reason === 'still_possible' && typeof data.until_height === 'number' ? { untilHeight: data.until_height } : {}),
+    }
+  } catch (e) {
+    return { ok: false, error: 'settle failed', detail: String(e) }
   }
 }
 

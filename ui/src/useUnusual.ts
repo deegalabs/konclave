@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getBookWithLines, type Book, type PayrollLine, type Proposal } from './api'
 import { unusualFor, type UnusualReading } from './unusual'
+import { sendPendingOf } from './desk'
 
 // The reading behind "Worth a second look" (UnusualNote.tsx): the vault's book with its payrolls'
 // lines, read once per proposal while a member can still vote or sign it.
@@ -31,7 +32,7 @@ function namesFrom(lines: readonly PayrollLine[], earlier: Readonly<Record<strin
 export function useUnusual(p: Proposal | null, lines: readonly PayrollLine[], given?: Book): UnusualState | null {
   const [state, setState] = useState<UnusualState | null>(null)
   // Only while a member can still act on it: once it is sent or closed there is no decision to aid.
-  const key = p && (p.state === 'awaiting' || p.state === 'ready') ? p.id : null
+  const key = p && (p.state === 'awaiting' || p.state === 'ready') && !sendPendingOf(p) ? p.id : null
   useEffect(() => {
     if (!key || !p) { setState(null); return }
     let on = true

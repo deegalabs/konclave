@@ -15,7 +15,7 @@ import { stateGroupOf, SETTLED } from '../ledger-state'
 import { explorerTxUrl, fmtDate, fmtZatExact, fmtZecExact, sumZat, zatToZec } from '../format'
 import { exportLedgerXlsx, type LedgerXlsxData, type LedgerXlsxItem } from '../ledgerXlsx'
 import { exportLedgerCsv } from '../ledgerCsv'
-import { isOpen } from '../desk'
+import { isOpen, stateKeyOf } from '../desk'
 import { dateRange, periodWindow, periodLabel, inPeriod, offsetFor, type PeriodKind } from '../period'
 import { useLoading } from '../loading'
 import ReadState from '../ReadState'
@@ -204,7 +204,7 @@ export default function Ledger({ embedded = false }: { embedded?: boolean }) {
         return {
           dateISO: iso(p.created_at),
           document: proposalName(p, p.kind === 'payroll' ? t('kind.payroll') : t('kind.payment')),
-          state: t('state.' + p.state), settled: SETTLED(p.state), open: isOpen(p),
+          state: t(stateKeyOf(p)), settled: SETTLED(p.state), open: isOpen(p),
           proposer: p.proposer, approvers: stancesKnown(p) ? countedNames(p, 'approved').join(', ') : '—', txid: p.txid ?? '',
           kind: p.kind === 'payroll' ? t('kind.payroll') : t('kind.payment'),
           beneficiary: it.label, address: it.address, memo: it.memo, value_zat: it.value_zat, unread: it.unread,
@@ -419,8 +419,8 @@ export default function Ledger({ embedded = false }: { embedded?: boolean }) {
                       <Secret sm><span>{closedRow ? '' : '−'}{fmtZecExact(p.value_zat / 1e8)}</span></Secret>
                       <div className={'by st st-' + stateGroupOf(p)}>
                         {settledRow && p.txid
-                          ? <a className="link" href={explorerTxUrl(p.txid)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{t('state.' + p.state)} ↗</a>
-                          : t('state.' + p.state)}
+                          ? <a className="link" href={explorerTxUrl(p.txid)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{t(stateKeyOf(p))} ↗</a>
+                          : t(stateKeyOf(p))}
                         {closedRow && <span className="closed-tag">{t('ledger.closedNoMoney')}</span>}
                       </div>
                     </td>

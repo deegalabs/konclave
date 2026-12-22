@@ -137,6 +137,34 @@ for (const theme of ['light', 'dark'] as const) {
       expect(ratio(over(t('warn-line'), wash), well())).toBeGreaterThan(1.3)
     })
 
+    // A send on record that may already be on the network: the notice on the page, and the stamps on
+    // the proposal, the desk and the list. Read from the rules that ship, so the pair measured is the
+    // pair on screen. (The notice used to wear the success class of a quorum.)
+    it('the held-send notice and stamps clear AA on the surfaces they sit on', () => {
+      const notice = appRule('.confirm.pending')
+      const noticeFg = tokenIn(notice, 'color')
+      expect(noticeFg, 'the notice takes its text from a token').toBeTruthy()
+      expect(tokenIn(notice, 'border-left-color'), 'a frame, not colour alone').toBe('warn')
+      const wash = over(t('warn-soft'), page())
+      expect(ratio(t(noticeFg!), wash), 'notice on its wash').toBeGreaterThanOrEqual(4.5)
+      const stamp = tokenIn(appRule('.stamp.st-pending'), 'color')
+      expect(stamp).toBe('warn-strong')
+      expect(ratio(t(stamp!), page()), 'stamp on the page').toBeGreaterThanOrEqual(4.5)
+      expect(ratio(t(stamp!), accentCard()), 'stamp on the accent card').toBeGreaterThanOrEqual(4.5)
+      const row = appRule('.plist-stamp.pending')
+      expect(ratio(t(tokenIn(row, 'color')!), over(t('warn-soft'), page())), 'list stamp on its wash').toBeGreaterThanOrEqual(4.5)
+    })
+
+    it('the quorum confirmation takes its text from the success text token and clears AA on its wash', () => {
+      const rule = appRule('.confirm.quorum')
+      expect(tokenIn(rule, 'color')).toBe('success-text')
+      expect(ratio(t('success-text'), over(t('success-soft'), page()))).toBeGreaterThanOrEqual(4.5)
+    })
+
+    it('a button that is waiting is styled by aria-disabled, not only by the disabled attribute', () => {
+      expect(appCss).toMatch(/\.btn\[aria-disabled="true"\]\s*\{[^}]*cursor:\s*not-allowed/)
+    })
+
     it('the network pill clears AA on its own wash', () => {
       expect(ratio(t('accent-on-soft'), accentCard())).toBeGreaterThanOrEqual(4.5)
     })
