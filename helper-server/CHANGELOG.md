@@ -299,6 +299,9 @@ this section from f063376f at the latest.
 
 ### Fixed
 
+- **The coordinator checks at boot that the folders of its send records can be made durable.**
+  The log says so when they cannot.
+
 - **A refused destination says which case it is.** When the coordinator refuses the address of a
   payment or a payroll line, its answer now carries a stable `reason` code beside the text
   (`tex_address`, `no_orchard_receiver`, `wrong_network`, `sapling_destination` and the others), read

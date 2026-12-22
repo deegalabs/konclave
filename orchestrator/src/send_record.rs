@@ -95,46 +95,119 @@ pub fn attempt_path(vaults_dir: &Path, vault: &str, proposal_id: &str) -> PathBu
     attempts_dir(vaults_dir, vault).join(format!("{}.json", proposal_file_stem(proposal_id)))
 }
 
-/// Make a vault's record directory exist, and make its name durable at every level: the record
-/// directory in the vault's, the vault's in the records root, the root in its own parent, and any
-/// directory above the root this call creates in its parent. Each level is synced on EVERY call, not
-/// only when this call made it: a directory that exists may have been made by a call that failed
-/// before its sync, or by another writer that never syncs, and existing is not being durable. A
-/// relative root with no directory part (`konclave.db.sends`) has the current directory as its
-/// parent. The ONE way the record directory is made, for the record and for the probe that runs
-/// before the devices sign.
+/// The device that holds a directory (`0` where the platform has no device id). Read from the
+/// directory's metadata, which needs no permission on the directory itself.
+fn device_of(dir: &Path) -> std::io::Result<u64> {
+    let meta = std::fs::metadata(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(meta.dev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        Ok(0)
+    }
+}
+
+/// Open a directory for reading, to learn whether it can be reached. A directory cannot be opened as
+/// a file where the platform has no directory sync, so there its existence is the check.
+fn open_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::File::open(dir).map(drop)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::metadata(dir).map(|_| ())
+    }
+}
+
+/// Whether the error of a write-permission probe says the directory cannot be written by this
+/// process. Only a refusal for lack of permission (EACCES) or a read-only volume (EROFS) does; any
+/// other error, a sandbox filter answering EPERM or ENOSYS for example, says nothing about the
+/// directory, so the walk refuses rather than end.
+#[cfg(unix)]
+fn errno_means_unwritable(errno: Option<i32>) -> bool {
+    matches!(errno, Some(libc::EACCES) | Some(libc::EROFS))
+}
+
+/// Make a vault's record directory exist, and make its name durable at every level, on EVERY call:
+/// the record directory in the vault's, the vault's in the records root, the root in its own parent
+/// (a relative root with no directory part, `konclave.db.sends`, has the current directory as its
+/// parent), and then every directory on the canonical path of the root in ITS parent, the root's own
+/// entry included, up to the top of the volume that holds the root. Each level is synced whatever
+/// made it. The walk upward reads the device of each parent, then opens it. It ends at the first
+/// parent on another device than the root's, opened or not, because a mount point exists before the
+/// volume is mounted and nothing here can create it or anything above it; when the root is itself a
+/// mount point, nothing outside the volume is synced. It also ends at a parent that cannot be opened for lack of
+/// permission and the probe of write permission fails with EACCES or EROFS (or the platform has no such
+/// probe), since no entry in it can have been made by this process. A parent that cannot be opened but can be written, any other failure to open, and
+/// any failure to sync, refuses the call, naming the directory; so does a parent or root whose
+/// metadata cannot be read, and a probe of write permission that fails with any other error. The ONE way the record directory is
+/// made, for the record and for the probe that runs before the devices sign.
 fn ensure_record_dir(
     vaults_dir: &Path,
     vault: &str,
     sync: &impl Fn(&Path) -> std::io::Result<()>,
+    dev_of: &impl Fn(&Path) -> std::io::Result<u64>,
+    open: &impl Fn(&Path) -> std::io::Result<()>,
 ) -> std::io::Result<PathBuf> {
+    let named = |dir: &Path, e: std::io::Error| {
+        std::io::Error::new(e.kind(), format!("{}: {e}", dir.display()))
+    };
     let dir = attempts_dir(vaults_dir, vault);
-    let mut above_root = Vec::new();
-    let mut at = vaults_dir;
-    while !at.exists() {
-        match at.parent() {
-            Some(p) if !p.as_os_str().is_empty() => {
-                at = p;
-                if !at.exists() {
-                    above_root.push(at.to_path_buf());
+    std::fs::create_dir_all(&dir).map_err(|e| named(&dir, e))?;
+    let absolute = vaults_dir
+        .canonicalize()
+        .map_err(|e| named(vaults_dir, e))?;
+    let root_device = dev_of(&absolute).map_err(|e| named(&absolute, e))?;
+    open(&absolute).map_err(|e| named(&absolute, e))?;
+    let mut above_root: Vec<PathBuf> = Vec::new();
+    for level in absolute.ancestors() {
+        let Some(parent) = level.parent() else { break };
+        match dev_of(parent) {
+            Ok(device) if device != root_device => break,
+            Ok(_) => {}
+            Err(e) => return Err(named(parent, e)),
+        }
+        match open(parent) {
+            Ok(()) => above_root.push(parent.to_path_buf()),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                #[cfg(unix)]
+                {
+                    let c = std::ffi::CString::new(parent.as_os_str().as_encoded_bytes())
+                        .map_err(|_| named(parent, std::io::Error::from(e.kind())))?;
+                    // SAFETY: the pointer is a valid NUL-terminated string for the whole call.
+                    let r = unsafe {
+                        libc::faccessat(libc::AT_FDCWD, c.as_ptr(), libc::W_OK, libc::AT_EACCESS)
+                    };
+                    let errno = std::io::Error::last_os_error().raw_os_error();
+                    if r == 0 || !errno_means_unwritable(errno) {
+                        return Err(named(parent, e));
+                    }
                 }
+                #[cfg(not(unix))]
+                let _ = &e;
+                break;
             }
-            _ => break,
+            Err(e) => return Err(named(parent, e)),
         }
     }
-    std::fs::create_dir_all(&dir)?;
+    for parent in above_root.iter().rev() {
+        sync(parent).map_err(|e| named(parent, e))?;
+    }
     let parent_of = |p: &Path| match p.parent() {
         Some(q) if q.as_os_str().is_empty() => Some(PathBuf::from(".")),
         q => q.map(Path::to_path_buf),
     };
-    let mut levels: Vec<PathBuf> = above_root;
-    levels.reverse();
-    levels.push(vaults_dir.to_path_buf());
-    levels.push(vaults_dir.join(vault));
-    levels.push(dir.clone());
+    // The root's own entry was synced by the walk, in its real parent and only when that parent is on
+    // the root's device, so the root is not a level here.
+    let levels = [vaults_dir.join(vault), dir.clone()];
     for made in &levels {
         if let Some(parent) = parent_of(made) {
-            sync(&parent)?;
+            sync(&parent).map_err(|e| named(&parent, e))?;
         }
     }
     Ok(dir)
@@ -159,7 +232,7 @@ fn record_attempt_with(
     if stem.is_empty() {
         return Err(RecordError::Io("the proposal id names no file".into()));
     }
-    let dir = ensure_record_dir(vaults_dir, &a.vault_id, &sync)
+    let dir = ensure_record_dir(vaults_dir, &a.vault_id, &sync, &device_of, &open_dir)
         .map_err(|e| RecordError::Io(e.to_string()))?;
     let json = serde_json::to_vec(a).map_err(|e| RecordError::Io(e.to_string()))?;
 
@@ -224,9 +297,19 @@ fn probe_record_dir_with(
     vault: &str,
     sync: impl Fn(&Path) -> std::io::Result<()>,
 ) -> Result<(), String> {
-    let dir = ensure_record_dir(vaults_dir, vault, &sync)
+    let dir = ensure_record_dir(vaults_dir, vault, &sync, &device_of, &open_dir)
         .map_err(|e| format!("cannot make the directory durable: {e}"))?;
     probe_volume(&dir)
+}
+
+/// The walk of [`ensure_record_dir`] on the records root itself, for the boot check: a scratch vault
+/// directory is made through the one function and taken away again.
+pub fn probe_records_root(vaults_dir: &Path) -> Result<(), String> {
+    const SCRATCH: &str = "_boot-probe";
+    let made = ensure_record_dir(vaults_dir, SCRATCH, &sync_dir, &device_of, &open_dir);
+    let _ = std::fs::remove_dir_all(vaults_dir.join(SCRATCH));
+    made.map(drop)
+        .map_err(|e| format!("cannot make the directory durable: {e}"))
 }
 
 /// Read a record's text: the shape, and a txid that is a txid.
@@ -3170,6 +3253,433 @@ mod tests {
         assert!(synced.into_inner().contains(&dir.join(VAULT)));
     }
 
+    fn canonical_base() -> PathBuf {
+        vaults().canonicalize().unwrap()
+    }
+
+    #[test]
+    fn every_level_above_the_root_is_synced_in_its_parent_on_each_call() {
+        let base = canonical_base();
+        let state = base.join("state");
+        let root = state.join("db.sends");
+        let first = record_attempt_with(&root, &attempt(TXID, 5_000), |p| {
+            if p == base {
+                Err(std::io::Error::other("no fsync here"))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(first.is_err(), "{first:?}");
+        assert!(state.exists());
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&root, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert!(synced.into_inner().contains(&base));
+    }
+
+    #[test]
+    fn every_level_above_an_existing_root_is_synced_in_its_parent() {
+        let base = canonical_base();
+        let root = base.join("a").join("b").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&root, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        for d in [base.clone(), base.join("a"), base.join("a").join("b")] {
+            assert!(synced.contains(&d), "{d:?} not in {synced:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_root_that_is_a_symlink_has_its_real_entry_synced_in_its_real_parent() {
+        let base = canonical_base();
+        let real = base.join("real").join("deep").join("db.sends");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::create_dir_all(base.join("links")).unwrap();
+        let link = base.join("links").join("db.sends");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        record_attempt_with(&link, &attempt(TXID, 5_000), |p| {
+            synced.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        let synced = synced.into_inner();
+        let real_parent = base.join("real").join("deep");
+        assert!(
+            synced.contains(&real_parent),
+            "{real_parent:?} not in {synced:?}"
+        );
+    }
+
+    /// Run a closure that sees every directory of the walk as readable, on the device the closure
+    /// names, and as writable for real (the test tree is).
+    fn walk_with_devices(
+        root: &Path,
+        device_of: impl Fn(&Path) -> u64,
+        failing_sync: Option<PathBuf>,
+    ) -> (std::io::Result<PathBuf>, Vec<PathBuf>) {
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        let r = ensure_record_dir(
+            root,
+            VAULT,
+            &|p: &Path| {
+                if failing_sync.as_deref() == Some(p) {
+                    return Err(std::io::Error::from_raw_os_error(22));
+                }
+                synced.borrow_mut().push(p.to_path_buf());
+                Ok(())
+            },
+            &|p: &Path| Ok(device_of(p)),
+            &|_: &Path| Ok(()),
+        );
+        (r, synced.into_inner())
+    }
+
+    #[test]
+    fn the_walk_stops_at_the_first_parent_on_another_device_than_the_root() {
+        let base = canonical_base();
+        let root = base.join("a").join("b").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        // `base` is the volume's top: everything above it is on another device.
+        let (r, synced) =
+            walk_with_devices(&root, |p| if p.starts_with(&base) { 2 } else { 1 }, None);
+        r.unwrap();
+        assert!(synced.contains(&base), "{synced:?}");
+        assert!(synced.contains(&base.join("a")), "{synced:?}");
+        let above: Vec<_> = synced.iter().filter(|p| !p.starts_with(&base)).collect();
+        assert!(above.is_empty(), "{above:?}");
+    }
+
+    #[test]
+    fn a_parent_on_another_device_that_cannot_be_synced_does_not_refuse() {
+        let base = canonical_base();
+        let root = base.join("a").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        let outside = base.parent().unwrap().to_path_buf();
+        let (r, synced) = walk_with_devices(
+            &root,
+            |p| if p.starts_with(&base) { 2 } else { 1 },
+            Some(outside.clone()),
+        );
+        r.unwrap();
+        assert!(!synced.contains(&outside), "{synced:?}");
+    }
+
+    #[test]
+    fn a_parent_on_the_same_device_that_cannot_be_synced_refuses_naming_it() {
+        let base = canonical_base();
+        let root = base.join("a").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        let (r, _) = walk_with_devices(&root, |_| 1, Some(base.clone()));
+        let e = r.unwrap_err();
+        assert!(e.to_string().contains(&base.display().to_string()), "{e}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_walk_above_the_root_stops_at_a_parent_that_can_be_neither_opened_nor_written() {
+        use std::os::unix::fs::PermissionsExt;
+        if modes_are_bypassed() {
+            return;
+        }
+        let base = canonical_base();
+        let root = base.join("a").join("b").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        // `base` can be neither opened (the seam says so) nor written (its mode), so nothing of ours
+        // can be in it; `a`, two levels above the root, lies below it and is synced.
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let _restore = Locked(base.clone());
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        let r = ensure_record_dir(
+            &root,
+            VAULT,
+            &|p: &Path| {
+                synced.borrow_mut().push(p.to_path_buf());
+                Ok(())
+            },
+            &|_: &Path| Ok(0),
+            &|p: &Path| {
+                if p == base {
+                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        let synced = synced.into_inner();
+        r.unwrap();
+        assert!(synced.contains(&base.join("a")), "{synced:?}");
+        assert!(!synced.contains(&base), "{synced:?}");
+    }
+
+    #[test]
+    fn a_parent_that_cannot_be_opened_but_can_be_written_refuses_naming_it() {
+        let base = canonical_base();
+        let root = base.join("a").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        let r = ensure_record_dir(
+            &root,
+            VAULT,
+            &|_: &Path| Ok(()),
+            &|_: &Path| Ok(0),
+            &|p: &Path| {
+                if p == base {
+                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        let e = r.unwrap_err();
+        assert!(e.to_string().contains(&base.display().to_string()), "{e}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_real_directory_of_mode_0300_above_the_root_refuses() {
+        use std::os::unix::fs::PermissionsExt;
+        if modes_are_bypassed() {
+            return;
+        }
+        let base = canonical_base();
+        let wx = base.join("wx");
+        std::fs::create_dir_all(&wx).unwrap();
+        std::fs::set_permissions(&wx, std::fs::Permissions::from_mode(0o300)).unwrap();
+        let _restore = Locked(wx.clone());
+        let root = wx.join("state").join("db.sends");
+        let r = record_attempt_with(&root, &attempt(TXID, 5_000), |_| Ok(()));
+        assert!(matches!(r, Err(RecordError::Io(_))), "{r:?}");
+    }
+
+    #[test]
+    fn a_parent_above_the_root_that_cannot_be_opened_for_another_reason_refuses() {
+        let base = canonical_base();
+        let root = base.join("a").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        let r = ensure_record_dir(
+            &root,
+            VAULT,
+            &|_: &Path| Ok(()),
+            &|_: &Path| Ok(0),
+            &|p: &Path| {
+                if p == base {
+                    Err(std::io::Error::other("input/output error"))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert!(r.is_err(), "{r:?}");
+    }
+
+    #[test]
+    fn a_root_that_is_itself_a_mount_point_leaves_its_parent_unsynced() {
+        let base = canonical_base();
+        let root = base.join("vol");
+        std::fs::create_dir_all(&root).unwrap();
+        // The root is on device 2 and `base`, its parent, on device 1; `base` also refuses a sync.
+        let (r, synced) =
+            walk_with_devices(&root, |p| if p == base { 1 } else { 2 }, Some(base.clone()));
+        r.unwrap();
+        assert!(!synced.contains(&base), "{synced:?}");
+        assert!(synced.contains(&root), "{synced:?}");
+    }
+
+    #[test]
+    fn a_parent_on_another_device_that_cannot_be_opened_ends_the_walk() {
+        let base = canonical_base();
+        let root = base.join("a").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        // `base` is on another device, is writable for real and cannot be opened: the device is read
+        // first, so it ends the walk and does not refuse.
+        let r = ensure_record_dir(
+            &root,
+            VAULT,
+            &|_: &Path| Ok(()),
+            &|p: &Path| Ok(if p.starts_with(base.join("a")) { 2 } else { 1 }),
+            &|p: &Path| {
+                if p == base {
+                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        r.unwrap();
+    }
+
+    #[test]
+    fn a_root_that_cannot_be_opened_refuses_naming_it() {
+        let base = canonical_base();
+        let root = base.join("a").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        let r = ensure_record_dir(
+            &root,
+            VAULT,
+            &|_: &Path| Ok(()),
+            &|_: &Path| Ok(0),
+            &|p: &Path| {
+                if p == root {
+                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        let e = r.unwrap_err();
+        assert!(e.to_string().contains(&root.display().to_string()), "{e}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_refusal_for_permission_or_a_read_only_volume_means_unwritable() {
+        assert!(errno_means_unwritable(Some(libc::EACCES)));
+        assert!(errno_means_unwritable(Some(libc::EROFS)));
+        assert!(!errno_means_unwritable(Some(libc::EPERM)));
+        assert!(!errno_means_unwritable(Some(libc::ENOSYS)));
+        assert!(!errno_means_unwritable(Some(libc::EIO)));
+        assert!(!errno_means_unwritable(None));
+    }
+
+    #[test]
+    fn a_parent_whose_metadata_cannot_be_read_refuses_naming_it_without_opening_it() {
+        for kind in [
+            std::io::ErrorKind::PermissionDenied,
+            std::io::ErrorKind::NotFound,
+        ] {
+            let base = canonical_base();
+            let root = base.join("a").join("db.sends");
+            std::fs::create_dir_all(&root).unwrap();
+            let opened = RefCell::new(Vec::<PathBuf>::new());
+            let r = ensure_record_dir(
+                &root,
+                VAULT,
+                &|_: &Path| Ok(()),
+                &|p: &Path| {
+                    if p == base {
+                        Err(std::io::Error::from(kind))
+                    } else {
+                        Ok(0)
+                    }
+                },
+                &|p: &Path| {
+                    opened.borrow_mut().push(p.to_path_buf());
+                    Ok(())
+                },
+            );
+            let e = r.unwrap_err();
+            assert!(e.to_string().contains(&base.display().to_string()), "{e}");
+            assert!(!opened.borrow().contains(&base));
+        }
+    }
+
+    #[test]
+    fn a_root_whose_device_cannot_be_read_refuses_naming_it_and_syncs_nothing() {
+        let base = canonical_base();
+        let root = base.join("a").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        let synced = RefCell::new(Vec::<PathBuf>::new());
+        let r = ensure_record_dir(
+            &root,
+            VAULT,
+            &|p: &Path| {
+                synced.borrow_mut().push(p.to_path_buf());
+                Ok(())
+            },
+            &|p: &Path| {
+                if p == root {
+                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                } else {
+                    Ok(0)
+                }
+            },
+            &|_: &Path| Ok(()),
+        );
+        let e = r.unwrap_err();
+        assert!(e.to_string().contains(&root.display().to_string()), "{e}");
+        assert!(synced.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_parent_above_the_root_that_cannot_be_synced_refuses() {
+        let base = canonical_base();
+        let root = base.join("a").join("db.sends");
+        std::fs::create_dir_all(&root).unwrap();
+        let r = record_attempt_with(&root, &attempt(TXID, 5_000), |p| {
+            if p == base {
+                Err(std::io::Error::other("no fsync here"))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(matches!(r, Err(RecordError::Io(_))), "{r:?}");
+    }
+
+    /// A relative root with a directory part is walked from the current directory up. The current
+    /// directory is changed in a child process, so no other test sees it move.
+    #[test]
+    fn a_relative_root_with_a_directory_part_is_walked_from_the_current_directory() {
+        const GUARD: &str = "KONCLAVE_TEST_RELATIVE_ROOT_CHILD";
+        if let Ok(cwd) = std::env::var(GUARD) {
+            let cwd = PathBuf::from(cwd);
+            std::env::set_current_dir(&cwd).unwrap();
+            let synced = RefCell::new(Vec::<PathBuf>::new());
+            record_attempt_with(Path::new("a/b/db.sends"), &attempt(TXID, 5_000), |p| {
+                synced.borrow_mut().push(p.to_path_buf());
+                Ok(())
+            })
+            .unwrap();
+            let synced = synced.into_inner();
+            for d in [cwd.clone(), cwd.join("a"), cwd.join("a").join("b")] {
+                assert!(synced.contains(&d), "{d:?} not in {synced:?}");
+            }
+            return;
+        }
+        let cwd = canonical_base();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "send_record::tests::a_relative_root_with_a_directory_part_is_walked_from_the_current_directory",
+                "--nocapture",
+            ])
+            .env(GUARD, &cwd)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // A renamed test would run nothing in the child and exit cleanly.
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("1 passed"),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+
+    #[test]
+    fn the_boot_probe_walks_the_root_and_leaves_nothing_behind() {
+        let base = canonical_base();
+        let root = base.join("a").join("db.sends");
+        probe_records_root(&root).unwrap();
+        let names: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(names.is_empty(), "{names:?}");
+    }
+
     #[test]
     fn a_relative_root_with_no_directory_part_is_kept_in_the_current_directory() {
         // The desktop bridge's default database is `konclave.db`, so its records root is
@@ -3193,7 +3703,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
         assert!(probed.is_ok(), "{probed:?}");
         assert!(recorded.is_ok(), "{recorded:?}");
-        assert!(synced.into_inner().contains(&PathBuf::from(".")));
+        let cwd = std::env::current_dir().unwrap().canonicalize().unwrap();
+        assert!(synced.into_inner().contains(&cwd));
         assert!(matches!(found, Ok(Some(_))), "{found:?}");
     }
 
