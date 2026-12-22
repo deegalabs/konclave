@@ -467,7 +467,8 @@ pub(crate) trait SendTarget {
     /// `"ready"`, `"sent"`, or any other state's name.
     fn state(&self) -> String;
     /// The unix second after which the approval no longer stands, when this proposal carries one.
-    /// The coordinator's proposal does not say it here (its state is recomputed on every load).
+    /// Read when the send starts and again once the devices have signed, through
+    /// [`crate::proposal::past_deadline`].
     fn expiry_unix(&self) -> Option<i64> {
         None
     }
@@ -485,9 +486,18 @@ impl SendTarget for HelperProposal {
     fn state(&self) -> String {
         self.state.clone()
     }
+    fn expiry_unix(&self) -> Option<i64> {
+        self.deadline()
+    }
     fn mark_sent(self, vaults_dir: &Path, a: &Attempt, txid: &str) -> Vec<String> {
         mark_mined(vaults_dir, self, a, txid)
     }
+}
+
+/// Whether `p`'s deadline has passed on the send's clock.
+fn deadline_passed<S: SendSteps, P: SendTarget>(p: &P, steps: &S) -> bool {
+    p.expiry_unix()
+        .is_some_and(|e| crate::proposal::past_deadline(e, steps.clock_unix()))
 }
 
 /// What a send ended in. The coordinator maps this to a status and a text in one place.
@@ -582,8 +592,9 @@ pub fn send_proposal<R>(
 ///    load), and checking state first would leave it out of the ledger for good.
 /// 3. Only a `ready` proposal inside its expiry goes on, through the caller's own gates (`preflight`: plan, capacity,
 ///    funding), which run before any room opens.
-/// 4. The volume is checked able to hold a record, then `prepare`, then the record, then the
-///    broadcast. If the record cannot be written, nothing is broadcast.
+/// 4. The volume is checked able to hold a record, then `prepare`, then the deadline once more on
+///    the send's clock, then the record, then the broadcast. If the record cannot be written,
+///    nothing is broadcast.
 pub(crate) fn send_with<S: SendSteps, P: SendTarget, R>(
     vaults_dir: &Path,
     p: P,
@@ -609,14 +620,14 @@ pub(crate) fn send_with<S: SendSteps, P: SendTarget, R>(
         Settled::Unreadable(why) | Settled::WalletUnread(why) | Settled::ArchiveFailed(why) => {
             return SendResult::Unsettled { why }
         }
-        // Told "your approval stands" only while the proposal is still ready: one that expired in
-        // the meantime falls to the state check below, as a dead attempt always did.
+        // Told "your approval stands" only while the proposal is still ready and inside its
+        // deadline: one past it falls to the checks below and reads expired.
         Settled::Archived {
             p,
             by_epoch,
             held_until,
         } => {
-            if by_epoch && p.state() == "ready" {
+            if by_epoch && p.state() == "ready" && !deadline_passed(&p, steps) {
                 return SendResult::NeedsNewSignature { held_until };
             }
             p
@@ -626,10 +637,9 @@ pub(crate) fn send_with<S: SendSteps, P: SendTarget, R>(
     if p.state() != "ready" {
         return SendResult::NotReady { state: p.state() };
     }
-    // A ready payment past its expiry reads expired, as the screen reads it (`expiredByClock`: past
-    // when the expiry is strictly before now). Settling above has already answered for any send on
-    // record, so this only meets a payment with none, or whose record was just archived.
-    if p.expiry_unix().is_some_and(|e| e < steps.clock_unix()) {
+    // A ready payment past its deadline reads expired. Settling above has already answered for any
+    // send on record, so this only meets a payment with none, or whose record was just archived.
+    if deadline_passed(&p, steps) {
         return SendResult::NotReady {
             state: "expired".into(),
         };
@@ -651,6 +661,19 @@ pub(crate) fn send_with<S: SendSteps, P: SendTarget, R>(
         Ok(s) => s,
         Err(e) => return SendResult::PrepareFailed(e),
     };
+    // The deadline is read on the send's clock before anything is built and again before anything
+    // is recorded. Past it, nothing is recorded and nothing leaves; the proposal can be proposed
+    // again.
+    if deadline_passed(&p, steps) {
+        log(
+            &vault,
+            &id,
+            "the deadline passed while the devices signed; nothing broadcast",
+        );
+        return SendResult::NotReady {
+            state: "expired".into(),
+        };
+    }
     // The record comes first. From here on a later request can ask the chain what became of this.
     let mut attempt = Attempt {
         version: record_version(),
@@ -1394,6 +1417,9 @@ impl SendSteps for LiveSend<'_> {
     fn broadcast(&self, signed: &SignedSend) -> Result<String, ToolError> {
         broadcast_signed(self.sc, signed)
     }
+    fn clock_unix(&self) -> i64 {
+        i64::try_from((self.clock)()).unwrap_or(i64::MAX)
+    }
     fn settle_wallet(&self) -> Result<WalletView, ToolError> {
         crate::helper::settle_wallet(
             &self.sc.devtool,
@@ -1488,6 +1514,8 @@ mod tests {
         /// The records' directory is replaced by a file after the volume was probed and before the
         /// record is written: the write fails for a reason the probe could not see.
         sabotage_records: bool,
+        /// The clock reads this once the devices have signed: signing took that long.
+        now_after_prepare: Option<i64>,
         view: Result<WalletView, ()>,
         /// The table and cap switch `settle` reads; `None` = the live ones.
         rules: Option<(Table, bool)>,
@@ -1506,6 +1534,7 @@ mod tests {
                 prepare_fails: false,
                 rival: None,
                 sabotage_records: false,
+                now_after_prepare: None,
                 view: Ok(view(4_000, &[])),
                 rules: None,
                 now: Cell::new(2_000),
@@ -1531,6 +1560,9 @@ mod tests {
                 let at = attempts_dir(dir, VAULT);
                 std::fs::remove_dir_all(&at).unwrap();
                 std::fs::write(&at, b"not a directory").unwrap();
+            }
+            if let Some(t) = self.now_after_prepare {
+                self.now.set(t);
             }
             Ok(SignedSend::for_test(self.txid, self.expiry))
         }
@@ -1804,6 +1836,72 @@ mod tests {
         );
         assert!(!f.ran("prepare") && !f.ran("broadcast"));
         assert!(load_attempt(&dir, VAULT, "p1").unwrap().is_none());
+    }
+
+    /// The deadline is read on the clock the send ends with: past it, nothing is recorded, nothing
+    /// broadcast.
+    #[test]
+    fn a_send_reads_the_deadline_on_the_clock_it_ends_with() {
+        let dir = vaults();
+        let mut f = Fake::new();
+        f.now_after_prepare = Some(3_000);
+        let r = go_dated(&dir, Some(2_500), 2_000, &f);
+        assert!(
+            matches!(&r, SendResult::NotReady { state } if state == "expired"),
+            "{r:?}"
+        );
+        assert!(f.ran("prepare") && !f.ran("broadcast"));
+        assert!(load_attempt(&dir, VAULT, "p1").unwrap().is_none());
+    }
+
+    /// The coordinator's proposal carries its deadline into the send, like the bridge's.
+    #[test]
+    fn a_coordinator_proposal_carries_its_deadline_into_the_send() {
+        let dir = vaults();
+        let f = Fake::new();
+        let mut p = proposal("ready");
+        p.expiry_unix = 1_500;
+        let r = go(&dir, p, &f);
+        assert!(
+            matches!(&r, SendResult::NotReady { state } if state == "expired"),
+            "{r:?}"
+        );
+        assert!(!f.ran("prepare") && !f.ran("broadcast"));
+
+        let mut f = Fake::new();
+        f.now_after_prepare = Some(3_000);
+        let mut p = proposal("ready");
+        p.expiry_unix = 2_500;
+        let r = go(&dir, p, &f);
+        assert!(
+            matches!(&r, SendResult::NotReady { state } if state == "expired"),
+            "{r:?}"
+        );
+        assert!(f.ran("prepare") && !f.ran("broadcast"));
+        assert!(load_attempt(&dir, VAULT, "p1").unwrap().is_none());
+    }
+
+    /// At its deadline second a payment still stands; one second later it does not. The same
+    /// reading as the coordinator's state and the bridge's sweep.
+    #[test]
+    fn a_payment_at_its_deadline_second_is_still_sent() {
+        let dir = vaults();
+        let f = Fake::new();
+        let r = go_dated(&dir, Some(2_000), 2_000, &f);
+        assert!(matches!(r, SendResult::Sent { .. }), "{r:?}");
+        let dir = vaults();
+        let f = Fake::new();
+        let r = go_dated(&dir, Some(2_000), 2_001, &f);
+        assert!(
+            matches!(&r, SendResult::NotReady { state } if state == "expired"),
+            "{r:?}"
+        );
+        // The same second on the clock the send ends with.
+        let dir = vaults();
+        let mut f = Fake::new();
+        f.now_after_prepare = Some(2_000);
+        let r = go_dated(&dir, Some(2_000), 1_000, &f);
+        assert!(matches!(r, SendResult::Sent { .. }), "{r:?}");
     }
 
     #[test]
@@ -4102,6 +4200,23 @@ mod tests {
         assert!(matches!(again, SendResult::Sent { .. }), "{again:?}");
     }
 
+    /// Past its deadline, a payment whose attempt was overtaken by an upgrade reads expired: it is
+    /// proposed again, not signed again.
+    #[test]
+    fn an_attempt_overtaken_by_an_upgrade_past_the_deadline_reads_expired() {
+        let dir = vaults();
+        record_attempt(&dir, &on(NU6_3, A + 34_560)).unwrap();
+        let mut f = Fake::new();
+        f.rules = Some((WITH_NEXT, true));
+        f.view = Ok(view(u64::from(A) + 1_000, &[]));
+        let r = go_dated(&dir, Some(1_000), 2_000, &f);
+        assert!(
+            matches!(&r, SendResult::NotReady { state } if state == "expired"),
+            "{r:?}"
+        );
+        assert!(!f.ran("prepare") && !f.ran("broadcast"));
+    }
+
     #[test]
     fn an_ordinary_attempt_overtaken_by_an_upgrade_holds_no_funds() {
         let dir = vaults();
@@ -4238,5 +4353,31 @@ mod tests {
         };
         let err = live.prepare().unwrap_err().to_string();
         assert!(err.contains("unsealed"), "{err}");
+    }
+
+    /// A live send reads the deadline on the coordinator's clock, not the machine's.
+    #[test]
+    fn a_live_send_reads_the_deadline_on_the_coordinators_clock() {
+        let sc: SendConfig = serde_json::from_value(serde_json::json!({
+            "devtool": "/nonexistent/devtool", "wallet_dir": "/w", "lightwalletd": "zec.rocks:443",
+            "account": "acc", "konclave_signer": "/nonexistent/signer", "frostd": "/x",
+            "frost_client": "/x", "members": [], "threshold": 2, "group": "g",
+            "frostd_cert": "c", "frostd_key": "k", "server_url": "s",
+            "work_dir": "/nonexistent/work",
+        }))
+        .unwrap();
+        let refused = Err(crate::helper::UnsealedRefused);
+        let live = LiveSend {
+            sc: &sc,
+            plan: None,
+            relay_base: "https://relay.test",
+            room: "room",
+            recipients: &refused,
+            max_polls: 1,
+            vault_id: VAULT,
+            vaults_dir: Path::new("/nonexistent/vaults"),
+            clock: || 1_234,
+        };
+        assert_eq!(live.clock_unix(), 1_234);
     }
 }

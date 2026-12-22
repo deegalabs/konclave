@@ -55,6 +55,11 @@ describe('expiredByClock', () => {
     expect(expiredByClock(p({ id: 'c', state: 'sent', expiry_unix: past }))).toBe(false)
     expect(expiredByClock(p({ id: 'd', state: 'rejected', expiry_unix: past }))).toBe(false)
   })
+  it('reads the deadline second as the coordinator does: still open during it, expired after it', () => {
+    const e = 1_800_000_000
+    expect(expiredByClock(p({ id: 'a', state: 'ready', expiry_unix: e }), e * 1000 + 999)).toBe(false)
+    expect(expiredByClock(p({ id: 'a', state: 'ready', expiry_unix: e }), (e + 1) * 1000)).toBe(true)
+  })
 })
 
 describe('stampKey', () => {

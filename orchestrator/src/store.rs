@@ -1363,6 +1363,23 @@ mod tests {
         }
         assert_eq!(s.expire_due(2_001, Some(&Default::default())).unwrap(), 1);
         assert_eq!(state_of(&s, "r-edge"), ProposalState::Expired);
+        // The SQL says what the one reading of the deadline second says.
+        assert!(!crate::proposal::past_deadline(2_000, 2_000));
+        assert!(crate::proposal::past_deadline(2_000, 2_001));
+    }
+
+    #[test]
+    fn an_awaiting_proposal_at_its_deadline_second_stays_open() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        let mut a = sample_proposal();
+        a.id = "a-edge".into();
+        a.expiry_unix = Some(2_000);
+        s.insert_proposal(&a).unwrap();
+        assert_eq!(s.expire_due(2_000, None).unwrap(), 0);
+        assert_eq!(state_of(&s, "a-edge"), ProposalState::Awaiting);
+        assert_eq!(s.expire_due(2_001, None).unwrap(), 1);
+        assert_eq!(state_of(&s, "a-edge"), ProposalState::Expired);
     }
 
     #[test]
