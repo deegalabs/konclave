@@ -399,7 +399,7 @@ describe('proposal: a send on record that was not settled', () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
       vi.setSystemTime(BASE)
       await openDialog(BASE / 1000 + 30)
-      await vi.advanceTimersByTimeAsync(31_000)
+      await vi.advanceTimersByTimeAsync(31_500)
       expect(confirmBtn()).toBeNull()
       vi.setSystemTime(BASE + 10_000)
       await vi.advanceTimersByTimeAsync(9_000)
@@ -434,8 +434,12 @@ describe('proposal: a send on record that was not settled', () => {
       getVault.mockResolvedValue(null)
       mount()
       await screen.findByRole('button', { name: en('proposal.signSendPayment') })
-      await vi.advanceTimersByTimeAsync(31_000)
-      expect(sendBtn()).toBeNull()
+      // The deadline second itself still belongs to the approval: Send stands through it.
+      await vi.advanceTimersByTimeAsync(30_500)
+      expect(sendBtn()).toBeTruthy()
+      // One second on, before the next read at 32 s: only the deadline timer can have hidden Send.
+      await vi.advanceTimersByTimeAsync(1_000)
+      await waitFor(() => expect(sendBtn()).toBeNull(), { timeout: 300 })
       expect(screen.queryByText(en('proposal.pastDeadline'))).toBeTruthy()
     })
 

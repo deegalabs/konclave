@@ -113,6 +113,15 @@ impl Quorum {
     }
 }
 
+/// Whether a proposal's deadline has passed at `now_unix` (both unix seconds): the ONE reading of
+/// the deadline second. The second the deadline names still belongs to the approval; the next one
+/// does not. The coordinator's state and every check a send makes read it here; the store's queries
+/// say the same `expiry_unix < now` in SQL, pinned to this by a test, and the screen's
+/// `expiredByClock` (ui/src/desk.ts) reads it in whole seconds the same way.
+pub fn past_deadline(expiry_unix: i64, now_unix: i64) -> bool {
+    expiry_unix < now_unix
+}
+
 /// Where the votes leave a proposal that is still open (#575): the ONE quorum rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {

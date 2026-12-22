@@ -110,11 +110,12 @@ export default function Proposal() {
     focusWasOnSend.current = false
     if (wasOnSend && (!document.activeElement || document.activeElement === document.body)) el.focus()
   }
-  // Re-render when the deadline passes, so Send does not outlive it on an open screen.
+  // Re-render when the deadline passes, so Send does not outlive it on an open screen. The deadline
+  // second still belongs to the approval (`expiredByClock`), so the first moment past it is the next one.
   const [, setTick] = useState(0)
   const deadline = p?.expiry_unix
   useEffect(() => {
-    const ms = deadline ? deadline * 1000 - Date.now() : 0
+    const ms = deadline ? (deadline + 1) * 1000 - Date.now() : 0
     if (ms <= 0 || ms > 2 ** 31 - 100) return
     const id = setTimeout(() => setTick((n) => n + 1), ms + 50)
     return () => clearTimeout(id)

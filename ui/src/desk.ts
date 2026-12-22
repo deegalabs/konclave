@@ -11,6 +11,7 @@
 // desk and what is on top - so the ordering can be tested without a browser.
 import type { Proposal } from './api'
 import { hasVoted, myStance, stancesKnown } from './stance'
+import { deadlinePassed } from './format'
 
 /** The five bands, most urgent first. See `bandOf` for what each one means. */
 export type Band = 'sign' | 'pending' | 'vote' | 'wait' | 'voted'
@@ -154,7 +155,8 @@ const stateOpen = (p: Proposal) => p.state === 'awaiting' || p.state === 'ready'
 // A payment whose send is on record has no clock: the send may be on the network, so the deadline of
 // the APPROVAL no longer decides whether the funds are held. The one place this is said, so `isOpen`,
 // `expiredByClock` and everything built on them (reservation, list, desk, ledger) agree.
-const pastDeadline = (p: Proposal, now: number) => !sendPendingOf(p) && !!p.expiry_unix && p.expiry_unix * 1000 < now
+// The deadline second is read by `deadlinePassed`, as the coordinator reads it.
+const pastDeadline = (p: Proposal, now: number) => !sendPendingOf(p) && !!p.expiry_unix && deadlinePassed(p.expiry_unix, now)
 
 /**
  * An open proposal whose deadline has passed on this device's clock. The coordinator expires an
