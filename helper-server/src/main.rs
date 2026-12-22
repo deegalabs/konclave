@@ -3162,6 +3162,7 @@ fn main() {
     match std::fs::create_dir_all(&cfg.vaults_dir)
         .map_err(|e| format!("cannot create the vaults directory: {e}"))
         .and_then(|()| orchestrator::send_record::probe_volume(&cfg.vaults_dir))
+        .and_then(|()| orchestrator::send_record::probe_records_root(&cfg.vaults_dir))
     {
         Ok(()) => eprintln!("send records: this volume can hold them"),
         Err(why) => eprintln!(
