@@ -2127,7 +2127,7 @@ fn send_for_real(
         }
         SendResult::Refused(()) => return not_ready("refused"),
     };
-    // A record that could not be written was logged where it failed (once, with the short vault id).
+    // A record that could not be written was logged where it failed (with the short vault id, no txid).
     // The payment left either way: the txid and any record error are in every answer, so a proposal
     // that still reads as before is never taken for one that was not sent.
     let updated = match store.get_proposal(&id) {
@@ -3652,8 +3652,8 @@ mod tests {
 
     #[test]
     fn the_boot_list_names_a_record_whose_payment_is_not_in_the_book() {
-        // No proposal by that id: the record is held (named), as the coordinator reads it, and a
-        // sent payment that merely files under the same stem does not settle it.
+        // No proposal by that id: the record is held (named), and a sent payment that merely files
+        // under the same stem does not settle it.
         let db = tmp_db();
         seed_proposal(&db, "v", "p_1", St::Sent, 10_000, 1);
         seed_attempt(&db, "v", "p1", TX_A);
