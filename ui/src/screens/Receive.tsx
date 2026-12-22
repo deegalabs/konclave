@@ -20,6 +20,8 @@ import { depositStatus, DEPOSIT_STATUS_KEY, type DepositStatus } from '../deposi
 import { useVaultReadable } from '../vault-readable'
 import { amountAmbiguous, explorerTxUrl, fmtZecExact, typedAmountZat } from '../format'
 import { copyText } from '../clipboard'
+import { Link } from 'react-router-dom'
+import { SEND_FROM_CHECKED, checkedOn } from '../docs/send-from'
 
 // "Add funds" is the easy side of a vault: receiving needs no key and no signature. The vault
 // has a shielded Orchard address (derived from the group key by zcash-sign); anyone sends ZEC to
@@ -100,7 +102,7 @@ export function HistoryStatus({ checking, checkedAt, failed = false }: { checkin
 }
 
 export default function Receive() {
-  const t = useT()
+  const { locale, t } = useI18n()
   const toast = useToast()
   const tr = useTr()
   const noticeId = useId()
@@ -297,6 +299,15 @@ export default function Receive() {
       )}
 
       {address && <p className="rcv-note">{t('receive.note')}</p>}
+      {/* Where money can come from (#310): what stays true lives here, the fallback for an exchange;
+          the wallet list, which goes stale, lives on a dated docs page this links to. */}
+      {address && (
+        <section className="rcv-from">
+          <span className="klab">{t('receive.fromTitle')}</span>
+          <p className="rcv-note">{t('receive.fromFallback')}</p>
+          <p className="rcv-note"><Link to="/docs/send-from">{t('receive.fromLink', { date: checkedOn(SEND_FROM_CHECKED, locale) })}</Link></p>
+        </section>
+      )}
 
       {/* On-chain history: every transaction this vault recorded since creation, on both paths
           (`readTransactions`, #211; #310); each row links to a block explorer. */}

@@ -7,6 +7,7 @@ import { PROOF_TXS, proofOriginCounts } from '../proof-record'
 import { DESKTOP_VERSION } from '../desktop-release'
 import { ROADMAP_AS_OF, ROADMAP_LATER, ROADMAP_NOW, ROADMAP_STEPS, type Stage } from './roadmap'
 import { REFS_AS_OF } from './roadmap-refs'
+import { SEND_FROM_CHECKED, checkedOn } from './send-from'
 
 export type Locale = 'pt-BR' | 'en'
 export type L = { 'pt-BR': string; en: string }
@@ -356,16 +357,16 @@ export const SECTIONS: Section[] = [
             en: 'Open **Add funds**. If the app first shows a **Viewing code**, compare it as in section 1. Then the screen shows the vault’s address (it starts with `u1`), a QR code and a payment link.',
           },
           {
-            'pt-BR': 'Envie ZEC para esse endereço de qualquer carteira Zcash. Receber não precisa de aprovação nem de assinatura.',
-            en: 'Send ZEC to that address from any Zcash wallet. Receiving needs no approval and no signature.',
+            'pt-BR': 'Envie ZEC para esse endereço de uma carteira Zcash blindada ([De onde enviar](#/docs/send-from) diz quais). Receber não precisa de aprovação nem de assinatura.',
+            en: 'Send ZEC to that address from a shielded Zcash wallet ([Where to send from](#/docs/send-from) says which). Receiving needs no approval and no signature.',
           },
           {
             'pt-BR': 'O endereço é blindado: valores e partes ficam cifrados na rede. O dinheiro novo chega blindado, e o saldo aparece depois que o cofre sincroniza.',
             en: 'The address is shielded: amounts and parties are encrypted on the chain. New funds arrive shielded, and the balance appears after the vault syncs.',
           },
           {
-            'pt-BR': 'Confira a lista **Histórico do cofre** na mesma tela. Um depósito aparece como "recebido", primeiro "pendente" e depois com o número do bloco; pode levar alguns minutos para aparecer. Ele pode ser gasto alguns blocos depois de minerado.',
-            en: 'Check the **Vault history** list on the same screen. A deposit shows as "received", first as "pending" and then with its block number; it can take a few minutes to appear. It can be spent a few blocks after it is mined.',
+            'pt-BR': 'A linha acima do QR diz até onde o dinheiro chegou: confirmando, com quantas das 10 confirmações de que um depósito precisa, e depois confirmado. Um depósito aparece na lista **Histórico do cofre** só depois de entrar num bloco, o que pode levar alguns minutos, e pode ser gasto 10 confirmações depois.',
+            en: 'The line above the QR says how far money coming in has got: confirming, with how many of the 10 confirmations a deposit needs it has, then confirmed. A deposit shows in the **Vault history** list only once it is in a block, which can take a few minutes, and it can be spent 10 confirmations later.',
           },
         ],
       },
@@ -470,6 +471,60 @@ export const SECTIONS: Section[] = [
             'Para ir além: [Backup](#/docs/backup), [Recuperação](#/docs/recovery), [Segurança](#/docs/security) e o [guia completo (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/GUIDE.md), com cada caso de uso passo a passo.',
           en:
             'To read more: [Backup](#/docs/backup), [Recovery](#/docs/recovery), [Security](#/docs/security) and the [complete guide](https://github.com/deegalabs/konclave/blob/main/docs/GUIDE.md), every use case step by step.',
+        },
+      },
+    ],
+  },
+  {
+    // #310: the wallets that send to a vault, dated. A list like this goes stale, so it lives here,
+    // where it can be corrected without touching a screen, and says when it was checked
+    // (`SEND_FROM_CHECKED`). Receive links to it. No exchange is named: which exchanges withdraw
+    // shielded changes too often to keep, and the two-step fallback is true for every one of them.
+    id: 'send-from',
+    nav: { 'pt-BR': 'De onde enviar', en: 'Where to send from' },
+    title: { 'pt-BR': 'De onde dá para enviar ZEC ao cofre', en: 'Where you can send ZEC to the vault from' },
+    lead: {
+      'pt-BR': 'O cofre só recebe ZEC blindado, no endereço que começa com `u1`. Esta página diz de quais carteiras dá para enviar, e quando a lista foi conferida.',
+      en: 'The vault only receives shielded ZEC, at the address that starts with `u1`. This page says which wallets can send to it, and when the list was checked.',
+    },
+    blocks: [
+      { k: 'h', t: { 'pt-BR': 'Carteiras que enviam para o cofre', en: 'Wallets that send to the vault' } },
+      {
+        k: 'ul',
+        items: [
+          { 'pt-BR': '**Zodl** (Android e iOS), antes chamada Zashi.', en: '**Zodl** (Android and iOS), formerly Zashi.' },
+          { 'pt-BR': '**Zingo** (Android e iOS).', en: '**Zingo** (Android and iOS).' },
+          { 'pt-BR': '**Zkool** (computador e celular), a sucessora da Ywallet.', en: '**Zkool** (desktop and mobile), the successor to Ywallet.' },
+        ],
+      },
+      {
+        k: 'note',
+        t: {
+          'pt-BR': `Lista conferida em ${checkedOn(SEND_FROM_CHECKED, 'pt-BR')}, nas notas de versão de cada carteira, depois da atualização da rede Zcash de 17 de dezembro de 2026. Use a versão mais recente da carteira. Uma carteira que não está aqui pode funcionar, e uma que está pode mudar: antes de um valor grande, envie um valor pequeno e confira que ele chegou.`,
+          en: `List checked on ${checkedOn(SEND_FROM_CHECKED, 'en')}, against each wallet's release notes, after the Zcash network upgrade of December 17, 2026. Use the wallet's latest version. A wallet not listed here may work, and one that is listed may change: before a large amount, send a small one and check that it arrived.`,
+        },
+      },
+      { k: 'h', t: { 'pt-BR': 'Carteiras que não enviam mais', en: 'Wallets that no longer send' } },
+      {
+        k: 'ul',
+        items: [
+          { 'pt-BR': 'A Ywallet não foi atualizada para a rede atual. Quem a usava pode passar para a Zkool, do mesmo desenvolvedor.', en: 'Ywallet was not updated for the current network. Its users can move to Zkool, by the same developer.' },
+          { 'pt-BR': 'A Nighthawk deixou de enviar ZEC.', en: 'Nighthawk no longer sends ZEC.' },
+        ],
+      },
+      { k: 'h', t: { 'pt-BR': 'Corretoras', en: 'Exchanges' } },
+      {
+        k: 'p',
+        t: {
+          'pt-BR': 'A maioria das corretoras só envia ZEC transparente, e muitas recusam um endereço blindado no formulário de saque.',
+          en: 'Most exchanges send only transparent ZEC, and many refuse a shielded address in their withdrawal form.',
+        },
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR': 'Vindo de uma corretora: envie primeiro para a sua carteira blindada e de lá para o cofre. A corretora nunca fica sabendo o endereço do cofre.',
+          en: 'Coming from an exchange: send to your own shielded wallet first, then from there to the vault. The exchange never learns the vault’s address.',
         },
       },
     ],
