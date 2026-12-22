@@ -555,16 +555,54 @@ impl Store {
         Ok(out)
     }
 
-    /// Mark every awaiting proposal whose expiry has passed as `expired` (spec §6.3).
+    /// Mark every open proposal whose expiry has passed as `expired` (spec §6.3).
     /// Called on read paths so time-based expiry is enforced without a background job.
     /// Returns how many were expired.
-    pub fn expire_due(&self, now_unix: i64) -> Result<usize, StoreError> {
-        let n = self.conn.execute(
+    ///
+    /// `held` is the set of exact proposal ids whose send is on record and not settled. A `ready`
+    /// proposal in it keeps its state and its reservation until the network has been checked.
+    /// `None` means that set could not be read: then only `awaiting` proposals are expired.
+    pub fn expire_due(
+        &self,
+        now_unix: i64,
+        held: Option<&std::collections::HashSet<String>>,
+    ) -> Result<usize, StoreError> {
+        let awaiting = self.conn.execute(
             "UPDATE proposals SET state = 'expired'
              WHERE state = 'awaiting' AND expiry_unix IS NOT NULL AND expiry_unix < ?1",
             params![now_unix],
         )?;
-        Ok(n)
+        // Without the held set no `ready` proposal is touched: a payment whose send may have left
+        // must not lose its reservation.
+        let Some(held) = held else {
+            return Ok(awaiting);
+        };
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT id FROM proposals WHERE {READY_PAST_EXPIRY}"
+        ))?;
+        let due: Vec<String> = stmt
+            .query_map(params![now_unix], |r| r.get::<_, String>(0))?
+            .collect::<Result<_, _>>()?;
+        let mut ready = 0;
+        for id in due.iter().filter(|id| !held.contains(*id)) {
+            ready += self.conn.execute(
+                "UPDATE proposals SET state = 'expired' WHERE id = ?1 AND state = 'ready'",
+                params![id],
+            )?;
+        }
+        Ok(awaiting + ready)
+    }
+
+    /// The vaults that hold a `ready` proposal whose expiry has passed (strictly before `now_unix`),
+    /// so a caller reads the send records only when one could be expired.
+    pub fn vaults_with_ready_past_expiry(&self, now_unix: i64) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT DISTINCT vault_id FROM proposals WHERE {READY_PAST_EXPIRY}"
+        ))?;
+        let ids = stmt
+            .query_map(params![now_unix], |r| r.get::<_, String>(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(ids)
     }
 
     /// Every proposal for a vault, newest first - the full ledger (spec §6.7), including
@@ -652,6 +690,11 @@ impl Store {
 }
 
 // ---- row mappers & enum <-> text ----
+
+/// The one rule for a `ready` proposal past its expiry (`?1` is now, in unix seconds; strictly
+/// before). Both the expiry and the read that decides whether the send records are needed use it,
+/// so they cannot disagree.
+const READY_PAST_EXPIRY: &str = "state = 'ready' AND expiry_unix IS NOT NULL AND expiry_unix < ?1";
 
 fn row_to_vault(r: &rusqlite::Row) -> rusqlite::Result<Result<VaultRecord, StoreError>> {
     let threshold: i64 = r.get(2)?;
@@ -1244,7 +1287,7 @@ mod tests {
         future.expiry_unix = Some(i64::MAX);
         s.insert_proposal(&future).unwrap();
 
-        let n = s.expire_due(2_000).unwrap();
+        let n = s.expire_due(2_000, Some(&Default::default())).unwrap();
         assert_eq!(n, 1);
         assert_eq!(
             s.get_proposal("prop-1").unwrap().unwrap().state,
@@ -1255,7 +1298,71 @@ mod tests {
             ProposalState::Awaiting
         );
         // Idempotent: a second sweep expires nothing new.
-        assert_eq!(s.expire_due(2_000).unwrap(), 0);
+        assert_eq!(s.expire_due(2_000, Some(&Default::default())).unwrap(), 0);
+    }
+
+    fn ready_at(id: &str, expiry: Option<i64>) -> ProposalRecord {
+        let mut p = sample_proposal();
+        p.id = id.into();
+        p.state = ProposalState::Ready;
+        p.expiry_unix = expiry;
+        p
+    }
+
+    fn state_of(s: &Store, id: &str) -> ProposalState {
+        s.get_proposal(id).unwrap().unwrap().state
+    }
+
+    #[test]
+    fn a_ready_proposal_past_its_expiry_reads_expired() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&ready_at("r-past", Some(1_000))).unwrap();
+        let n = s.expire_due(2_000, Some(&Default::default())).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(state_of(&s, "r-past"), ProposalState::Expired);
+    }
+
+    #[test]
+    fn a_ready_proposal_with_a_send_on_record_keeps_its_state_past_its_expiry() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&ready_at("r-held", Some(1_000))).unwrap();
+        s.insert_proposal(&ready_at("r-free", Some(1_000))).unwrap();
+        let held: std::collections::HashSet<String> = ["r-held".to_string()].into();
+        assert_eq!(s.expire_due(2_000, Some(&held)).unwrap(), 1);
+        assert_eq!(state_of(&s, "r-held"), ProposalState::Ready);
+        assert_eq!(state_of(&s, "r-free"), ProposalState::Expired);
+    }
+
+    #[test]
+    fn with_the_send_records_unread_only_awaiting_proposals_expire() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&ready_at("r-past", Some(1_000))).unwrap();
+        let mut a = sample_proposal();
+        a.id = "a-past".into();
+        a.expiry_unix = Some(1_000);
+        s.insert_proposal(&a).unwrap();
+        assert_eq!(s.expire_due(2_000, None).unwrap(), 1);
+        assert_eq!(state_of(&s, "r-past"), ProposalState::Ready);
+        assert_eq!(state_of(&s, "a-past"), ProposalState::Expired);
+    }
+
+    #[test]
+    fn a_ready_proposal_before_its_expiry_stays_ready_and_the_boundary_is_strict() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&ready_at("r-future", Some(3_000)))
+            .unwrap();
+        s.insert_proposal(&ready_at("r-edge", Some(2_000))).unwrap();
+        s.insert_proposal(&ready_at("r-none", None)).unwrap();
+        assert_eq!(s.expire_due(2_000, Some(&Default::default())).unwrap(), 0);
+        for id in ["r-future", "r-edge", "r-none"] {
+            assert_eq!(state_of(&s, id), ProposalState::Ready, "{id}");
+        }
+        assert_eq!(s.expire_due(2_001, Some(&Default::default())).unwrap(), 1);
+        assert_eq!(state_of(&s, "r-edge"), ProposalState::Expired);
     }
 
     #[test]

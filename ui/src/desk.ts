@@ -89,7 +89,8 @@ export function settledNoteOf(r: { byEpoch?: boolean; heldUntil?: number }, q?: 
       ? { key: 'proposal.settledNeedsSignature', vars: { height: r.heldUntil } }
       : { key: 'proposal.settledNeedsSignatureNoBlock', vars: {} }
   }
-  if (q && expiredByClock(q)) return { key: 'proposal.settledPastDeadline', vars: {} }
+  // A payment the coordinator or bridge already reads expired is past its deadline too: `expiredByClock` only sees an open one.
+  if (q && (q.state === 'expired' || expiredByClock(q))) return { key: 'proposal.settledPastDeadline', vars: {} }
   return { key: offersSend ? 'proposal.settledDead' : 'proposal.settledClosed', vars: {} }
 }
 

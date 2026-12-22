@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { withStances } from './test-stances'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
@@ -259,6 +259,29 @@ describe('proposal: a send on record that was not settled', () => {
     expect(screen.queryByText(en('proposal.settledDead'))).toBeNull()
     // One line, not two that say the same.
     expect(screen.queryByText(en('proposal.pastDeadline'))).toBeNull()
+    expect(sendBtn()).toBeNull()
+  })
+
+  it('a send found dead on a payment the bridge already reads expired is worded by the deadline note', async () => {
+    settleProposal.mockResolvedValue({ ok: true, proposal: { ...pastDeadline, state: 'expired' } })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: en('proposal.checkNetwork') }))
+    expect(await screen.findByText(en('proposal.settledPastDeadline'))).toBeTruthy()
+    expect(screen.queryByText(en('proposal.settledDead'))).toBeNull()
+    expect(screen.queryByText(en('proposal.settledClosed'))).toBeNull()
+    expect(sendBtn()).toBeNull()
+  })
+
+  it('a payment read as expired whose send was ended by an upgrade carries no signature note', async () => {
+    // A coordinator can answer both at once; an expired payment offers nothing to sign.
+    settleProposal.mockResolvedValue({ ok: true, proposal: { ...pastDeadline, state: 'expired' }, byEpoch: true, heldUntil: 3500999 })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: en('proposal.checkNetwork') }))
+    await waitFor(() => expect(settleProposal).toHaveBeenCalled())
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(document.body.textContent).toMatch(/Expired/)
+    expect(document.body.textContent).not.toMatch(/3500999/)
+    expect(screen.queryByText(en('proposal.settledPastDeadline'))).toBeNull()
     expect(sendBtn()).toBeNull()
   })
 
