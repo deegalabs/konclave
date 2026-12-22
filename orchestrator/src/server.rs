@@ -1882,20 +1882,46 @@ fn send_records_dir(cfg: &Config) -> PathBuf {
     PathBuf::from(format!("{}.sends", cfg.db_path))
 }
 
-/// This vault's proposals keyed by the file stem a send record is filed under for them. A record
-/// names its proposal only by that stem, so this is how a record finds its proposal, and a proposal of
-/// ANOTHER vault whose stem is the same is not in the map.
-fn proposals_by_stem(
-    store: &Store,
-    vault_id: &str,
-) -> Result<std::collections::HashMap<String, ProposalRecord>, String> {
+/// This vault's proposals, and only this vault's: the book answers for every vault it holds.
+fn vault_proposals(store: &Store, vault_id: &str) -> Result<Vec<ProposalRecord>, String> {
     Ok(store
         .list_all_proposals(vault_id)
         .map_err(|e| e.to_string())?
         .into_iter()
         .filter(|r| r.vault_id == vault_id)
-        .map(|r| (crate::helper::proposal_file_stem(&r.id), r))
         .collect())
+}
+
+/// The ONE reading of "has this payment left the wallet" for a send record, for the reconcile passes
+/// and the boot line alike. A record names its proposal by its exact id (or, when it cannot be read,
+/// by its file's stem, which several ids can share), so: the proposals with exactly that id, else the
+/// ones that file under that stem; the payment is sent only when there is one and every one has left.
+fn left_by_id(proposals: &[ProposalRecord]) -> impl Fn(&str) -> bool + '_ {
+    move |id: &str| {
+        let mut named: Vec<&ProposalRecord> = proposals.iter().filter(|r| r.id == id).collect();
+        if named.is_empty() {
+            named = proposals
+                .iter()
+                .filter(|r| crate::helper::proposal_file_stem(&r.id) == id)
+                .collect();
+        }
+        !named.is_empty() && named.into_iter().all(left_the_wallet)
+    }
+}
+
+/// The attempts of `dir` whose payment is held, readable ones only.
+fn held_attempts(
+    records: &Path,
+    dir: &str,
+    proposals: &[ProposalRecord],
+) -> Vec<crate::send_record::Attempt> {
+    crate::send_record::held_in_with(records, dir, left_by_id(proposals))
+        .into_iter()
+        .filter_map(|h| match h {
+            crate::send_record::Held::Record(a) => Some(a),
+            crate::send_record::Held::Unreadable(_) => None,
+        })
+        .collect()
 }
 
 /// A payment that left, as the book reads it: `Sent` or `Confirmed`.
@@ -1907,22 +1933,22 @@ fn left_the_wallet(r: &ProposalRecord) -> bool {
 /// The payments whose send is on record and not settled, across every vault, for the boot line.
 /// Reads the store and the record files; decides nothing.
 fn boot_held_payments(cfg: &Config) -> Vec<crate::send_record::HeldPayment> {
-    use std::collections::HashSet;
+    use std::collections::HashMap;
     let Ok(store) = open_store(cfg) else {
         return Vec::new();
     };
-    let mut left: HashSet<(String, String)> = HashSet::new();
+    // Per directory, not per vault: two vault ids can file under one name.
+    let mut by_dir: HashMap<String, Vec<ProposalRecord>> = HashMap::new();
     for v in store.list_vaults().unwrap_or_default() {
-        let Ok(all) = store.list_all_proposals(&v.id) else {
-            continue;
-        };
-        let dir = crate::helper::proposal_file_stem(&v.id);
-        for r in all.iter().filter(|r| left_the_wallet(r)) {
-            left.insert((dir.clone(), crate::helper::proposal_file_stem(&r.id)));
+        if let Ok(all) = store.list_all_proposals(&v.id) {
+            by_dir
+                .entry(crate::helper::proposal_file_stem(&v.id))
+                .or_default()
+                .extend(all.into_iter().filter(|r| r.vault_id == v.id));
         }
     }
     crate::send_record::unsettled_attempts_with(&send_records_dir(cfg), |vault, id| {
-        left.contains(&(vault.to_string(), crate::helper::proposal_file_stem(id)))
+        by_dir.get(vault).is_some_and(|all| left_by_id(all)(id))
     })
 }
 
@@ -1982,13 +2008,11 @@ impl crate::send_record::SendTarget for BridgeTarget<'_, '_> {
         &self.rec.id
     }
     fn state(&self) -> String {
-        use crate::proposal::ProposalState;
-        match self.rec.state {
-            ProposalState::Ready => "ready".into(),
-            // Both mean the payment left: nothing is sent again.
-            ProposalState::Sent | ProposalState::Confirmed => "sent".into(),
-            other => format!("{other:?}").to_lowercase(),
+        // Sent and Confirmed both mean the payment left: nothing is sent again.
+        if left_the_wallet(&self.rec) {
+            return "sent".into();
         }
+        format!("{:?}", self.rec.state).to_lowercase()
     }
     /// The payment is on the network (or found mined): the proposal is `Sent` with its txid, whatever
     /// it reads now, as the coordinator records one.
@@ -2002,7 +2026,17 @@ impl crate::send_record::SendTarget for BridgeTarget<'_, '_> {
         self.rec.txid = Some(txid.to_string());
         match self.store.borrow_mut().update_proposal(&self.rec) {
             Ok(()) => Vec::new(),
-            Err(e) => vec![format!("proposal record: {e}")],
+            Err(e) => {
+                let problem = format!("proposal record: {e}");
+                // As the coordinator does: the payment may be on the network and the book does not
+                // say so, which is worth a line (short vault id, no txid).
+                crate::send_record::log(
+                    &self.vault,
+                    &self.rec.id,
+                    &format!("a record of this payment was not written: {problem}"),
+                );
+                vec![problem]
+            }
         }
     }
 }
@@ -2562,44 +2596,41 @@ fn serve_on(server: &tiny_http::Server, cfg: &Config, session_token: &str) {
 /// [`Store::reconcile_proposals`]: the balance half invalidates (`Superseded`) reservations the
 /// freshly-synced spendable can no longer fund, and `confirmed_txids` promotes a locally-`Sent`
 /// proposal to `Confirmed`. A fresh sync before the call makes the wallet's view current.
+///
+/// `records` is where the sends' records are kept (`None` reads none): a payment whose send is on
+/// record and not settled is held, never superseded. `ceremony` is the wallet those sends were made
+/// from: with it, a held payment whose transaction it shows mined is recorded as sent first. Without
+/// it the payment is held and nothing is promoted.
 pub fn reconcile_vault(
     store: &mut Store,
     wallet: &dyn WalletReader,
-    sends: Option<(&Path, &dyn WalletReader)>,
+    records: Option<&Path>,
+    ceremony: Option<&dyn WalletReader>,
     vault_id: &str,
 ) -> Result<crate::reconcile::ReconcileReport, String> {
-    let mut held_stems = std::collections::HashSet::new();
+    let mut held_ids = std::collections::HashSet::new();
     let mut mined: Vec<String> = Vec::new();
-    if let Some((records, ceremony)) = sends {
+    if let Some(records) = records {
         let dir = crate::helper::proposal_file_stem(vault_id);
         // A payment whose send is on record is not a reservation the chain may take back: it may be
-        // on the network already. Those that the wallet shows mined are recorded as sent first
-        // (`promote_from`, the one decider the coordinator uses too), so they read Confirmed below.
-        let by_stem = proposals_by_stem(store, vault_id)?;
-        let held = crate::send_record::held_in_with(records, &dir, |id| {
-            by_stem
-                .get(&crate::helper::proposal_file_stem(id))
-                .is_some_and(left_the_wallet)
-        });
-        let attempts: Vec<crate::send_record::Attempt> = held
-            .into_iter()
-            .filter_map(|h| match h {
-                crate::send_record::Held::Record(a) => Some(a),
-                crate::send_record::Held::Unreadable(_) => None,
-            })
-            .collect();
-        if !attempts.is_empty() {
+        // on the network already. Those that the ceremony wallet shows mined are recorded as sent
+        // first (`promote_from`, the one decider the coordinator uses too), so they read Confirmed
+        // below. Without a ceremony wallet nothing can be promoted, but the payment is still held.
+        let all = vault_proposals(store, vault_id)?;
+        let attempts = held_attempts(records, &dir, &all);
+        if let (Some(ceremony), false) = (ceremony, attempts.is_empty()) {
             // The wallet the send used, not the balance wallet, which may be another or absent.
             match ceremony.confirmed_txids() {
                 Ok(m) => mined = m,
                 Err(e) => eprintln!(
-                    "konclave serve: could not read the wallet of vault {} to settle sends: {e}",
-                    crate::helper::short_id(&dir)
+                    "konclave serve: could not read the wallet of vault {} to settle sends: {}",
+                    crate::helper::short_id(&dir),
+                    crate::helper::loggable(vault_id, &e)
                 ),
             }
             let cell = std::cell::RefCell::new(&mut *store);
             crate::send_record::promote_from(records, &mined, attempts, |id| {
-                let rec = by_stem.get(&crate::helper::proposal_file_stem(id))?;
+                let rec = all.iter().find(|r| r.id == id)?;
                 Some(BridgeTarget {
                     store: &cell,
                     rec: rec.clone(),
@@ -2609,18 +2640,25 @@ pub fn reconcile_vault(
         }
         // Held now: what is still on record and not sent, a record that cannot be read included (it
         // refuses every send for its proposal, and nothing says the payment did not go out).
-        let by_stem = proposals_by_stem(store, vault_id)?;
-        for h in crate::send_record::held_in_with(records, &dir, |id| {
-            by_stem
-                .get(&crate::helper::proposal_file_stem(id))
-                .is_some_and(left_the_wallet)
-        }) {
-            held_stems.insert(match h {
+        let all = vault_proposals(store, vault_id)?;
+        let sent = left_by_id(&all);
+        for h in crate::send_record::held_in_with(records, &dir, &sent) {
+            match h {
                 crate::send_record::Held::Record(a) => {
-                    crate::helper::proposal_file_stem(&a.proposal_id)
+                    if all.iter().any(|r| r.id == a.proposal_id) {
+                        held_ids.insert(a.proposal_id);
+                    }
                 }
-                crate::send_record::Held::Unreadable(stem) => stem,
-            });
+                // Only the file's stem is known: every proposal that files under it is held.
+                crate::send_record::Held::Unreadable(stem) => {
+                    for r in all
+                        .iter()
+                        .filter(|r| crate::helper::proposal_file_stem(&r.id) == stem)
+                    {
+                        held_ids.insert(r.id.clone());
+                    }
+                }
+            }
         }
     }
     let bal = wallet.balance()?;
@@ -2635,7 +2673,7 @@ pub fn reconcile_vault(
         confirmed_txids,
     };
     store
-        .reconcile_proposals(vault_id, &snapshot, &held_stems)
+        .reconcile_proposals(vault_id, &snapshot, &held_ids)
         .map_err(|e| e.to_string())
 }
 
@@ -2660,6 +2698,16 @@ fn reconcile_report_json(report: &crate::reconcile::ReconcileReport) -> serde_js
     })
 }
 
+/// The wallet the bridge's sends were made from, when a send path is wired. It is not the balance
+/// wallet, which may be another or absent, and it is the one that shows a send mined.
+fn ceremony_wallet(cfg: &Config) -> Option<LiveWallet> {
+    cfg.ceremony.as_ref().map(|sc| LiveWallet {
+        devtool: sc.devtool.clone(),
+        wallet_dir: sc.wallet_dir.clone(),
+        server: sc.lightwalletd.clone(),
+    })
+}
+
 /// `POST /api/vault/reconcile` - sync the on-chain balance and reconcile this vault's proposals
 /// (§8, on-chain wins). Needs a live wallet; returns the reconciliation report so the UI can show
 /// what the chain changed (a payment another device already sent, a now-unfundable reservation).
@@ -2677,18 +2725,17 @@ fn reconcile_handler(cfg: &Config, want: Option<&str>) -> Response {
         Ok(None) => return bad("no vault on this device", "no vault"),
         Err(r) => return r,
     };
-    // With a send path wired, the records of earlier sends are read too, against the wallet those
-    // sends used.
+    // The records of earlier sends are read whether or not a send path is wired: a payment whose
+    // send is on record is held either way. Only the promotion needs the wallet the sends used.
     let records = send_records_dir(cfg);
-    let ceremony = cfg.ceremony.as_ref().map(|sc| LiveWallet {
-        devtool: sc.devtool.clone(),
-        wallet_dir: sc.wallet_dir.clone(),
-        server: sc.lightwalletd.clone(),
-    });
-    let sends = ceremony
-        .as_ref()
-        .map(|w| (records.as_path(), w as &dyn WalletReader));
-    match reconcile_vault(&mut store, wallet.as_ref(), sends, &vault_id) {
+    let ceremony = ceremony_wallet(cfg);
+    match reconcile_vault(
+        &mut store,
+        wallet.as_ref(),
+        Some(records.as_path()),
+        ceremony.as_ref().map(|w| w as &dyn WalletReader),
+        &vault_id,
+    ) {
         Ok(report) => Response::json(200, &reconcile_report_json(&report)),
         Err(e) => Response::json(500, &serde_json::json!({"error": "reconcile", "detail": e})),
     }
@@ -3198,7 +3245,7 @@ mod tests {
             result: Ok(bal(50_000)),
         };
 
-        let report = reconcile_vault(&mut store, &wallet, None, "v").unwrap();
+        let report = reconcile_vault(&mut store, &wallet, None, None, "v").unwrap();
 
         assert!(report.diverged());
         assert_eq!(report.over_reserved.as_u64(), 30_000);
@@ -3253,7 +3300,7 @@ mod tests {
             confirmed: vec!["deadbeefcafef00d".into()],
         };
 
-        let report = reconcile_vault(&mut store, &wallet, None, "v").unwrap();
+        let report = reconcile_vault(&mut store, &wallet, None, None, "v").unwrap();
 
         assert!(report.diverged());
         assert_eq!(
@@ -3273,7 +3320,7 @@ mod tests {
             confirmed: vec![],
         };
 
-        reconcile_vault(&mut store, &wallet, None, "v").unwrap();
+        reconcile_vault(&mut store, &wallet, None, None, "v").unwrap();
 
         assert_eq!(
             store.get_proposal("sent").unwrap().unwrap().state,
@@ -3367,7 +3414,8 @@ mod tests {
         reconcile_vault(
             &mut store,
             &wallet,
-            Some((records.as_path(), &ceremony as &dyn WalletReader)),
+            Some(records.as_path()),
+            Some(&ceremony as &dyn WalletReader),
             vault,
         )
         .unwrap();
@@ -3490,10 +3538,135 @@ mod tests {
         reconcile_vault(
             &mut store,
             &wallet,
-            Some((records.as_path(), &Down as &dyn WalletReader)),
+            Some(records.as_path()),
+            Some(&Down as &dyn WalletReader),
             "v",
         )
         .unwrap();
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+    }
+
+    #[test]
+    fn a_record_for_one_id_does_not_settle_another_that_files_under_the_same_stem() {
+        // `p1` and `p_1` are one file name. The attempt is for `p1`; `p_1` is a different payment.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 10_000, 1);
+        seed_proposal(&db, "v", "p_1", St::Ready, 10_000, 2);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let store = reconcile_held(&db, "v", 1_000_000, &[TX_A]);
+        assert_eq!(state_of(&store, "p1"), St::Confirmed);
+        let other = store.get_proposal("p_1").unwrap().unwrap();
+        assert_eq!(other.state, St::Ready);
+        assert_eq!(other.txid, None, "it took the other payment's txid");
+    }
+
+    #[test]
+    fn a_held_payment_does_not_hold_another_that_files_under_the_same_stem() {
+        // The held `p1` takes no reservation; `p_1` is not held, and the notes cannot fund it.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_proposal(&db, "v", "p_1", St::Ready, 80_000, 2);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let store = reconcile_held(&db, "v", 10_000, &[]);
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+        assert_eq!(state_of(&store, "p_1"), St::Superseded);
+    }
+
+    #[test]
+    fn a_held_payment_with_an_underscore_in_its_id_is_the_one_held() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_proposal(&db, "v", "p_1", St::Ready, 80_000, 2);
+        seed_attempt(&db, "v", "p_1", TX_A);
+        let store = reconcile_held(&db, "v", 10_000, &[]);
+        assert_eq!(state_of(&store, "p_1"), St::Ready);
+        assert_eq!(state_of(&store, "p1"), St::Superseded);
+    }
+
+    #[test]
+    fn two_vaults_that_share_a_name_do_not_share_a_payment() {
+        // `v1`/`p1` and `v_1`/`p_1` file under the same names. The attempt is `v1`'s.
+        let db = tmp_db();
+        seed_proposal(&db, "v1", "p1", St::Ready, 10_000, 1);
+        seed_proposal(&db, "v_1", "p_1", St::Ready, 10_000, 1);
+        seed_attempt(&db, "v1", "p1", TX_A);
+        let store = reconcile_held(&db, "v_1", 1_000_000, &[TX_A]);
+        let other = store.get_proposal("p_1").unwrap().unwrap();
+        assert_eq!(other.state, St::Ready);
+        assert_eq!(other.txid, None, "it took another vault's txid");
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+    }
+
+    #[test]
+    fn only_a_ready_superseded_or_expired_payment_is_recorded_sent_when_mined() {
+        let db = tmp_db();
+        for (id, st) in [
+            ("rej", St::Rejected),
+            ("awa", St::Awaiting),
+            ("exp", St::Expired),
+        ] {
+            seed_proposal(&db, "v", id, st, 10_000, 1);
+            seed_attempt(&db, "v", id, TX_A);
+        }
+        let store = reconcile_held(&db, "v", 1_000_000, &[TX_A]);
+        assert_eq!(state_of(&store, "rej"), St::Rejected);
+        assert_eq!(state_of(&store, "awa"), St::Awaiting);
+        assert_eq!(state_of(&store, "exp"), St::Confirmed);
+    }
+
+    #[test]
+    fn a_payment_with_its_send_on_record_is_held_without_a_ceremony_wallet_too() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let mut store = Store::open(&db).unwrap();
+        let wallet = FakeWallet {
+            result: Ok(bal(10_000)),
+        };
+        let records = records_of(&db);
+        reconcile_vault(&mut store, &wallet, Some(records.as_path()), None, "v").unwrap();
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+    }
+
+    /// The route reads the ceremony wallet's mined list, not only the balance wallet's.
+    #[cfg(unix)]
+    #[test]
+    fn the_reconcile_route_records_a_payment_the_ceremony_wallet_shows_mined() {
+        let dir = std::env::temp_dir().join(format!("konclave-route-mined-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let list = format!("echo '[{{\"txid\":\"{TX_A}\",\"mined_height\":7}}]'");
+        let (sc, _log, listener) = scripted_ceremony(&dir, "exit 1", &list);
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let mut cfg = cfg_with(
+            db.clone(),
+            Some(Box::new(FakeWallet { result: Ok(bal(0)) })),
+        );
+        cfg.ceremony = Some(sc);
+        let r = handle(&cfg, "POST", "/api/vault/reconcile", b"");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let store = Store::open(&db).unwrap();
+        assert_eq!(state_of(&store, "p1"), St::Confirmed);
+        drop(listener);
+    }
+
+    /// The route holds a payment whose send is on record when no send path is wired.
+    #[test]
+    fn the_reconcile_route_holds_a_payment_on_record_with_no_send_path() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let cfg = cfg_with(
+            db.clone(),
+            Some(Box::new(FakeWallet {
+                result: Ok(bal(10_000)),
+            })),
+        );
+        let r = handle(&cfg, "POST", "/api/vault/reconcile", b"");
+        assert_eq!(r.status, 200);
+        let store = Store::open(&db).unwrap();
         assert_eq!(state_of(&store, "p1"), St::Ready);
     }
 

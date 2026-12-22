@@ -450,7 +450,7 @@ fn log_line(vault: &str, proposal: &str, what: &str) -> String {
     )
 }
 
-fn log(vault: &str, proposal: &str, what: &str) {
+pub(crate) fn log(vault: &str, proposal: &str, what: &str) {
     eprintln!("{}", log_line(vault, proposal, what));
 }
 
@@ -766,8 +766,14 @@ pub(crate) enum Held {
 fn held_in(vaults_dir: &Path, vault: &str) -> Vec<Held> {
     let now = now_unix();
     held_in_with(vaults_dir, vault, |id| {
-        load_proposal(vaults_dir, vault, id, now).is_some_and(|p| p.state == "sent")
+        hosted_sent(vaults_dir, vault, id, now)
     })
+}
+
+/// Whether the coordinator's proposal `id` of `vault` already reads `sent`: the one reading of that
+/// for [`held_in`] and [`unsettled_attempts`].
+fn hosted_sent(vaults_dir: &Path, vault: &str, id: &str, now: u64) -> bool {
+    load_proposal(vaults_dir, vault, id, now).is_some_and(|p| p.state == "sent")
 }
 
 /// [`held_in`] with the proposal's state read by the caller: `sent` is asked with the record's
@@ -871,9 +877,12 @@ fn promote_at(
     })
 }
 
-/// THE decider "held and mined -> sent", for the hosted coordinator and the local bridge alike: each
-/// held attempt whose transaction is in `mined` has its proposal (`find`, by the attempt's proposal
-/// id) recorded as made, unless that proposal already reads `sent`. `find` returns the target by
+/// The decider "held and mined -> sent" for a payment found on the chain, for the hosted coordinator
+/// and the local bridge alike (a send that finds its own earlier attempt mined settles it through
+/// [`settle_as_sent`]): each held attempt whose transaction is in `mined` has its proposal (`find`,
+/// by the attempt's exact proposal id) recorded as made. Only a proposal that reads `ready`,
+/// `superseded` or `expired` is promoted: one that was refused, never approved or is already
+/// finished is left as it is, and is not counted. `find` returns the target by
 /// value and each one is consumed before the next is asked for, so a caller that holds a store
 /// behind a cell never has two borrows at once. Returns how many it recorded.
 pub(crate) fn promote_from<P: SendTarget>(
@@ -890,7 +899,7 @@ pub(crate) fn promote_from<P: SendTarget>(
         let Some(p) = find(&a.proposal_id) else {
             continue;
         };
-        if p.state() == "sent" {
+        if !matches!(p.state().as_str(), "ready" | "superseded" | "expired") {
             continue;
         }
         if p.mark_sent(vaults_dir, &a, &txid).is_empty() {
@@ -915,7 +924,7 @@ pub struct HeldPayment {
 pub fn unsettled_attempts(vaults_dir: &Path) -> Vec<HeldPayment> {
     let now = now_unix();
     unsettled_attempts_with(vaults_dir, |vault, id| {
-        load_proposal(vaults_dir, vault, id, now).is_some_and(|p| p.state == "sent")
+        hosted_sent(vaults_dir, vault, id, now)
     })
 }
 
@@ -1738,8 +1747,43 @@ mod tests {
         // Handed the attempt again, the proposal already reads sent: nothing is written twice.
         let a = attempt(TXID, 0);
         assert_eq!(promote_from(&dir, &mined, vec![a], find), 0);
-        // Not mined: nothing.
+        // Not mined: nothing. Put back to ready, so the held list is not empty and the call has
+        // something to decline.
+        save_proposal(&dir, &proposal("ready")).unwrap();
+        assert_eq!(held(&dir).len(), 1);
         assert_eq!(promote_from(&dir, &[], held(&dir), find), 0);
+        assert_eq!(load(&dir).state, "ready");
+        // A proposal that is neither ready, superseded nor expired is left alone, mined or not.
+        struct Stub(&'static str, std::cell::Cell<u32>);
+        impl SendTarget for &Stub {
+            fn vault_id(&self) -> &str {
+                VAULT
+            }
+            fn proposal_id(&self) -> &str {
+                "p1"
+            }
+            fn state(&self) -> String {
+                self.0.into()
+            }
+            fn mark_sent(self, _: &Path, _: &Attempt, _: &str) -> Vec<String> {
+                self.1.set(self.1.get() + 1);
+                Vec::new()
+            }
+        }
+        for (state, promoted) in [
+            ("rejected", 0),
+            ("awaiting", 0),
+            ("draft", 0),
+            ("confirmed", 0),
+            ("sent", 0),
+            ("ready", 1),
+            ("superseded", 1),
+            ("expired", 1),
+        ] {
+            let stub = Stub(state, std::cell::Cell::new(0));
+            let n = promote_from(&dir, &mined, vec![attempt(TXID, 0)], |_| Some(&stub));
+            assert_eq!((n, stub.1.get()), (promoted, promoted as u32), "{state}");
+        }
     }
 
     #[test]

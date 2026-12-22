@@ -587,8 +587,8 @@ impl Store {
     ///   - a live (`Awaiting`/`Ready`) reservation the freshly-synced spendable can no longer fund
     ///     (another device already spent those notes) → `Superseded`.
     ///
-    /// `held` is the set of file stems ([`crate::helper::proposal_file_stem`]) of the proposals whose
-    /// send is on record and not settled: the engine leaves them out of the funding walk.
+    /// `held` is the set of exact proposal ids whose send is on record and not settled: the engine
+    /// leaves them out of the funding walk. An id, not a file stem: `p1` and `p_1` share a stem.
     ///
     /// The `snapshot` must come from a **fresh wallet sync** (I/O the caller owns); this method
     /// never touches the network. The pure decision lives in [`crate::reconcile`]; here we map the
@@ -609,7 +609,7 @@ impl Store {
                 reserved: r.value_total,
                 txid: r.txid.clone(),
                 created_at: r.created_at.unwrap_or(0),
-                held: held.contains(&crate::helper::proposal_file_stem(&r.id)),
+                held: held.contains(&r.id),
             })
             .collect();
 
@@ -1033,14 +1033,13 @@ mod tests {
     }
 
     #[test]
-    fn reconcile_leaves_out_a_proposal_whose_file_stem_is_held() {
+    fn reconcile_leaves_out_a_proposal_whose_id_is_held() {
         let mut s = Store::open_in_memory().unwrap();
         s.save_vault(&sample_vault()).unwrap();
         s.insert_proposal(&recon_prop("p-1", ProposalState::Ready, 80_000, None, 1))
             .unwrap();
         s.insert_proposal(&recon_prop("p-2", ProposalState::Ready, 80_000, None, 2))
             .unwrap();
-        // Held by the stem, which is the id as the send record files it.
         let held = std::collections::HashSet::from(["p-1".to_string()]);
 
         s.reconcile_proposals("vault-1", &recon_snap(10_000, &[]), &held)
@@ -1052,6 +1051,41 @@ mod tests {
         );
         assert_eq!(
             s.get_proposal("p-2").unwrap().unwrap().state,
+            ProposalState::Superseded
+        );
+    }
+
+    #[test]
+    fn reconcile_holds_the_id_named_and_not_one_that_files_under_the_same_stem() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&recon_prop("p1", ProposalState::Ready, 80_000, None, 1))
+            .unwrap();
+        s.insert_proposal(&recon_prop("p_1", ProposalState::Ready, 80_000, None, 2))
+            .unwrap();
+        let held = std::collections::HashSet::from(["p_1".to_string()]);
+
+        s.reconcile_proposals("vault-1", &recon_snap(100_000, &[]), &held)
+            .unwrap();
+
+        assert_eq!(
+            s.get_proposal("p_1").unwrap().unwrap().state,
+            ProposalState::Ready
+        );
+        // `p1` is not held: the oldest keeps what it can fund, the held one takes none of it.
+        assert_eq!(
+            s.get_proposal("p1").unwrap().unwrap().state,
+            ProposalState::Ready
+        );
+        let held = std::collections::HashSet::from(["p1".to_string()]);
+        s.reconcile_proposals("vault-1", &recon_snap(10_000, &[]), &held)
+            .unwrap();
+        assert_eq!(
+            s.get_proposal("p1").unwrap().unwrap().state,
+            ProposalState::Ready
+        );
+        assert_eq!(
+            s.get_proposal("p_1").unwrap().unwrap().state,
             ProposalState::Superseded
         );
     }

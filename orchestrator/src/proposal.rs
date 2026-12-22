@@ -20,7 +20,8 @@ pub type MemberId = String;
 /// The nine states of a proposal.
 ///
 /// **One named exception to "terminal admits no transition":** a proposal that reads `Superseded` or
-/// `Expired` goes to `Sent` when a send of it is found mined. A payment that went out is sent,
+/// `Expired` goes to `Sent` when a send of it is found mined (so does a `Ready` one, which is no
+/// exception). No other state is a source of it. A payment that went out is sent,
 /// whatever the book said. It is not a method of [`Proposal`]: the send record decides it
 /// (`send_record::promote_from`), and the stores write it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,7 +42,8 @@ pub enum ProposalState {
 }
 
 impl ProposalState {
-    /// Terminal states admit no further transitions.
+    /// Terminal states admit no further transitions, with the one exception named on
+    /// [`ProposalState`]: `Superseded` and `Expired` go to `Sent` when their send is found mined.
     pub fn is_terminal(self) -> bool {
         matches!(
             self,
