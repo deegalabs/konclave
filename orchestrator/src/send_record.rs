@@ -765,8 +765,8 @@ pub(crate) enum Held {
 /// with the proposal's own state. Reads each record and its proposal, every time it is called.
 fn held_in(vaults_dir: &Path, vault: &str) -> Vec<Held> {
     let now = now_unix();
-    held_in_with(vaults_dir, vault, |id| {
-        hosted_sent(vaults_dir, vault, id, now)
+    held_in_with(vaults_dir, vault, |n| {
+        hosted_sent(vaults_dir, vault, n.as_str(), now)
     })
 }
 
@@ -776,14 +776,32 @@ fn hosted_sent(vaults_dir: &Path, vault: &str, id: &str, now: u64) -> bool {
     load_proposal(vaults_dir, vault, id, now).is_some_and(|p| p.state == "sent")
 }
 
-/// [`held_in`] with the proposal's state read by the caller: `sent` is asked with the record's
-/// proposal id, or with the file's stem when the record cannot be read, and answers whether that
-/// payment is already `sent`. The hosted coordinator reads its proposal files, the local bridge its
-/// database; what counts as held is decided here for both.
+/// What a record names its payment by: the exact proposal id when the record can be read, only the
+/// file's stem when it cannot (several ids can file under one stem). The caller's `sent` is told which,
+/// so an unreadable record is judged by every proposal under its stem and never by a proposal whose
+/// id merely equals the stem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named<'a> {
+    Id(&'a str),
+    Stem(&'a str),
+}
+
+impl Named<'_> {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Named::Id(s) | Named::Stem(s) => s,
+        }
+    }
+}
+
+/// [`held_in`] with the proposal's state read by the caller: `sent` is asked how the record names
+/// its payment ([`Named`]) and answers whether that payment is already `sent`. The hosted coordinator
+/// reads its proposal files, the local bridge its database; what counts as held is decided here for
+/// both.
 pub(crate) fn held_in_with(
     vaults_dir: &Path,
     vault: &str,
-    sent: impl Fn(&str) -> bool,
+    sent: impl Fn(Named<'_>) -> bool,
 ) -> Vec<Held> {
     let Ok(entries) = std::fs::read_dir(attempts_dir(vaults_dir, vault)) else {
         return Vec::new();
@@ -801,8 +819,8 @@ pub(crate) fn held_in_with(
                 .map_err(|e| e.to_string())
                 .and_then(|t| parse_attempt(&t))
             {
-                Ok(a) => (!sent(&a.proposal_id)).then_some(Held::Record(a)),
-                Err(_) => (!sent(&stem)).then_some(Held::Unreadable(stem)),
+                Ok(a) => (!sent(Named::Id(&a.proposal_id))).then_some(Held::Record(a)),
+                Err(_) => (!sent(Named::Stem(&stem))).then_some(Held::Unreadable(stem)),
             }
         })
         .collect()
@@ -880,9 +898,11 @@ fn promote_at(
 /// The decider "held and mined -> sent" for a payment found on the chain, for the hosted coordinator
 /// and the local bridge alike (a send that finds its own earlier attempt mined settles it through
 /// [`settle_as_sent`]): each held attempt whose transaction is in `mined` has its proposal (`find`,
-/// by the attempt's exact proposal id) recorded as made. Only a proposal that reads `ready`,
-/// `superseded` or `expired` is promoted: one that was refused, never approved or is already
-/// finished is left as it is, and is not counted. `find` returns the target by
+/// by the attempt's exact proposal id) recorded as made, whatever state it reads now, unless it
+/// already reads `sent`. Which proposals `find` offers is the caller's rule: the hosted coordinator
+/// offers every proposal of the vault (its states are `pending`, `ready`, `refused`, `expired` and
+/// `sent`, and a payment that went out is sent whatever the vote reads now), the local bridge only
+/// those that read ready, superseded or expired. `find` returns the target by
 /// value and each one is consumed before the next is asked for, so a caller that holds a store
 /// behind a cell never has two borrows at once. Returns how many it recorded.
 pub(crate) fn promote_from<P: SendTarget>(
@@ -899,7 +919,7 @@ pub(crate) fn promote_from<P: SendTarget>(
         let Some(p) = find(&a.proposal_id) else {
             continue;
         };
-        if !matches!(p.state().as_str(), "ready" | "superseded" | "expired") {
+        if p.state() == "sent" {
             continue;
         }
         if p.mark_sent(vaults_dir, &a, &txid).is_empty() {
@@ -923,16 +943,16 @@ pub struct HeldPayment {
 /// Held payments across every vault, for the boot log. Reads files only.
 pub fn unsettled_attempts(vaults_dir: &Path) -> Vec<HeldPayment> {
     let now = now_unix();
-    unsettled_attempts_with(vaults_dir, |vault, id| {
-        hosted_sent(vaults_dir, vault, id, now)
+    unsettled_attempts_with(vaults_dir, |vault, n| {
+        hosted_sent(vaults_dir, vault, n.as_str(), now)
     })
 }
 
 /// [`unsettled_attempts`] with the proposal's state read by the caller: `sent` is asked with the
-/// vault's directory name and the record's proposal id (or the file's stem for an unreadable one).
+/// vault's directory name and how the record names its payment ([`Named`]).
 pub fn unsettled_attempts_with(
     vaults_dir: &Path,
-    sent: impl Fn(&str, &str) -> bool,
+    sent: impl Fn(&str, Named<'_>) -> bool,
 ) -> Vec<HeldPayment> {
     let Ok(vaults) = std::fs::read_dir(vaults_dir) else {
         return Vec::new();
@@ -940,7 +960,7 @@ pub fn unsettled_attempts_with(
     let mut out = Vec::new();
     for v in vaults.flatten() {
         let vault = v.file_name().to_string_lossy().into_owned();
-        for h in held_in_with(vaults_dir, &vault, |id| sent(&vault, id)) {
+        for h in held_in_with(vaults_dir, &vault, |n| sent(&vault, n)) {
             let (proposal, unreadable) = match h {
                 Held::Record(a) => (a.proposal_id, false),
                 Held::Unreadable(stem) => (stem, true),
@@ -1718,9 +1738,9 @@ mod tests {
         done.proposal_id = "p2".into();
         record_attempt(&dir, &attempt(TXID, 0)).unwrap();
         record_attempt(&dir, &done).unwrap();
-        let held = unsettled_attempts_with(&dir, |vault, id| {
+        let held = unsettled_attempts_with(&dir, |vault, n| {
             assert_eq!(vault, VAULT);
-            id == "p2"
+            n == Named::Id("p2")
         });
         assert_eq!(held.len(), 1, "{held:?}");
         assert_eq!(held[0].proposal, "p1");
@@ -1753,7 +1773,8 @@ mod tests {
         assert_eq!(held(&dir).len(), 1);
         assert_eq!(promote_from(&dir, &[], held(&dir), find), 0);
         assert_eq!(load(&dir).state, "ready");
-        // A proposal that is neither ready, superseded nor expired is left alone, mined or not.
+        // Whatever the state it reads (the caller's `find` decides which proposals it offers), a mined
+        // attempt is recorded once, and a proposal that already reads sent is left alone.
         struct Stub(&'static str, std::cell::Cell<u32>);
         impl SendTarget for &Stub {
             fn vault_id(&self) -> &str {
@@ -1771,11 +1792,10 @@ mod tests {
             }
         }
         for (state, promoted) in [
-            ("rejected", 0),
-            ("awaiting", 0),
-            ("draft", 0),
-            ("confirmed", 0),
             ("sent", 0),
+            ("pending", 1),
+            ("refused", 1),
+            ("rejected", 1),
             ("ready", 1),
             ("superseded", 1),
             ("expired", 1),
@@ -1783,6 +1803,32 @@ mod tests {
             let stub = Stub(state, std::cell::Cell::new(0));
             let n = promote_from(&dir, &mined, vec![attempt(TXID, 0)], |_| Some(&stub));
             assert_eq!((n, stub.1.get()), (promoted, promoted as u32), "{state}");
+        }
+    }
+
+    #[test]
+    fn a_mined_payment_is_recorded_sent_whatever_the_vote_reads_now() {
+        // The send went out while the proposal read ready; a later vote moved the reading to
+        // pending (one approval left) or refused. The payment is on the chain: it is sent.
+        for (approvals, refusals, reads) in [
+            (vec!["alice"], vec![], "pending"),
+            (vec!["alice"], vec!["bob", "carol"], "refused"),
+        ] {
+            let dir = vaults();
+            let mut p = proposal("ready");
+            p.approvals = approvals.iter().map(|s| s.to_string()).collect();
+            p.refusals = refusals.iter().map(|s| s.to_string()).collect();
+            save_proposal(&dir, &p).unwrap();
+            record_attempt(&dir, &attempt(TXID, 0)).unwrap();
+            assert_eq!(load(&dir).state, reads);
+            assert_eq!(
+                promote_at(&dir, VAULT, 2_000, || Ok(vec![TXID.into()])),
+                1,
+                "{reads}"
+            );
+            let after = load(&dir);
+            assert_eq!(after.state, "sent", "{reads}");
+            assert_eq!(after.txid.as_deref(), Some(TXID));
         }
     }
 

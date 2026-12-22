@@ -299,10 +299,10 @@ stateDiagram-v2
 
 - **One exception to "terminal admits no transition":** a proposal that reads `Superseded` or
   `Expired` goes to `Sent` when a send of it is found mined (as does a `Ready` one whose broadcast
-  answer was lost). Those three are the only source states: a rejected, cancelled, awaiting or
-  already finished proposal is left as it is - a payment that went out is sent,
-  whatever the book said. The send record decides it (`send_record::promote_from`), not a method of
-  `Proposal`. And reconciliation leaves out of its funding walk any proposal whose send is on
+  answer was lost). On the desktop those three are the only source states: a rejected, cancelled,
+  awaiting or already finished proposal is left as it is. The hosted coordinator promotes from any
+  state but `sent`, since a payment that went out is sent, whatever the book said. The send record
+  decides it (`send_record::promote_from`), not a method of `Proposal`. And reconciliation leaves out of its funding walk any proposal whose send is on
   record and not yet settled, since that payment may already be on the network.
 - `propose` sets `Ready` immediately when `threshold == 1`, otherwise `Awaiting`.
 - `approve`/`refuse` only act from `Awaiting`; a conflicting vote errors; votes are idempotent.

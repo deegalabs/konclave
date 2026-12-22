@@ -21,8 +21,9 @@ pub type MemberId = String;
 ///
 /// **One named exception to "terminal admits no transition":** a proposal that reads `Superseded` or
 /// `Expired` goes to `Sent` when a send of it is found mined (so does a `Ready` one, which is no
-/// exception). No other state is a source of it. A payment that went out is sent,
-/// whatever the book said. It is not a method of [`Proposal`]: the send record decides it
+/// exception). On the local bridge those are the only source states; the hosted coordinator
+/// promotes from any state but `sent` (it has `pending` and `refused`, and no `Superseded`). A
+/// payment that went out is sent, whatever the book said. It is not a method of [`Proposal`]: the send record decides it
 /// (`send_record::promote_from`), and the stores write it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProposalState {

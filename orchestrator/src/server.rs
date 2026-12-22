@@ -1893,19 +1893,27 @@ fn vault_proposals(store: &Store, vault_id: &str) -> Result<Vec<ProposalRecord>,
 }
 
 /// The ONE reading of "has this payment left the wallet" for a send record, for the reconcile passes
-/// and the boot line alike. A record names its proposal by its exact id (or, when it cannot be read,
-/// by its file's stem, which several ids can share), so: the proposals with exactly that id, else the
-/// ones that file under that stem; the payment is sent only when there is one and every one has left.
-fn left_by_id(proposals: &[ProposalRecord]) -> impl Fn(&str) -> bool + '_ {
-    move |id: &str| {
-        let mut named: Vec<&ProposalRecord> = proposals.iter().filter(|r| r.id == id).collect();
-        if named.is_empty() {
-            named = proposals
+/// and the boot line alike. A record that can be read names its proposal by its exact id: sent when
+/// that proposal has left, held when it has not or does not exist. A record that cannot be read
+/// names only its file's stem, which several ids can share, so it is judged by every proposal that
+/// files under that stem (whether or not one of them has an id equal to the stem): sent only when
+/// there is one and every one has left.
+fn left_by_name<'a>(
+    proposals: &'a [ProposalRecord],
+) -> impl Fn(crate::send_record::Named<'_>) -> bool + 'a {
+    use crate::send_record::Named;
+    move |name: Named<'_>| match name {
+        Named::Id(id) => proposals
+            .iter()
+            .find(|r| r.id == id)
+            .is_some_and(left_the_wallet),
+        Named::Stem(stem) => {
+            let mut under = proposals
                 .iter()
-                .filter(|r| crate::helper::proposal_file_stem(&r.id) == id)
-                .collect();
+                .filter(|r| crate::helper::proposal_file_stem(&r.id) == stem)
+                .peekable();
+            under.peek().is_some() && under.all(left_the_wallet)
         }
-        !named.is_empty() && named.into_iter().all(left_the_wallet)
     }
 }
 
@@ -1915,7 +1923,7 @@ fn held_attempts(
     dir: &str,
     proposals: &[ProposalRecord],
 ) -> Vec<crate::send_record::Attempt> {
-    crate::send_record::held_in_with(records, dir, left_by_id(proposals))
+    crate::send_record::held_in_with(records, dir, left_by_name(proposals))
         .into_iter()
         .filter_map(|h| match h {
             crate::send_record::Held::Record(a) => Some(a),
@@ -1947,8 +1955,8 @@ fn boot_held_payments(cfg: &Config) -> Vec<crate::send_record::HeldPayment> {
                 .extend(all.into_iter().filter(|r| r.vault_id == v.id));
         }
     }
-    crate::send_record::unsettled_attempts_with(&send_records_dir(cfg), |vault, id| {
-        by_dir.get(vault).is_some_and(|all| left_by_id(all)(id))
+    crate::send_record::unsettled_attempts_with(&send_records_dir(cfg), |vault, name| {
+        by_dir.get(vault).is_some_and(|all| left_by_name(all)(name))
     })
 }
 
@@ -2119,9 +2127,7 @@ fn send_for_real(
         }
         SendResult::Refused(()) => return not_ready("refused"),
     };
-    if let Some(e) = &record_error {
-        eprintln!("konclave serve: sent, but a record was not written: {e}");
-    }
+    // A record that could not be written was logged where it failed (once, with the short vault id).
     // The payment left either way: the txid and any record error are in every answer, so a proposal
     // that still reads as before is never taken for one that was not sent.
     let updated = match store.get_proposal(&id) {
@@ -2630,7 +2636,13 @@ pub fn reconcile_vault(
             }
             let cell = std::cell::RefCell::new(&mut *store);
             crate::send_record::promote_from(records, &mined, attempts, |id| {
-                let rec = all.iter().find(|r| r.id == id)?;
+                // The bridge promotes only a payment that reads ready, superseded or expired: a
+                // rejected, awaiting or draft one is left as it is (the hosted coordinator offers
+                // every proposal it has).
+                let rec = all.iter().find(|r| {
+                    use crate::proposal::ProposalState as S;
+                    r.id == id && matches!(r.state, S::Ready | S::Superseded | S::Expired)
+                })?;
                 Some(BridgeTarget {
                     store: &cell,
                     rec: rec.clone(),
@@ -2641,7 +2653,7 @@ pub fn reconcile_vault(
         // Held now: what is still on record and not sent, a record that cannot be read included (it
         // refuses every send for its proposal, and nothing says the payment did not go out).
         let all = vault_proposals(store, vault_id)?;
-        let sent = left_by_id(&all);
+        let sent = left_by_name(&all);
         for h in crate::send_record::held_in_with(records, &dir, &sent) {
             match h {
                 crate::send_record::Held::Record(a) => {
@@ -3549,15 +3561,106 @@ mod tests {
     #[test]
     fn a_record_for_one_id_does_not_settle_another_that_files_under_the_same_stem() {
         // `p1` and `p_1` are one file name. The attempt is for `p1`; `p_1` is a different payment.
+        // Either could be listed first, so both orders are run.
+        for (first, second) in [(1, 2), (2, 1)] {
+            let db = tmp_db();
+            seed_proposal(&db, "v", "p1", St::Ready, 10_000, first);
+            seed_proposal(&db, "v", "p_1", St::Ready, 10_000, second);
+            seed_attempt(&db, "v", "p1", TX_A);
+            let store = reconcile_held(&db, "v", 1_000_000, &[TX_A]);
+            assert_eq!(state_of(&store, "p1"), St::Confirmed);
+            let other = store.get_proposal("p_1").unwrap().unwrap();
+            assert_eq!(other.state, St::Ready, "order {first},{second}");
+            assert_eq!(other.txid, None, "it took the other payment's txid");
+        }
+    }
+
+    /// Writes `p1.json` under the vault's send records so it cannot be read.
+    fn seed_unreadable_record(db: &str, vault: &str, stem: &str) {
+        let dir = crate::send_record::attempts_dir(
+            &records_of(db),
+            &crate::helper::proposal_file_stem(vault),
+        );
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{stem}.json")), "{ not json").unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_record_holds_the_other_payment_under_its_stem_when_one_id_equals_the_stem() {
+        // `p1` has left; `p_1` files under the same stem and has not. The file `p1.json` cannot be
+        // read, so it may be either payment's: `p_1` stays held and is not superseded.
         let db = tmp_db();
-        seed_proposal(&db, "v", "p1", St::Ready, 10_000, 1);
+        seed_proposal(&db, "v", "p1", St::Sent, 10_000, 1);
+        seed_proposal(&db, "v", "p_1", St::Ready, 80_000, 2);
+        seed_unreadable_record(&db, "v", "p1");
+        let store = reconcile_held(&db, "v", 0, &[]);
+        assert_eq!(state_of(&store, "p_1"), St::Ready);
+    }
+
+    #[test]
+    fn an_unreadable_record_is_settled_only_when_every_payment_under_its_stem_has_left() {
+        // `p_1` has left, `p__1` has not: one that is sent does not settle the file for the other.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p_1", St::Sent, 10_000, 1);
+        seed_proposal(&db, "v", "p__1", St::Ready, 80_000, 2);
+        seed_unreadable_record(&db, "v", "p1");
+        let store = reconcile_held(&db, "v", 0, &[]);
+        assert_eq!(state_of(&store, "p__1"), St::Ready);
+        // And when both have left, nothing is held for it.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p_1", St::Sent, 10_000, 1);
+        seed_proposal(&db, "v", "p__1", St::Confirmed, 10_000, 2);
+        seed_proposal(&db, "v", "q", St::Ready, 80_000, 3);
+        seed_unreadable_record(&db, "v", "p1");
+        let store = reconcile_held(&db, "v", 0, &[]);
+        assert_eq!(state_of(&store, "q"), St::Superseded);
+    }
+
+    #[test]
+    fn the_boot_list_names_an_unreadable_record_whose_stem_equals_a_sent_id() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Sent, 10_000, 1);
         seed_proposal(&db, "v", "p_1", St::Ready, 10_000, 2);
+        seed_unreadable_record(&db, "v", "p1");
+        let held = boot_held_payments(&cfg_with(db, None));
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert!(held[0].unreadable);
+    }
+
+    #[test]
+    fn the_boot_list_names_an_unreadable_record_with_no_payment_under_its_stem() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "other", St::Sent, 10_000, 1);
+        seed_unreadable_record(&db, "v", "ghost");
+        let held = boot_held_payments(&cfg_with(db, None));
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert!(held[0].unreadable && held[0].proposal == "ghost");
+    }
+
+    #[test]
+    fn the_boot_list_reads_each_vaults_own_proposals() {
+        // `a` holds a payment; `b` has a finished one. Each record is judged by its own vault.
+        let db = tmp_db();
+        seed_proposal(&db, "a", "held", St::Ready, 10_000, 1);
+        seed_proposal(&db, "b", "done", St::Sent, 10_000, 2);
+        seed_attempt(&db, "a", "held", TX_A);
+        seed_attempt(&db, "b", "done", TX_B);
+        let held = boot_held_payments(&cfg_with(db, None));
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert_eq!(held[0].proposal, "held");
+    }
+
+    #[test]
+    fn the_boot_list_names_a_record_whose_payment_is_not_in_the_book() {
+        // No proposal by that id: the record is held (named), as the coordinator reads it, and a
+        // sent payment that merely files under the same stem does not settle it.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p_1", St::Sent, 10_000, 1);
         seed_attempt(&db, "v", "p1", TX_A);
-        let store = reconcile_held(&db, "v", 1_000_000, &[TX_A]);
-        assert_eq!(state_of(&store, "p1"), St::Confirmed);
-        let other = store.get_proposal("p_1").unwrap().unwrap();
-        assert_eq!(other.state, St::Ready);
-        assert_eq!(other.txid, None, "it took the other payment's txid");
+        seed_attempt(&db, "v", "ghost", TX_B);
+        let held = boot_held_payments(&cfg_with(db, None));
+        let names: Vec<&str> = held.iter().map(|h| h.proposal.as_str()).collect();
+        assert_eq!(names, ["ghost", "p1"], "{held:?}");
     }
 
     #[test]
@@ -3604,6 +3707,8 @@ mod tests {
             ("rej", St::Rejected),
             ("awa", St::Awaiting),
             ("exp", St::Expired),
+            ("dra", St::Draft),
+            ("can", St::Cancelled),
         ] {
             seed_proposal(&db, "v", id, st, 10_000, 1);
             seed_attempt(&db, "v", id, TX_A);
@@ -3611,6 +3716,8 @@ mod tests {
         let store = reconcile_held(&db, "v", 1_000_000, &[TX_A]);
         assert_eq!(state_of(&store, "rej"), St::Rejected);
         assert_eq!(state_of(&store, "awa"), St::Awaiting);
+        assert_eq!(state_of(&store, "dra"), St::Draft);
+        assert_eq!(state_of(&store, "can"), St::Cancelled);
         assert_eq!(state_of(&store, "exp"), St::Confirmed);
     }
 
