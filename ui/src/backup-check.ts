@@ -8,7 +8,7 @@
 
 import { decodeVaultExport, floorVerdict, listVaults } from './storage'
 import { StorageError, type StorageErrorCode } from './storage-errors'
-import { getUnlockedShare } from './session'
+import { getUnlockedShare, readSecretFor } from './session'
 import { viewingKeyFit } from './vault-receivers'
 
 /** What this device holds that a check compares with. Injected so the check reads nothing else. */
@@ -17,6 +17,8 @@ export interface BackupHere {
   vaultIds: () => Promise<string[]>
   /** This session's unlocked share of a vault (the device bundle), if it is unlocked. */
   unlockedShare: (id: string) => Uint8Array | undefined
+  /** This device's read secret of a vault (#388), if it holds one in this session. */
+  readSecret: (id: string) => Uint8Array | undefined
 }
 
 /** A disagreement inside a file that opened, the ones the offline script also reports. */
@@ -32,6 +34,8 @@ export type BackupProblem =
   | 'scan-floor-unchecked' // no usable creation time to bound the floor by
   // The people book, read by the rule an import applies:
   | 'people-left-out' // the exporting device could not open its people book, and the file carries no list
+  // The read secret, compared here so it never leaves the check (#1321):
+  | 'read-secret-different' // the file's read secret is not the one this device holds
 
 export type BackupShare = 'same' | 'different' | 'not-unlocked' | 'not-on-device'
 
@@ -62,6 +66,15 @@ export type BackupCheck =
 const deviceHere: BackupHere = {
   vaultIds: async () => (await listVaults()).map((v) => v.id),
   unlockedShare: (id) => getUnlockedShare(id)?.sealedShare,
+  readSecret: (id) => readSecretFor(id),
+}
+
+/** Whether two secrets are equal, in time that does not depend on where they differ. */
+function sameSecret(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
+  return diff === 0
 }
 
 interface ShareFacts { kp?: unknown; seat?: unknown; t?: unknown; n?: unknown }
@@ -118,6 +131,10 @@ export async function checkBackup(
   }
   // The import's own condition for a book it may not restore (`importVault`): a set-aside copy and no list.
   if (d.peopleUnreadable && !(Array.isArray(d.beneficiaries) && d.beneficiaries.length > 0)) problems.push('people-left-out')
+  // Only when both are there: a file without it is judged by the verdict (a Private vault's backup must
+  // carry it), and a device that holds none in this session has nothing to compare with.
+  const heldSecret = onThisDevice ? here.readSecret(d.id) : undefined
+  if (heldSecret && d.accessSecret && !sameSecret(heldSecret, d.accessSecret)) problems.push('read-secret-different')
   if (d.birthday !== undefined) {
     const floor = floorVerdict(d.birthday, d.createdAt)
     if (floor === 'above') problems.push('scan-floor-above-creation')

@@ -667,6 +667,7 @@ export const ptBR: Record<string, string> = {
   'bcheck.problem.viewing-key-unchecked': 'A chave de visualização nele não pode ser conferida: o arquivo não traz os dois endereços do cofre para conferir.',
   'bcheck.problem.scan-floor-above-creation': 'O ponto a partir do qual ele lê o cofre é depois da criação do cofre, então uma carteira refeita dele perderia dinheiro que o cofre já tem.',
   'bcheck.problem.people-left-out': 'A lista de pessoas que o cofre paga não pôde ser lida quando este arquivo foi feito, então uma restauração dele pode vir sem essa lista.',
+  'bcheck.problem.read-secret-different': 'O segredo que mantém este cofre Privado nele não é o deste aparelho: um aparelho restaurado dele não conseguiria ler os livros pelo servidor do cofre.',
   'bcheck.problem.scan-floor-unchecked': 'O ponto a partir do qual ele lê o cofre não pode ser conferido: o arquivo não tem uma data de criação utilizável. Se este aparelho restaurou o cofre de uma cópia assim, uma cópia nova feita aqui dirá o mesmo; faça-a em outro aparelho seu que já tinha o cofre antes.',
   'bcheck.good': 'Esta cópia abre com esta frase-senha, é deste cofre, guarda o mesmo pedaço da chave que este aparelho e nenhuma conferência achou problema nela.',
   'bcheck.dated': 'A data desta conferência fica só neste aparelho.',

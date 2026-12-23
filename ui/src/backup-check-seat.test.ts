@@ -13,7 +13,7 @@ const fixture = JSON.parse(readFileSync(new URL('../../scripts/fixtures/backup-c
 const crossing = JSON.parse(readFileSync(new URL('../../orchestrator/tests/fixtures/creation-crossing.json', import.meta.url), 'utf8'))
 const PASS: string = fixture.passphrase
 const ID: string = fixture.expected.vaultId
-const here: BackupHere = { vaultIds: async () => [ID], unlockedShare: () => undefined }
+const here: BackupHere = { vaultIds: async () => [ID], unlockedShare: () => undefined, readSecret: () => undefined }
 const unhex = (h: string) => Uint8Array.from(h.match(/../g)!, (x) => parseInt(x, 16))
 const hex = (u: Uint8Array) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('')
 
