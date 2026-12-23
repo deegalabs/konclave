@@ -1439,6 +1439,7 @@ select{appearance:none; -webkit-appearance:none; background-image:url("data:imag
    never widens the button's column. Empty, it takes no room: the grid's row gap is taken back. */
 .plf-whys{grid-column:1 / -1; margin-top:-5px; display:flex; flex-direction:column; align-items:flex-end; text-align:right}
 .plf-whys.empty{margin-top:-14px}
+.plf-whys.empty + .plf-rate{margin-top:-14px}
 .plf-why{margin:5px 0 0; max-width:64ch; text-wrap:pretty}
 .plf-rate{grid-column:1 / -1; padding-top:11px; border-top:1px solid var(--line); font-size:11px}
 
