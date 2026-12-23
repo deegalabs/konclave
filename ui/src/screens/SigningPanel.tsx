@@ -11,7 +11,7 @@ import { seatRoster, mySeatName } from '../seat-labels'
 import { decodeBundle } from '../signing'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Dialog, FOCUSABLE } from '../components'
+import { Dialog, FOCUSABLE, wrapTab } from '../components'
 import { Identicon, memberSeed } from '../avatar'
 import { useI18n, useT, type TFn } from '../i18n'
 import CopyButton from '../CopyButton'
@@ -423,14 +423,9 @@ export default function SigningPanel() {
       const cur = document.activeElement
       if (!node.contains(cur)) { e.preventDefault(); first.focus(); return }
       // Focus can sit on a message that takes no Tab stop, after the last control.
-      const after = cur && cur !== node && !f.includes(cur as HTMLElement)
-        ? f.some((el) => cur.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
-        : true
-      const before = cur && cur !== node && !f.includes(cur as HTMLElement)
-        ? f.some((el) => cur.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING)
-        : true
-      if (e.shiftKey && (cur === first || cur === node || !before)) { e.preventDefault(); last.focus() }
-      else if (!e.shiftKey && (cur === last || !after)) { e.preventDefault(); first.focus() }
+      if (wrapTab(e, f, node)) return
+      if (e.shiftKey && (cur === first || cur === node)) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus() }
     }
     document.addEventListener('keydown', onKey)
     return () => {
