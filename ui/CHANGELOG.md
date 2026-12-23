@@ -40,6 +40,36 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
+## [0.27.3] 2026-12-23
+
+### Changed
+
+- **Creating new vaults is closed.** Funds in this kind of vault will likely be frozen when Zcash
+  deploys its interim post-quantum protocol, or in an emergency freeze
+  ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)), so the app no
+  longer starts or joins one: the vault list, an invite link, the standalone `/net` page and the
+  desktop's own creation screen say so, with the reason, and the functions that start a vault refuse
+  too. Vaults that already exist keep working: opening, paying, signing, moving the funds out,
+  exporting, restoring a backup, and finishing the registration of a vault whose keys already exist.
+  A vault marked Open is the exception: this version of the app cannot sign a payment from it.
+  This closes the app's screens only. The coordinator has not changed, so an older copy of the app
+  can still create a vault. The messages and the help that used to advise making a new vault now say
+  what to do instead.
+- **Every mainnet vault says it is for test amounts only.** One of the authors of the Zcash protocol
+  specification strongly recommends against any further deployment of this kind of vault: funds
+  still in one when Zcash deploys its interim post-quantum protocol, or when the Ironwood pool is
+  frozen in an emergency, will likely be frozen
+  ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). The Dashboard
+  and the Receive page of a mainnet vault now carry a notice that cannot be closed, which also says
+  how to keep funds: move them out now with a normal payment to an ordinary single-signature
+  shielded wallet. It links to the reason in the help, and another Konclave vault does not help. A
+  vault marked Open gets different words, because this version of the app cannot sign a payment from
+  it. They ask its members not to add funds and to write to security@deegalabs.com if it holds any.
+  On the web, when this device has no record of the vault or cannot read it, the notice says only the
+  limit. The refusal to sign, the message for a vault that stays open and the help say the same. The
+  warning on an open vault, and the help on open vaults, incomplete backups and members who leave,
+  no longer tell you to make a new vault and move the funds to it.
+
 ## [0.27.2] 2026-12-16
 
 ### Changed
