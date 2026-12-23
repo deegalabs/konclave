@@ -294,6 +294,12 @@
   background:var(--danger-soft); text-align:left; line-height:1.35; align-items:flex-start}
 .live.offline i{background:var(--danger); box-shadow:0 0 0 3px var(--danger-soft); margin-top:4px; flex:0 0 auto}
 .hint.warn{color:var(--warn-strong); overflow-wrap:anywhere}
+/* Check a backup (#584): the answer, one sentence per line; what needs acting on in the warning colour. */
+.bc-answer{margin-top:16px; outline:none}
+.bc-answer:focus-visible{outline:2px solid var(--accent); outline-offset:4px}
+.bc-answer ul{margin:6px 0 0; padding-left:18px; line-height:1.5; font-size:13px}
+.bc-answer li.warn{color:var(--warn-strong)}
+.bc-answer li:first-child{font-weight:600}
 .hint.err{color:var(--danger-text); font-family:var(--font-mono); font-size:12.5px; overflow-wrap:anywhere;
   background:var(--danger-soft); border-left:3px solid var(--danger); border-radius:var(--radius-sm); padding:11px 14px}
 .ns.over{color:var(--danger-text); font-weight:600}

@@ -224,6 +224,10 @@ button.rd-sectag:focus-visible { outline: 2px solid var(--accent); outline-offse
   width: 100%; max-width: 400px; padding: 26px 26px 22px; border-radius: var(--radius-lg);
   background: linear-gradient(180deg, var(--surface-2), var(--surface-1)); border: 1px solid var(--accent-line);
   box-shadow: var(--shadow-overlay);
+  /* The overlay is fixed, so a card taller than the screen (a phone, 400% zoom, a long answer)
+     spilled past it with no way to reach it. It scrolls inside itself instead, as the signing
+     confirm does (.modal-card.sign-confirm). 48px = the overlay's padding, top and bottom. */
+  max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow-y: auto; overscroll-behavior: contain;
 }
 .unlock-card h2 { margin: 6px 0 4px; font-size: 22px; color: var(--text); }
 .unlock-card p { color: var(--text-muted); font-size: 13.5px; line-height: 1.55; margin: 0 0 16px; }

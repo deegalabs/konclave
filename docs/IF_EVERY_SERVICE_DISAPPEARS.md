@@ -191,8 +191,9 @@ purpose, and the small tool was not built, so a send from a member's backup is *
 1. Export your vault from **Settings** on a device that can reach the coordinator, and keep the file
    and the passphrase apart from each other. Do it again after a passphrase change and when a
    member joins.
-2. Check the file once with `scripts/open-export.mjs`: it tells you whether it carries the viewing
-   key and the scan height, or only your seat.
+2. Check the file once, in **Settings > Keys and spare copy > Check a backup** or with
+   `scripts/open-export.mjs` on any computer with Node.js: either tells you whether it carries the
+   viewing key and the scan height, or only your seat.
 3. If the vault is **Open**, know that its backups restore seats and not the vault; making it Private
    means re-creating it (#406).
 4. Ask whoever runs your coordinator whether they keep the backup of procedure D, and where. It is

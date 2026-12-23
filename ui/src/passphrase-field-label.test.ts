@@ -29,7 +29,7 @@ describe('every PassphraseField is labelled', () => {
     expect(LABEL.test('<PassphraseField label="Name" />')).toBe(true)
   })
   it('finds the known callers', () => {
-    expect(users.sort()).toEqual(['screens/NetVault.tsx', 'screens/Settings.tsx'])
+    expect(users.sort()).toEqual(['screens/BackupCheck.tsx', 'screens/NetVault.tsx', 'screens/Settings.tsx'])
   })
   it('each tag has a non-empty label and no <label> ancestor', () => {
     let tags = 0
@@ -48,6 +48,6 @@ describe('every PassphraseField is labelled', () => {
         else expect(depth, `${f}: PassphraseField inside <label>`).toBe(0)
       }
     }
-    expect(tags).toBe(6)
+    expect(tags).toBe(7)
   })
 })
