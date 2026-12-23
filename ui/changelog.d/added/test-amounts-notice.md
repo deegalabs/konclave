@@ -7,7 +7,8 @@
   to keep funds: move them out now with a normal payment to an ordinary single-signature shielded
   wallet. It links to the reason in the help, and another Konclave vault does not help. A vault marked
   Open gets different words, because this version of the app cannot sign a payment from it. They ask
-  its members not to add funds and to write to security@deegalabs.com if it holds any. The refusal to
+  its members not to add funds and to write to security@deegalabs.com if it holds any. On the web, when
+  this device has no record of the vault or cannot read it, the notice says only the limit. The refusal to
   sign, the message for a vault that stays open and the help say the same. The warning on
   an open vault, and the help on open vaults, incomplete backups and members who leave, no longer
   tell you to make a new vault and move the funds to it. Creating a vault (on the web and on the desktop) and joining one each ask

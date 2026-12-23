@@ -219,6 +219,12 @@ describe('the notice by the balance', () => {
     mode.net = false
     wrap(<TestAmountsNotice vaultId="v1" />)
     await vi.waitFor(() => expect(screen.getByRole('note').textContent).toContain(en['testAmounts.notice']!))
+    cleanup()
+    // and so when this browser's database will not open: the bridge's vaults were never in it
+    const { readVaults } = await import('./storage')
+    vi.mocked(readVaults).mockRejectedValueOnce(new Error('storage'))
+    wrap(<TestAmountsNotice vaultId="v1" />)
+    await vi.waitFor(() => expect(screen.getByRole('note').textContent).toContain(en['testAmounts.notice']!))
   })
 
   it('a read of the last vault that answers late does not change the words of the one on screen', async () => {
