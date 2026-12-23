@@ -1,5 +1,5 @@
 // "Check a backup" (#584): open a backup file on this device and say, in sentences, what it is and
-// whether it would restore this vault. Nothing in the file is imported, saved or sent; the one thing
+// what was found in it. Nothing in the file is imported, saved or sent; the one thing
 // kept is the date of a check that passed (backup-checked.ts). The facts come from `checkBackup`, the
 // same reading an import makes, and the verdict from `backupVerdict`; this file only words them.
 import { useEffect, useRef, useState } from 'react'
@@ -11,12 +11,13 @@ import { whileKept } from '../vault-local'
 import { StorageError, storageErrorKey } from '../storage-errors'
 
 /** The answer as sentences, the verdict first and then what the file holds. `warn` marks what needs acting on. */
-function sentencesOf(c: BackupCheck, t: TFn, secured: boolean): { text: string; warn: boolean }[] {
+function sentencesOf(c: BackupCheck, t: TFn, secured: boolean, dated: boolean): { text: string; warn: boolean }[] {
   if (!c.opens) return [{ text: t(storageErrorKey(new StorageError(c.refusal, ''), 'bcheck.failed')), warn: true }]
   const out: { text: string; warn: boolean }[] = []
   const say = (key: string, warn = false, vars?: Record<string, number>) => out.push({ text: t(key, vars), warn })
   const verdict = backupVerdict(c, secured)
   say(VERDICT_KEY[verdict], verdict !== 'passed')
+  if (verdict === 'passed') say(dated ? 'bcheck.dated' : 'bcheck.notDated', !dated)
   say('bcheck.opens')
   if (c.thisVault) say('bcheck.thisVault')
   if (c.seat !== undefined && c.total !== undefined && c.threshold !== undefined) {
@@ -44,6 +45,9 @@ export function BackupCheckDialog({ vaultId, secured, onClose }: {
   const [pass, setPass] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<BackupCheck | null>(null)
+  // Whether the date of a check that passed was stored: the browser may refuse it, or the vault may
+  // have been removed meanwhile, and the answer says which happened.
+  const [dated, setDated] = useState(false)
   const [readErr, setReadErr] = useState(false)
   // One per press: the answer is a new element each time, so focus moves to it even when it says
   // what the last one said.
@@ -60,7 +64,7 @@ export function BackupCheckDialog({ vaultId, secured, onClose }: {
     try {
       const raw = await file.text()
       const c = await checkBackup(raw, pass, vaultId)
-      if (backupPassed(c, secured)) recordBackupChecked(vaultId, kept)
+      setDated(backupPassed(c, secured) && recordBackupChecked(vaultId, kept))
       setResult(c)
       // The passphrase is not kept once it has been used, unless it is the one to type again.
       if (!(c.opens === false && c.refusal === 'wrong-passphrase')) setPass('')
@@ -70,7 +74,7 @@ export function BackupCheckDialog({ vaultId, secured, onClose }: {
       setBusy(false)
     }
   }
-  const lines = result ? sentencesOf(result, t, secured) : readErr ? [{ text: t('bcheck.failed'), warn: true }] : []
+  const lines = result ? sentencesOf(result, t, secured, dated) : readErr ? [{ text: t('bcheck.failed'), warn: true }] : []
   const wrongPass = result?.opens === false && result.refusal === 'wrong-passphrase'
 
   return (

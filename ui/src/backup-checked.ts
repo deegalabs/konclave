@@ -8,15 +8,18 @@ type Opened = Extract<BackupCheck, { opens: true }>
 
 /** What a check that opened means, decided once. The screen says it first, and only 'passed' records
  *  a date, so the two cannot disagree. `secured`: this device holds the vault as Private, so its
- *  backup must carry the read secret. */
-export type BackupVerdict = 'passed' | 'other-vault' | 'not-on-device' | 'not-this-share' | 'make-new' | 'unlock-to-compare'
+ *  backup must carry the read secret. 'seat-only': the export of an Open vault never carries the
+ *  viewing key (RECOVERY.md), so a new one could not pass either; it restores the seat, not the vault. */
+export type BackupVerdict = 'passed' | 'other-vault' | 'not-on-device' | 'not-this-share' | 'make-new' | 'unlock-to-compare' | 'seat-only'
 
 export function backupVerdict(c: Opened, secured: boolean): BackupVerdict {
   if (!c.thisVault) return c.onThisDevice ? 'other-vault' : 'not-on-device'
   if (c.share === 'different') return 'not-this-share'
-  if (!c.viewingKey || c.scanFloor === undefined || c.oldDerivation || c.problems.length > 0
+  const seatOnly = !secured && !c.viewingKey
+  if ((!seatOnly && (!c.viewingKey || c.scanFloor === undefined)) || c.oldDerivation || c.problems.length > 0
     || (secured && !c.readSecret)) return 'make-new'
-  return c.share === 'same' ? 'passed' : 'unlock-to-compare'
+  if (c.share !== 'same') return 'unlock-to-compare'
+  return seatOnly ? 'seat-only' : 'passed'
 }
 
 /** A check that passed: the verdict is 'passed'. Only this records a date. */
@@ -24,10 +27,11 @@ export function backupPassed(c: BackupCheck, secured: boolean): boolean {
   return c.opens && backupVerdict(c, secured) === 'passed'
 }
 
-/** `kept` is taken before the check began: a vault removed meanwhile gets no date back (#1358). */
-export function recordBackupChecked(vaultId: string, kept: Kept, at: number = Date.now()): void {
-  if (!kept()) return
-  try { localStorage.setItem(vaultKey('checked', vaultId), String(at)) } catch { /* storage unavailable */ }
+/** `kept` is taken before the check began: a vault removed meanwhile gets no date back (#1358).
+ *  True only when the date was stored, so the screen never says it was kept when it was not. */
+export function recordBackupChecked(vaultId: string, kept: Kept, at: number = Date.now()): boolean {
+  if (!kept()) return false
+  try { localStorage.setItem(vaultKey('checked', vaultId), String(at)); return true } catch { return false }
 }
 
 /** The time of the last check that passed, in ms, or undefined. */
@@ -58,4 +62,5 @@ export const VERDICT_KEY: Record<BackupVerdict, string> = {
   'not-this-share': 'bcheck.shareDifferent',
   'make-new': 'bcheck.makeNew',
   'unlock-to-compare': 'bcheck.shareNotUnlocked',
+  'seat-only': 'bcheck.seatOnly',
 }
