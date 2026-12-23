@@ -43,8 +43,10 @@ Do these five things while everyone who created the vault is still together.
    backup was made. If the app says your copy "restores your seat but is missing the vault's
    viewing key", make it again from Settings once the vault shows its balance. A backup made on an
    Open vault brings back your seat, not the vault
-   ([RECOVERY.md](RECOVERY.md#the-complete-recovery-kit)). If your vault says Open, do not fund
-   it: create a new one ([#406](https://github.com/deegalabs/konclave/issues/406)).
+   ([RECOVERY.md](RECOVERY.md#the-complete-recovery-kit)). If your vault says Open, do not add
+   funds to it: it cannot be made Private in place
+   ([#406](https://github.com/deegalabs/konclave/issues/406)), and the app refuses to sign a payment
+   out of it. If it holds funds, write to security@deegalabs.com.
 5. **Write down who holds which seat.** Each member signs with their own device, and no one can sign
    for someone else. Know who the members are and how to reach them, because a payment needs enough
    of them at the same time (section 3).

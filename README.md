@@ -265,8 +265,8 @@ not promise what we do not deliver.
   (not-yet-migrated) vault carries a plain-language warning. Every governance write (vote, proposal,
   payroll, send, rename) is signed by the member's device and checked by the coordinator since
   2026-09-07 (#288, proven by `47e4e5dd…`); the check turns on per vault when a member of it
-  unlocks. Stay honest about the limits: the read gate is per vault (legacy vaults stay open until
-  re-created; an in-place upgrade is #406), and a leaked id still shows the vault's address and its
+  unlocks. Stay honest about the limits: the read gate is per vault (legacy vaults stay open: an
+  in-place upgrade is #406, not built, and the app refuses to sign a payment out of one), and a leaked id still shows the vault's address and its
   quorum shape.
 - **A leaked backup does not open the vault without the passphrase (#214, live):** the vault export is a single opaque blob -
   metadata, share, S and beneficiaries all encrypted under a passphrase, only a non-sensitive envelope
