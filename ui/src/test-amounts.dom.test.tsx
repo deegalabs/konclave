@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
@@ -13,9 +13,11 @@ import { SECTIONS } from './docs/content'
 vi.setConfig({ testTimeout: 30_000 })
 vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 const createVaultDkg = vi.fn(async () => ({ ok: false, error: 'x' }))
-vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), createVaultDkg: (...a: unknown[]) => createVaultDkg(...(a as [])) }))
+// the notice asks which mode the app runs in: the web (records on this device) or the local bridge
+const mode = { net: false }
+vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), get IS_NET() { return mode.net }, createVaultDkg: (...a: unknown[]) => createVaultDkg(...(a as [])) }))
 
-vi.mock('./storage', async (orig) => { const m = await orig<typeof import('./storage')>(); return { ...m, listVaults: vi.fn(m.listVaults) } })
+vi.mock('./storage', async (orig) => { const m = await orig<typeof import('./storage')>(); return { ...m, readVaults: vi.fn(m.readVaults) } })
 
 const { default: NetVault } = await import('./screens/NetVault')
 const { default: Ceremony } = await import('./screens/Ceremony')
@@ -56,6 +58,11 @@ describe('which vaults are testnet', () => {
 })
 
 describe('the notice by the balance', () => {
+  beforeEach(() => { mode.net = true })
+  afterEach(() => { mode.net = false })
+  /** The next read answers a protected vault, the ordinary case. */
+  const protectedVault = async () => vi.mocked((await import('./storage')).readVaults).mockResolvedValueOnce([{ id: 'v1', secured: true }] as never)
+
   it('is not contradicted by the open-vault banner under it, which used to say to re-create the vault', () => {
     expect(en['dashboard.openBanner']).not.toMatch(/re-?creat|new vault/i)
     expect(ptBR['dashboard.openBanner']).not.toMatch(/re-?cri|cofre novo|novo cofre/i)
@@ -65,6 +72,7 @@ describe('the notice by the balance', () => {
   })
 
   it('carries its own tag, links to the reason in this build, and cannot be closed', async () => {
+    await protectedVault()
     const { container } = wrap(<TestAmountsNotice vaultId="v1" />)
     const note = screen.getByRole('note')
     await vi.waitFor(() => expect(note.textContent).toContain(en['testAmounts.notice']!))
@@ -98,6 +106,7 @@ describe('the notice by the balance', () => {
   })
 
   it('names the way out, in daira\'s terms, in both languages', async () => {
+    await protectedVault()
     // out now, by a normal payment, to an ordinary single-signature shielded wallet: not another vault
     expect(en['testAmounts.notice']).toMatch(/move the rest out now with a normal payment to an ordinary single-signature shielded wallet\.$/)
     expect(ptBR['testAmounts.notice']).toMatch(/tire o resto agora com um pagamento normal para uma carteira blindada comum, de uma só assinatura\.$/)
@@ -108,8 +117,7 @@ describe('the notice by the balance', () => {
 
   // The notice says to move the funds out to an ordinary wallet. No other text may send them to a new
   // Konclave vault: it would be frozen with the rest.
-  // (The roadmap is left out: it says what is planned, not what to do.)
-  it.each([['the help', JSON.stringify(SECTIONS.filter((d) => d.id !== 'roadmap'))], ['en', JSON.stringify(en)], ['pt-BR', JSON.stringify(ptBR)]])('%s never sends a vault\u2019s funds to a new vault', (_n, text) => {
+  it.each([['the help', JSON.stringify(SECTIONS)], ['en', JSON.stringify(en)], ['pt-BR', JSON.stringify(ptBR)]])('%s never sends a vault\u2019s funds to a new vault', (_n, text) => {
     expect(text.match(/.{0,80}(new (vault|one)[^.]{0,80}\bmov(e|ing) the (funds|money)|(cofre novo|um novo)[^.]{0,80}\bmov(er|am) (os fundos|o dinheiro)|\bmov(e|ing) the (funds|money)[^.]{0,80}new (vault|one)|\bmov(er|am) (os fundos|o dinheiro)[^.]{0,80}(cofre novo|novo cofre|um novo)|re-?creat|recriad).{0,40}/gi) ?? []).toEqual([])
   })
 
@@ -147,8 +155,8 @@ describe('the notice by the balance', () => {
   })
 
   it('an Open vault gets its own words; every other vault keeps the notice', async () => {
-    const { listVaults } = await import('./storage')
-    const mock = vi.mocked(listVaults)
+    const { readVaults } = await import('./storage')
+    const mock = vi.mocked(readVaults)
     for (const [secured, key] of [[false, 'testAmounts.noticeOpen'], [true, 'testAmounts.notice'], [undefined, 'testAmounts.notice']] as const) {
       mock.mockResolvedValueOnce([{ id: 'other', secured: !secured }, { id: 'v1', secured }] as never)
       wrap(<TestAmountsNotice vaultId="v1" />)
@@ -164,8 +172,8 @@ describe('the notice by the balance', () => {
 
   // While the app does not know whether the vault is Open, it says the limit and no way out.
   it('says only the limit until it has read the vault, when it cannot read it, and with no vault', async () => {
-    const { listVaults } = await import('./storage')
-    const mock = vi.mocked(listVaults)
+    const { readVaults } = await import('./storage')
+    const mock = vi.mocked(readVaults)
     for (const k of [en, ptBR]) {
       expect(k['testAmounts.notice']!.startsWith(`${k['testAmounts.noticeUnread']} `)).toBe(true)
       expect(k['testAmounts.noticeOpen']!.startsWith(`${k['testAmounts.noticeUnread']} `)).toBe(true)
@@ -187,11 +195,51 @@ describe('the notice by the balance', () => {
     wrap(<TestAmountsNotice vaultId={undefined} />)
     await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
     limitOnly()
+    cleanup()
+    // the database opened, and holds no record of this vault
+    mock.mockResolvedValueOnce([{ id: 'other', secured: true }] as never)
+    wrap(<TestAmountsNotice vaultId="v1" />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    limitOnly()
+  })
+
+  it('says only the limit when the real database will not open', async () => {
+    const open = vi.spyOn(indexedDB, 'open').mockImplementation(() => { throw new Error('storage') })
+    try {
+      wrap(<TestAmountsNotice vaultId="v1" />)
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+      expect(open).toHaveBeenCalled()
+      expect(screen.getByRole('note').textContent).toContain(en['testAmounts.noticeUnread']!)
+      expect(screen.getByRole('note').textContent).not.toMatch(/move the rest out|marked Open/)
+    } finally { open.mockRestore() }
+  })
+
+  // The local bridge keeps its vaults outside this browser, so no record here is the ordinary case.
+  it('on the local bridge, a vault with no record in this browser keeps the notice', async () => {
+    mode.net = false
+    wrap(<TestAmountsNotice vaultId="v1" />)
+    await vi.waitFor(() => expect(screen.getByRole('note').textContent).toContain(en['testAmounts.notice']!))
+  })
+
+  it('a read of the last vault that answers late does not change the words of the one on screen', async () => {
+    const { readVaults } = await import('./storage')
+    const mock = vi.mocked(readVaults)
+    const list = [{ id: 'open', secured: false }, { id: 'private', secured: true }]
+    const ui = (id: string) => <MemoryRouter><I18nProvider><TestAmountsNotice vaultId={id} /></I18nProvider></MemoryRouter>
+    let late!: (v: unknown) => void
+    mock.mockReturnValueOnce(new Promise((r) => { late = r }) as never)
+    const { rerender } = render(ui('private'))
+    mock.mockResolvedValueOnce(list as never)
+    rerender(ui('open'))
+    await vi.waitFor(() => expect(screen.getByRole('note').textContent).toMatch(/marked Open/))
+    await act(async () => { late(list); await new Promise((r) => setTimeout(r, 0)) })
+    expect(screen.getByRole('note').textContent).toMatch(/marked Open/)
+    expect(screen.getByRole('note').textContent).not.toMatch(/move the rest out/)
   })
 
   it('drops the last vault\u2019s words the moment the vault changes, before the new one is read', async () => {
-    const { listVaults } = await import('./storage')
-    const mock = vi.mocked(listVaults)
+    const { readVaults } = await import('./storage')
+    const mock = vi.mocked(readVaults)
     const list = [{ id: 'open', secured: false }, { id: 'private', secured: true }]
     const ui = (id: string) => <MemoryRouter><I18nProvider><TestAmountsNotice vaultId={id} /></I18nProvider></MemoryRouter>
     const text = () => screen.getByRole('note').textContent!
