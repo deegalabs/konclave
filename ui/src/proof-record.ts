@@ -257,6 +257,15 @@ export const PROOF_TXS: readonly ProofTx[] = [
       'pt-BR': 'Primeiro pagamento em produção com a taxa menor do ZIP 2009: 1.000 zatoshis por ação lógica em vez de 5.000, lido da cadeia como uma transação v6 com duas ações Ironwood e nada transparente, que paga 0,00002 ZEC, minerada 637 blocos depois do bloco 3.590.000, a altura a partir da qual o ZIP 2009 diz que as carteiras devem trocar. Um pagamento blindado de um cofre que o operador descreve como 2-de-2, aprovado e assinado em dois aparelhos no app web de produção v0.21.0 e montado pelo coordenador de produção no commit e5e581ee, cerca de 45 minutos depois de o operador configurar esse coordenador para usar a permissão de taxa de cada cofre em vez de 5.000 para todos. A cadeia mostra a taxa e as duas ações e não mostra o formato 2-de-2, os dois aparelhos, qual coordenador a montou, nem quando a configuração de taxa mudou. Isso se apoia no commit que o coordenador informa, na versão que o app web mostra e no operador, não no bloco.',
     },
   },
+  {
+    txid: '30ca322cde7db015a0cc9ffd751b5019a57b132e8efe569780d7deac544b61bf',
+    block: 3687557,
+    origin: 'dkg',
+    label: {
+      en: 'A production payment after the NU8 upgrade (2,557 blocks after NU8 activated): a shielded payment from a vault its operator describes as 2-of-3, signed, by the operator\'s account, in the browser by two members, and built by the production coordinator at commit 2b2082c1 (the v0.27.2 code). Read from the chain: a v6 transaction under the NU8 consensus branch, with two Ironwood actions, nothing transparent and a fee of 0.00002 ZEC. The chain cannot show the 2-of-3 shape, the two signatures from the browser, nor which coordinator built it. That rests on the commit the coordinator reports and on the operator, not on the block. This is not the first production payment after NU8: by the operator\'s account, at least one other was mined earlier the same day (92be74ee…, block 3,686,170), and it has no row here.',
+      'pt-BR': 'Um pagamento em produção depois da atualização NU8 (2.557 blocos depois de a NU8 ativar): um pagamento blindado de um cofre que o operador descreve como 2-de-3, assinado, segundo o operador, no navegador por dois membros, e montado pelo coordenador de produção no commit 2b2082c1 (o código da v0.27.2). Lido da cadeia: uma transação v6 sob o ramo de consenso da NU8, com duas ações Ironwood, nada transparente e taxa de 0,00002 ZEC. A cadeia não mostra o formato 2-de-3, as duas assinaturas feitas no navegador, nem qual coordenador a montou. Isso se apoia no commit que o coordenador informa e no operador, não no bloco. Este não é o primeiro pagamento em produção depois da NU8: pelo relato do operador, pelo menos um outro foi minerado antes, no mesmo dia (92be74ee…, bloco 3.686.170), e não tem linha aqui.',
+    },
+  },
 ]
 
 /** How many of the listed transactions came from each kind of vault. Counted, never typed. */
