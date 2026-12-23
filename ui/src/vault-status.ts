@@ -12,7 +12,7 @@
 import { balanceParts, reservedZatOf } from './balance-parts'
 import { readFeeEstimator } from './fee-estimate'
 import { isOpen } from './desk'
-import { vaultKey } from './vault-local'
+import { vaultKey, type Kept } from './vault-local'
 import { readSecretFor } from './session'
 import type { Proposal } from './api'
 
@@ -73,8 +73,10 @@ const isPrivate = (vault: string) => !!readSecretFor(vault)
 const now = () => Math.floor(Date.now() / 1000)
 const timesOf = (s: Stored): Times => ({ balanceAt: s.balanceAt, openCount: s.openCount, lastActivity: s.lastActivity, proposalsAt: s.proposalsAt })
 
-/** Keeps the amounts where they may live: in storage for an open vault, in memory for a private one. */
-function keep(vault: string, amounts: Amounts, times: Times) {
+/** Keeps the amounts where they may live: in storage for an open vault, in memory for a private one.
+ *  Nothing when the vault was removed from this browser since the read began (`kept`, taken before it). */
+function keep(vault: string, amounts: Amounts, times: Times, kept: Kept) {
+  if (!kept()) return
   const prev = read(vault) ?? {}
   // Private if this tab holds the secret OR the record already says so: once a vault was private,
   // a read in a tab that has not unlocked it never writes its amounts.
@@ -86,12 +88,12 @@ function keep(vault: string, amounts: Amounts, times: Times) {
   }
 }
 
-export function rememberBalance(vault: string, bal: { total_zat?: number | null; spendable_zat?: number | null } | null): void {
+export function rememberBalance(vault: string, bal: { total_zat?: number | null; spendable_zat?: number | null } | null, kept: Kept): void {
   if (!bal || bal.total_zat == null) return
-  keep(vault, { totalZat: bal.total_zat, spendableZat: bal.spendable_zat ?? bal.total_zat }, { balanceAt: now() })
+  keep(vault, { totalZat: bal.total_zat, spendableZat: bal.spendable_zat ?? bal.total_zat }, { balanceAt: now() }, kept)
 }
 
-export function rememberProposals(vault: string, proposals: readonly Proposal[] | null): void {
+export function rememberProposals(vault: string, proposals: readonly Proposal[] | null, kept: Kept): void {
   if (!proposals) return
   const last = proposals.reduce<number>((m, p) => Math.max(m, p.created_at ?? 0), 0)
   // Open is the desk's own rule (`isOpen`): a proposal past its deadline on this clock is not open.
@@ -102,7 +104,7 @@ export function rememberProposals(vault: string, proposals: readonly Proposal[] 
   let estimate: ReturnType<typeof readFeeEstimator> = null
   try { estimate = readFeeEstimator() } catch { /* wasm not ready: unknown */ }
   keep(vault, { heldZat: reservedZatOf(proposals, estimate) ?? undefined },
-    { openCount: proposals.filter(isOpen).length, lastActivity: last || undefined, proposalsAt: now() })
+    { openCount: proposals.filter(isOpen).length, lastActivity: last || undefined, proposalsAt: now() }, kept)
 }
 
 /** What this device last saw of the vault, or null when it never read it here. */

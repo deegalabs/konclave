@@ -266,7 +266,7 @@ classDiagram
 
 ## 3. The proposal state machine
 
-The domain's spine: 9 states, every transition guarded. `Superseded` is the newest terminal
+The domain's spine: 9 states, transitions guarded by `Proposal`'s methods, with the one exception below. `Superseded` is the newest terminal
 state and is the **only** one not reachable from `Proposal`'s own methods - it is applied
 exclusively by reconciliation (`Store::reconcile_proposals` mapping `Outcome::Invalidate`).
 
@@ -285,6 +285,9 @@ stateDiagram-v2
     Ready --> Sent : "broadcast (FROST ceremony signed & sent)"
     Ready --> Superseded : "reconcile: chain can no longer fund it"
 
+    Superseded --> Sent : "its send is found mined"
+    Expired --> Sent : "its send is found mined"
+
     Sent --> Confirmed : "confirm (txid mined)"
 
     Rejected --> [*]
@@ -294,6 +297,13 @@ stateDiagram-v2
     Confirmed --> [*]
 ```
 
+- **One exception to "terminal admits no transition":** a proposal that reads `Superseded` or
+  `Expired` goes to `Sent` when a send of it is found mined (as does a `Ready` one whose broadcast
+  answer was lost). On the desktop those three are the only source states: a rejected, cancelled,
+  awaiting or already finished proposal is left as it is. The hosted coordinator promotes from any
+  state but `sent`, since a payment that went out is sent, whatever the book said. The send record
+  decides it (`send_record::promote_from`), not a method of `Proposal`. And reconciliation leaves out of its funding walk any proposal whose send is on
+  record and not yet settled, since that payment may already be on the network.
 - `propose` sets `Ready` immediately when `threshold == 1`, otherwise `Awaiting`.
 - `approve`/`refuse` only act from `Awaiting`; a conflicting vote errors; votes are idempotent.
 - `refuse` auto-rejects when `total - refusals < threshold`.
@@ -652,7 +662,11 @@ bridge; the standalone hosted version adds CORS + rate-limit + presence pruning.
 **Reconciliation (`reconcile.rs`).** A pure "on-chain wins" engine: given the freshly-synced
 spendable balance and the wallet's confirmed txids, it promotes a `Sent` proposal whose txid
 mined to `Confirmed`, and invalidates (→ `Superseded`) live reservations the chain can no longer
-fund, FIFO by `created_at` so every device agrees. Triggered by `POST /api/vault/reconcile`.
+fund, FIFO by `created_at` so every device agrees. Triggered by `POST /api/vault/reconcile`. On the
+local bridge the route first reads the send records beside the database: a payment whose send is on
+record and not settled is *held* (left out of the funding walk, never superseded), and one whose
+transaction the wallet the send used shows mined is recorded as `Sent` first, so it is confirmed in
+the same pass.
 
 **ZIP-317 validation (`validation.rs`).** Every value crossing a boundary funnels through the
 checked `Zatoshis` type; the fee is estimated per ZIP-317, and a payment/payroll is rejected

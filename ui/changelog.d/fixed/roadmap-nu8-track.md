@@ -1,0 +1,1 @@
+- **The Roadmap page follows the NU8 network upgrade.** Its network-upgrade track named NU7, which NU8 replaced on 17 December; it now says how payments paused around NU8 and resumed with 0.27.2, what a member on an older app does, and what the desktop app's local bridge still lacks (#1052), and its issue states are read again from GitHub.

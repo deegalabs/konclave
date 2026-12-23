@@ -8,7 +8,7 @@
 
 **Create and operate a shielded, threshold-signed fund vault on Zcash mainnet (quorum-approved payments and private payroll) without a command line, and without any single member ever able to move the funds or reconstruct the key.**
 
-[![Zcash mainnet](https://img.shields.io/badge/Zcash-mainnet%20(NU7)-e5a00d?logo=zcash&logoColor=white)](#proven-on-zcash-mainnet)
+[![Zcash mainnet](https://img.shields.io/badge/Zcash-mainnet%20(NU8)-e5a00d?logo=zcash&logoColor=white)](#proven-on-zcash-mainnet)
 [![Built on FROST](https://img.shields.io/badge/built%20on-FROST-6f42c1)](#why-we-built-this)
 [![License: Apache-2.0 OR MIT](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg)](#license)
 [![Tests: Rust + UI, gated in CI](https://img.shields.io/badge/tests-Rust%20%2B%20UI%2C%20gated%20in%20CI-2ea44f.svg)](#status)
@@ -74,15 +74,15 @@ members by real **Distributed Key Generation**. The whole key is **never reconst
 creation or at signing, and each share is kept sealed on its owner's device and leaves it only inside the encrypted backup its owner exports. On top of that it
 builds the human layer: propose, approve to a quorum, sign, broadcast, and account, in plain
 language, with a preview and an explicit confirmation before anything moves. Receives in a
-**shielded** pool (Ironwood), built against **NU7** (active on mainnet since block 3,543,405), and
-proven on mainnet across the Orchard → Ironwood upgrade and after NU7.
+**shielded** pool (Ironwood), built against **NU8** (active on mainnet since block 3,685,000), and
+proven on mainnet across the Orchard → Ironwood upgrade, after NU7 and after NU8.
 
 **The design rule: hide the cryptography, expose the trust.** You never see "FROST", "DKG", or
 "SIGHASH"; you see *vault, members, approval, payment*.
 
 ## Proven on Zcash mainnet
 
-This is not a mock. **25 verifiable mainnet transactions**, each signed by a FROST quorum
+This is not a mock. **26 verifiable mainnet transactions**, each signed by a FROST quorum
 (2-of-2, 2-of-3 and 3-of-4). **Six of them came from vaults split by a trusted dealer**, where the
 whole key existed on one machine at creation: those are the early ones, the flagship below
 included. The rest came from vaults created by Distributed Key Generation, where the key was never
@@ -279,7 +279,7 @@ not promise what we do not deliver.
 
 **Proven vs pending, the honest ladder:**
 
-- ✅ **On mainnet, 25 independently verifiable txids** (`node scripts/verify-proof.mjs`, or the
+- ✅ **On mainnet, 26 independently verifiable txids** (`node scripts/verify-proof.mjs`, or the
   [/proof](https://konclave-demo.vercel.app/#/proof) page): a **2-of-3 quorum payment** (proposed and
   approved in the app, FROST-signed, shares **sealed** at rest); a **private
   payroll**, one shielded Orchard transaction with **three outputs, each carrying its own encrypted
@@ -318,8 +318,8 @@ not promise what we do not deliver.
 
 On the June 2026 Orchard episode: the earlier soundness bug (fixed by the **NU6.2** hard-fork that
 re-enabled Orchard with a corrected circuit) was a *forgery* risk, **not** a privacy loss, with
-**no evidence of exploitation**. Konclave now targets current mainnet consensus, **NU7**
-(active since block 3,543,405), and is a trust-restoring tool built right after that confidence shock; we state this
+**no evidence of exploitation**. Konclave now targets current mainnet consensus, **NU8**
+(active since block 3,685,000), and is a trust-restoring tool built right after that confidence shock; we state this
 without overstatement.
 
 ## How it compares

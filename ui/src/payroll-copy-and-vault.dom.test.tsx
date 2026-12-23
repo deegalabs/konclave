@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
 import { mockFeeEstimate } from './fee-estimate-mock'
+import { U1 } from './test-addresses'
 const en = (k: string, v: Record<string, string | number> = {}): string =>
   Object.entries(v).reduce((s, [k2, x]) => s.replace(`{${k2}}`, String(x)), dict[k] ?? k)
 
@@ -35,9 +36,9 @@ vi.mock('./toast', () => ({ useToast: () => ({ ok: () => {}, err: () => {}, warn
 const { default: NewPayroll } = await import('./screens/NewPayroll')
 const { setSelectedVault } = await import('./api')
 
-const KNOWN = 'u1' + 'k'.repeat(76)
-const OLD = 'u1' + 'o'.repeat(76)
-const NEWER = 'u1' + 'n'.repeat(76)
+const KNOWN = U1[6]
+const OLD = U1[8]
+const NEWER = U1[7]
 const ONE_ZEC = 100_000_000
 const past = { id: 'f1', vault_id: 'v', kind: 'payroll', state: 'sent', proposer: 'Alice', memo: 'March payroll', is_public: false,
   approvals: ['Alice', 'Bob'], refusals: [], approvals_count: 2, value_zat: 50_000_000, value_zec: '0.5', created_at: 1_760_000_000 }

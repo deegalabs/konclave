@@ -6,6 +6,7 @@ import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
 import { fmtZecExact } from './format'
 import { mockFeeEstimate } from './fee-estimate-mock'
+import { U1 } from './test-addresses'
 const en = (k: string): string => dict[k] ?? k
 
 /* #293: the Payroll screen read the raw spendable balance, so a second payroll against funds an open
@@ -33,7 +34,7 @@ vi.mock('./toast', () => ({ useToast: () => ({ ok: () => {}, err: () => {}, warn
 
 const { default: NewPayroll } = await import('./screens/NewPayroll')
 
-const ADDR = 'u1' + 'q'.repeat(76)
+const ADDR = U1[9]
 const ONE_ZEC = 100_000_000
 // An open proposal (awaiting) holding 0.9 of the vault's 1 ZEC.
 const holding = {

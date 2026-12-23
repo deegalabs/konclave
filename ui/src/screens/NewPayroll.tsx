@@ -1,3 +1,5 @@
+import { destinationRefusalKey, useDestinationReader } from '../destination'
+import { expiredOnScreen } from '../destination-expired'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePoll } from '../usePoll'
 import { confirmingZatOf, freeZatOf, reservedZatOf, shortfallIsConfirming } from '../balance-parts'
@@ -74,10 +76,8 @@ export function rowIssue(r: Row, isOwn?: IsOwnAddress): string | null {
   // (#294): the coordinator refuses a line it cannot pay for the whole sheet. Said on the line,
   // before the sheet is composed, by the same rule the payment screen asks.
   const refused = addressRefusal(r.address.trim(), undefined, isOwn)
-  if (refused === 'unknown') return 'payroll.issueUnknown'
-  if (refused === 'own') return 'payroll.cellOwnVault'
-  if (refused === 'sapling') return 'payroll.cellSapling'
-  if (refused === 'transparent') return 'payroll.cellTransparent'
+  // #1187: each case its own words, from one table shared with the payment field.
+  if (refused) return destinationRefusalKey(refused, 'cell')
   if (amountAmbiguous(r.value)) return 'money.blockAmountAmbiguous'
   const zat = typedAmountZat(r.value)
   if (zat === null || zat <= 0) return 'payroll.issueInvalid'
@@ -253,6 +253,8 @@ export default function NewPayroll() {
   const [draftVault] = useState(() => getSelectedVault())
   // #691: the vault's own address, refused on the line by the gate's own receivers.
   const isOwn = useOwnAddress(draftVault)
+  // The verdict comes from the wasm; this re-renders the sheet once it is loaded (#1187).
+  useDestinationReader()
   // The restore is an asynchronous read now: nothing is written back until it has finished (and had its say).
   const [restored, setRestored] = useState(false)
   // Locked behind the overlay: `Layout` decides the lock after this screen mounted and clears the
@@ -444,10 +446,11 @@ export default function NewPayroll() {
     if (titleIssue === 'long') { setError(t('payroll.errTitleTooLong', { max: PAYROLL_TITLE_MAX })); return }
     if (titleIssue === 'chars') { setError(t('payroll.errTitleChars')); return }
     setBusy(true)
+    const sent = validRows
     const res = await createPayroll(
       vaultRef?.id ?? '',
       proposer ?? '', // what the screen showed; the name sent is the seat's, read at send time
-      validRows.map((r) => ({ label: r.label || undefined, address: r.address.trim(), value_zec: amountTyped(r.value), memo: r.memo || undefined })),
+      sent.map((r) => ({ label: r.label || undefined, address: r.address.trim(), value_zec: amountTyped(r.value), memo: r.memo || undefined })),
       desc,
     )
     setBusy(false)
@@ -457,7 +460,9 @@ export default function NewPayroll() {
       toast.ok(t('toast.payrollSent'))
       nav('/proposal', { state: { id: res.proposal.id } })
     } else {
-      const msg = humanError(t, res.error, res.detail, res.tooLarge)
+      // #1053: an expired address is named by the row the member sees, and by its label.
+      const expired = res.expired && expiredOnScreen(res.expired, sent, rows)
+      const msg = humanError(t, res.error, res.detail, res.tooLarge, expired && { refusal: expired, lines: rows.length, labelOf: (n) => rows[n - 1]?.label })
       setError(msg)
       toast.err(msg)
     }

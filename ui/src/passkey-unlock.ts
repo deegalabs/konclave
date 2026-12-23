@@ -18,7 +18,7 @@
 import { loadPrfWrap } from './prf-store'
 import { openPrf, isPrfOpenDenial, type PrfOpenDenial } from './prf-wrap'
 import { setReadSecret } from './session'
-import { stillHere } from './vault-local'
+import { whileKept } from './vault-local'
 import { markVaultUnlocked } from './api'
 
 /**
@@ -59,7 +59,7 @@ export async function unlockWithPasskeyUsing(
 ): Promise<PasskeyUnlock> {
   const wrap = deps.loadPrfWrap(vaultId)
   if (!wrap) return 'no-wrap'
-  const here = stillHere(vaultId)
+  const here = whileKept(vaultId)
   const s = await deps.openPrf(auth, wrap, rpId, UNLOCK_TIMEOUT_MS)
   if (isPrfOpenDenial(s)) {
     // Logged as well as returned. The console is the right place when there IS one; the returned

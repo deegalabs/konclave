@@ -7,6 +7,7 @@ import { PROOF_TXS, proofOriginCounts } from '../proof-record'
 import { DESKTOP_VERSION } from '../desktop-release'
 import { ROADMAP_AS_OF, ROADMAP_LATER, ROADMAP_NOW, ROADMAP_STEPS, type Stage } from './roadmap'
 import { REFS_AS_OF } from './roadmap-refs'
+import { SEND_FROM_CHECKED, checkedOn } from './send-from'
 
 export type Locale = 'pt-BR' | 'en'
 export type L = { 'pt-BR': string; en: string }
@@ -34,6 +35,51 @@ export type Section = {
   title: L
   lead: L
   blocks: Block[]
+}
+
+// How to leave a vault today, step by step. Written now and held from the help until it is cleared
+// for publication: flip LEAVE_A_VAULT_PUBLISHED and the page joins the list after "Security", with
+// nothing else to change. Step 3 is there because Max leaves room for the
+// fee of a payment that spends one or two notes, and a vault that received several deposits needs a
+// higher one; a dedicated "move everything out" action is planned to replace it.
+export const LEAVE_A_VAULT_PUBLISHED = false
+
+export const LEAVE_A_VAULT: Section = {
+  id: 'leave-a-vault',
+  nav: { 'pt-BR': 'Sair de um cofre', en: 'Leave a vault' },
+  title: { 'pt-BR': 'Como tirar os fundos de um cofre hoje', en: 'How to move the funds out of a vault today' },
+  lead: {
+    'pt-BR': 'Um pagamento normal, aprovado pelo quórum como qualquer outro, para uma carteira blindada comum, de uma só assinatura. Mandá-los para outro cofre Konclave não adianta.',
+    en: 'A normal payment, approved by the quorum like any other, to an ordinary single-signature shielded wallet. Moving them to another Konclave vault does not help.',
+  },
+  blocks: [
+    { k: 'h', t: { 'pt-BR': 'Passo a passo', en: 'Step by step' } },
+    {
+      k: 'ul',
+      items: [
+        {
+          'pt-BR': '**1. Pegue um endereço blindado.** Na carteira que vai receber, copie o endereço de recebimento blindado. Ele não pode ser o endereço de outro cofre.',
+          en: '**1. Get a shielded address.** In the wallet that will receive the funds, copy its shielded receiving address. It must not be another vault\u2019s address.',
+        },
+        {
+          'pt-BR': '**2. Libere o saldo.** Uma proposta aberta reserva parte do saldo. Recuse as que não vão ser pagas, ou espere que expirem (72 horas).',
+          en: '**2. Free the balance.** An open proposal reserves part of the balance. Refuse the ones that will not be paid, or wait for them to expire (72 hours).',
+        },
+        {
+          'pt-BR': '**3. Proponha o pagamento com Máx.** Em Propor pagamento, cole o endereço e toque em Máx. Se o coordenador recusar dizendo que o cofre tem X e o pagamento precisa de Y, diminua o valor em Y menos X e proponha de novo. Isso acontece quando o cofre recebeu vários depósitos: o pagamento gasta mais notas e a taxa de rede é maior do que a que o Máx reserva.',
+          en: '**3. Propose the payment with Max.** In Propose payment, paste the address and tap Max. If the coordinator refuses it, saying the vault holds X and the payment needs Y, lower the amount by Y minus X and propose again. This happens when the vault received several deposits: the payment spends more notes, and the network fee is higher than the one Max leaves room for.',
+        },
+        {
+          'pt-BR': '**4. Aprove, assine e envie.** Os membros aprovam até o quórum, os aparelhos assinam e alguém envia pela mesa, com a confirmação de sempre.',
+          en: '**4. Approve, sign and send.** The members approve up to the quorum, their devices sign, and one member sends it from the desk, with the usual confirmation.',
+        },
+        {
+          'pt-BR': '**5. Confira.** Quando a transação entrar num bloco, a carteira que recebeu mostra os fundos. Quando o envio é montado na taxa menor, parte do que foi reservado para a taxa fica no cofre como resto: 8,000 zatoshis (0.00008 ZEC) quando o envio gasta uma ou duas notas, e 4,000 a mais para cada nota além disso, ou seja 20,000 (0.0002 ZEC) para cinco. Todo envio é conferido na taxa antiga, que pede o valor mais pelo menos 10,000 zatoshis, então 8,000 zatoshis desse resto não podem ser retirados depois. Um resto maior pode sair num segundo pagamento, até sobrarem esses 8,000. Uma ação que tira tudo do cofre está planejada e ainda não existe (#1355).',
+          en: '**5. Check.** Once the transaction is in a block, the receiving wallet shows the funds. Where the send is built at the lower fee, part of what was set aside for the fee stays in the vault as a remainder: 8,000 zatoshis (0.00008 ZEC) when the send spends one or two notes, and 4,000 more for each note after that, so 20,000 (0.0002 ZEC) for five. Every send is checked at the old fee, which needs the amount plus at least 10,000 zatoshis, so 8,000 zatoshis of that remainder cannot be moved out afterwards. A larger remainder can be sent out with a second payment, down to those 8,000. An action that moves everything out is planned and not built yet (#1355).',
+        },
+      ],
+    },
+  ],
 }
 
 export const SECTIONS: Section[] = [
@@ -207,6 +253,10 @@ export const SECTIONS: Section[] = [
             en: '**5. Sign and send.** At quorum, a FROST ceremony signs with the shares of the members who press Sign (any `t` of them, whether or not they approved) and broadcasts one shielded transaction (the Ironwood pool, since NU6.3). A preview and an explicit confirmation guard the broadcast: one click never moves money, and the key is never reassembled.',
           },
           {
+            'pt-BR': '**Pode estar na rede** (só no app de desktop; o app web não muda). Se um envio foi iniciado e este dispositivo não conseguiu fechar o registro dele, a proposta aparece como "Pode estar na rede" e o Enviar some: o pagamento pode já ter saído, e enviá-lo de novo o pagaria duas vezes. Aperte **Conferir a rede**. Isso só lê a rede e o registro, não envia nada: se o pagamento for encontrado, é marcado como enviado; se não puder mais ser minerado, o registro é encerrado e o Enviar volta, com a prévia e a confirmação de sempre. Enquanto isso, o valor continua reservado.',
+            en: '**May be on the network** (the desktop app only; the web app is unchanged). If a send was started and this device could not close its record, the proposal reads "May be on the network" and Send is gone: the payment may already have left, and sending it again would pay it twice. Press **Check the network**. It only reads the network and the record and sends nothing: if the payment is found it is marked sent; if it can no longer be mined, the record is closed and Send returns, with its usual preview and confirmation. Meanwhile the amount stays reserved.',
+          },
+          {
             'pt-BR': '**6. Folha de pagamento, opcional** (Folha). Digite os beneficiários na tabela, ou escolha da sua lista salva, numa única transação blindada com N saídas, aprovada **uma vez**. Importar CSV por enquanto só funciona na versão local. Cada contracheque vai num memo cifrado, que o destinatário, os membros do cofre e o coordenador leem, e ninguém de fora lê.',
             en: '**6. Payroll, optional** (Payroll). Type the beneficiaries in the table, or pick them from your saved list, into one shielded transaction with N outputs, approved **once**. Importing a CSV works only in the local build for now. Each payslip goes in an encrypted memo that the recipient, the vault’s members and the coordinator can read, and no outsider can.',
           },
@@ -311,16 +361,16 @@ export const SECTIONS: Section[] = [
             en: 'Open **Add funds**. If the app first shows a **Viewing code**, compare it as in section 1. Then the screen shows the vault’s address (it starts with `u1`), a QR code and a payment link.',
           },
           {
-            'pt-BR': 'Envie ZEC para esse endereço de qualquer carteira Zcash. Receber não precisa de aprovação nem de assinatura.',
-            en: 'Send ZEC to that address from any Zcash wallet. Receiving needs no approval and no signature.',
+            'pt-BR': 'Envie ZEC para esse endereço de uma carteira Zcash blindada ([De onde enviar](#/docs/send-from) diz quais). Receber não precisa de aprovação nem de assinatura.',
+            en: 'Send ZEC to that address from a shielded Zcash wallet ([Where to send from](#/docs/send-from) says which). Receiving needs no approval and no signature.',
           },
           {
             'pt-BR': 'O endereço é blindado: valores e partes ficam cifrados na rede. O dinheiro novo chega blindado, e o saldo aparece depois que o cofre sincroniza.',
             en: 'The address is shielded: amounts and parties are encrypted on the chain. New funds arrive shielded, and the balance appears after the vault syncs.',
           },
           {
-            'pt-BR': 'Confira a lista **Histórico do cofre** na mesma tela. Um depósito aparece como "recebido", primeiro "pendente" e depois com o número do bloco; pode levar alguns minutos para aparecer. Ele pode ser gasto alguns blocos depois de minerado.',
-            en: 'Check the **Vault history** list on the same screen. A deposit shows as "received", first as "pending" and then with its block number; it can take a few minutes to appear. It can be spent a few blocks after it is mined.',
+            'pt-BR': 'A linha acima do QR diz até onde o dinheiro chegou: confirmando, com quantas das 10 confirmações de que um depósito precisa, e depois confirmado. Um depósito aparece na lista **Histórico do cofre** só depois de entrar num bloco, o que pode levar alguns minutos, e pode ser gasto 10 confirmações depois.',
+            en: 'The line above the QR says how far money coming in has got: confirming, with how many of the 10 confirmations a deposit needs it has, then confirmed. A deposit shows in the **Vault history** list only once it is in a block, which can take a few minutes, and it can be spent 10 confirmations later.',
           },
         ],
       },
@@ -430,6 +480,60 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
+    // #310: the wallets that send to a vault, dated. A list like this goes stale, so it lives here,
+    // where it can be corrected without touching a screen, and says when it was checked
+    // (`SEND_FROM_CHECKED`). Receive links to it. No exchange is named: which exchanges withdraw
+    // shielded changes too often to keep, and the two-step fallback is true for every one of them.
+    id: 'send-from',
+    nav: { 'pt-BR': 'De onde enviar', en: 'Where to send from' },
+    title: { 'pt-BR': 'De onde dá para enviar ZEC ao cofre', en: 'Where you can send ZEC to the vault from' },
+    lead: {
+      'pt-BR': 'O cofre só recebe ZEC blindado, no endereço que começa com `u1`. Esta página diz de quais carteiras dá para enviar, e quando a lista foi conferida.',
+      en: 'The vault only receives shielded ZEC, at the address that starts with `u1`. This page says which wallets can send to it, and when the list was checked.',
+    },
+    blocks: [
+      { k: 'h', t: { 'pt-BR': 'Carteiras que enviam para o cofre', en: 'Wallets that send to the vault' } },
+      {
+        k: 'ul',
+        items: [
+          { 'pt-BR': '**Zodl** (Android e iOS), antes chamada Zashi.', en: '**Zodl** (Android and iOS), formerly Zashi.' },
+          { 'pt-BR': '**Zingo** (Android e iOS).', en: '**Zingo** (Android and iOS).' },
+          { 'pt-BR': '**Zkool** (computador e celular), a sucessora da Ywallet.', en: '**Zkool** (desktop and mobile), the successor to Ywallet.' },
+        ],
+      },
+      {
+        k: 'note',
+        t: {
+          'pt-BR': `Lista conferida em ${checkedOn(SEND_FROM_CHECKED, 'pt-BR')}, nas notas de versão de cada carteira, depois da atualização da rede Zcash de 17 de dezembro de 2026. Use a versão mais recente da carteira. Uma carteira que não está aqui pode funcionar, e uma que está pode mudar: antes de um valor grande, envie um valor pequeno e confira que ele chegou.`,
+          en: `List checked on ${checkedOn(SEND_FROM_CHECKED, 'en')}, against each wallet's release notes, after the Zcash network upgrade of December 17, 2026. Use the wallet's latest version. A wallet not listed here may work, and one that is listed may change: before a large amount, send a small one and check that it arrived.`,
+        },
+      },
+      { k: 'h', t: { 'pt-BR': 'Carteiras que não enviam mais', en: 'Wallets that no longer send' } },
+      {
+        k: 'ul',
+        items: [
+          { 'pt-BR': 'A Ywallet não foi atualizada para a rede atual. Quem a usava pode passar para a Zkool, do mesmo desenvolvedor.', en: 'Ywallet was not updated for the current network. Its users can move to Zkool, by the same developer.' },
+          { 'pt-BR': 'A Nighthawk deixou de enviar ZEC.', en: 'Nighthawk no longer sends ZEC.' },
+        ],
+      },
+      { k: 'h', t: { 'pt-BR': 'Corretoras', en: 'Exchanges' } },
+      {
+        k: 'p',
+        t: {
+          'pt-BR': 'A maioria das corretoras só envia ZEC transparente, e muitas recusam um endereço blindado no formulário de saque.',
+          en: 'Most exchanges send only transparent ZEC, and many refuse a shielded address in their withdrawal form.',
+        },
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR': 'Vindo de uma corretora: envie primeiro para a sua carteira blindada e de lá para o cofre. A corretora nunca fica sabendo o endereço do cofre.',
+          en: 'Coming from an exchange: send to your own shielded wallet first, then from there to the vault. The exchange never learns the vault’s address.',
+        },
+      },
+    ],
+  },
+  {
     id: 'use-cases',
     nav: { 'pt-BR': 'Casos de uso', en: 'Use cases' },
     title: { 'pt-BR': 'Casos de uso', en: 'Use cases' },
@@ -482,7 +586,7 @@ export const SECTIONS: Section[] = [
     blocks: [
       { k: 'h', t: { 'pt-BR': 'Ciclo de vida da proposta', en: 'Proposal lifecycle' } },
       { k: 'img', src: 'diagrams/proposal-states.svg', alt: { 'pt-BR': 'Máquina de estados da proposta: rascunho, aguardando, pronta, enviada, confirmada, e os terminais', en: 'Proposal state machine: draft, awaiting, ready, sent, confirmed, and the terminal states' } },
-      { k: 'p', t: { 'pt-BR': '9 estados, cada transição guardada. `Superseded` (invalidada) é o único que não vem dos métodos da proposta - é aplicado pela reconciliação quando a cadeia não pode mais financiar a reserva.', en: "9 states, every transition guarded. `Superseded` is the only one not reachable from the proposal's own methods - reconciliation applies it when the chain can no longer fund the reservation." } },
+      { k: 'p', t: { 'pt-BR': '9 estados, transições guardadas pelos métodos da própria proposta, com uma exceção: um pagamento achado minerado é gravado como enviado se estava pronto, invalidado ou expirado. `Superseded` (invalidada) é o único que não vem dos métodos da proposta - é aplicado pela reconciliação quando a cadeia não pode mais financiar a reserva.', en: "9 states, transitions guarded by the proposal's own methods, with one exception: a payment found mined is recorded as sent if it read ready, superseded or expired. `Superseded` is the only one not reachable from the proposal's own methods - reconciliation applies it when the chain can no longer fund the reservation." } },
       { k: 'h', t: { 'pt-BR': 'Processos-chave', en: 'Key processes' } },
       {
         k: 'ul',
@@ -490,7 +594,7 @@ export const SECTIONS: Section[] = [
           { 'pt-BR': '**Bridge FROST↔PCZT** - o FROST assina um *sighash*; o gasto vive numa *PCZT*. O `konclave-signer` extrai o sighash + randomizers e injeta as assinaturas de volta, verificando cada uma.', en: '**FROST↔PCZT bridge** - FROST signs a *sighash*; the spend lives in a *PCZT*. `konclave-signer` extracts the sighash + randomizers and injects the signatures back, verifying each.' },
           { 'pt-BR': '**Custódia selada** - a parte nunca é guardada em claro. Na versão local ela é selada com XChaCha20-Poly1305 e só é aberta durante uma cerimônia, num arquivo temporário privado que é apagado em seguida (em tmpfs, isto é, na memória, quando o sistema tem um). No navegador e no app de mesa ela fica cifrada com AES-256-GCM sob a sua frase-senha e só é decifrada na memória.', en: '**Sealed custody** - a share is never stored in the clear. In the local build it is sealed with XChaCha20-Poly1305 and opened only for the length of a ceremony, into a private temporary file that is deleted afterwards (in tmpfs, that is in memory, where the system has one). In the browser and in the desktop app it is stored encrypted with AES-256-GCM under your passphrase and decrypted only in memory.' },
           { 'pt-BR': '**Relay cego** - carrega pacotes públicos de DKG e mensagens cifradas. Um pedido de assinatura vai cifrado para os aparelhos dos membros depois que todos eles registram uma chave pública própria; antes disso ele passa pelo relay sem selo.', en: '**Blind relay** - carries public DKG packages and encrypted messages. A signing request is encrypted to the members’ devices once every one of them has registered a public key of its own; before that it crosses the relay unsealed.' },
-          { 'pt-BR': '**Reconciliação** - motor puro "a cadeia manda": promove Enviada para Confirmada pelos txids minerados e invalida reservas que a cadeia não financia mais.', en: '**Reconciliation** - a pure "on-chain wins" engine: promotes Sent to Confirmed by mined txids and invalidates reservations the chain can no longer fund.' },
+          { 'pt-BR': '**Reconciliação** - motor puro "a cadeia manda": promove Enviada para Confirmada pelos txids minerados e invalida reservas que a cadeia não financia mais. No app de mesa, um pagamento cujo envio está registrado e ainda não foi concluído fica retido (nunca é invalidado), e um que a carteira do envio mostra minerado é gravado como enviado antes.', en: '**Reconciliation** - a pure "on-chain wins" engine: promotes Sent to Confirmed by mined txids and invalidates reservations the chain can no longer fund. In the desktop app, a payment whose send is on record and not settled is held (never invalidated), and one the send\'s wallet shows mined is recorded as sent first.' },
         ],
       },
       { k: 'h', t: { 'pt-BR': 'Dicas', en: 'Tips' } },
@@ -689,6 +793,7 @@ export const SECTIONS: Section[] = [
       },
     ],
   },
+  ...(LEAVE_A_VAULT_PUBLISHED ? [LEAVE_A_VAULT] : []),
   // What you can check, what is open, and what we do not claim, in both languages: docs/WHAT_IS_PROVEN.md
   // is its English source in the repository, and this section says the same thing (#1041). A claim
   // changed there is changed here, no softer: the open limits keep the README's and SECURITY.md's words.

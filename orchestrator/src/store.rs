@@ -555,30 +555,77 @@ impl Store {
         Ok(out)
     }
 
-    /// Mark every awaiting proposal whose expiry has passed as `expired` (spec §6.3).
+    /// Mark every open proposal whose expiry has passed as `expired` (spec §6.3).
     /// Called on read paths so time-based expiry is enforced without a background job.
     /// Returns how many were expired.
-    pub fn expire_due(&self, now_unix: i64) -> Result<usize, StoreError> {
-        let n = self.conn.execute(
+    ///
+    /// `held` is the set of exact proposal ids whose send is on record and not settled. A `ready`
+    /// proposal in it keeps its state and its reservation until the network has been checked.
+    /// `None` means that set could not be read: then only `awaiting` proposals are expired.
+    pub fn expire_due(
+        &self,
+        now_unix: i64,
+        held: Option<&std::collections::HashSet<String>>,
+    ) -> Result<usize, StoreError> {
+        let awaiting = self.conn.execute(
             "UPDATE proposals SET state = 'expired'
              WHERE state = 'awaiting' AND expiry_unix IS NOT NULL AND expiry_unix < ?1",
             params![now_unix],
         )?;
-        Ok(n)
+        // Without the held set no `ready` proposal is touched: a payment whose send may have left
+        // must not lose its reservation.
+        let Some(held) = held else {
+            return Ok(awaiting);
+        };
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT id FROM proposals WHERE {READY_PAST_EXPIRY}"
+        ))?;
+        let due: Vec<String> = stmt
+            .query_map(params![now_unix], |r| r.get::<_, String>(0))?
+            .collect::<Result<_, _>>()?;
+        let mut ready = 0;
+        for id in due.iter().filter(|id| !held.contains(*id)) {
+            ready += self.conn.execute(
+                "UPDATE proposals SET state = 'expired' WHERE id = ?1 AND state = 'ready'",
+                params![id],
+            )?;
+        }
+        Ok(awaiting + ready)
+    }
+
+    /// The vaults that hold a `ready` proposal whose expiry has passed (strictly before `now_unix`),
+    /// so a caller reads the send records only when one could be expired.
+    pub fn vaults_with_ready_past_expiry(&self, now_unix: i64) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT DISTINCT vault_id FROM proposals WHERE {READY_PAST_EXPIRY}"
+        ))?;
+        let ids = stmt
+            .query_map(params![now_unix], |r| r.get::<_, String>(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(ids)
     }
 
     /// Every proposal for a vault, newest first - the full ledger (spec §6.7), including
     /// terminal states (sent/confirmed/rejected/expired) for the accounting export.
     pub fn list_all_proposals(&self, vault_id: &str) -> Result<Vec<ProposalRecord>, StoreError> {
+        self.list_proposal_heads(vault_id)?
+            .into_iter()
+            .map(|h| self.attach_votes(h))
+            .collect()
+    }
+
+    /// [`Self::list_all_proposals`] without the votes (`approvals` and `refusals` are left empty), in
+    /// one query: for a reader that needs only each proposal's id and state.
+    pub fn list_proposal_heads(&self, vault_id: &str) -> Result<Vec<ProposalRecord>, StoreError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, vault_id, kind, state, proposer, value_total, memo, expiry_unix, txid, to_address, created_at
              FROM proposals WHERE vault_id = ?1 ORDER BY created_at DESC, id DESC",
         )?;
-        let heads: Vec<ProposalRecord> = stmt
+        let heads = stmt
             .query_map(params![vault_id], row_to_proposal_head)?
             .map(|r| r?)
             .collect::<Result<_, StoreError>>()?;
-        heads.into_iter().map(|h| self.attach_votes(h)).collect()
+        Ok(heads)
     }
 
     /// Reconcile this vault's cached proposals against an authoritative on-chain snapshot and
@@ -586,6 +633,9 @@ impl Store {
     ///   - a locally-`Sent` proposal whose txid the chain confirmed → `Confirmed`;
     ///   - a live (`Awaiting`/`Ready`) reservation the freshly-synced spendable can no longer fund
     ///     (another device already spent those notes) → `Superseded`.
+    ///
+    /// `held` is the set of exact proposal ids whose send is on record and not settled: the engine
+    /// leaves them out of the funding walk. An id, not a file stem: `p1` and `p_1` share a stem.
     ///
     /// The `snapshot` must come from a **fresh wallet sync** (I/O the caller owns); this method
     /// never touches the network. The pure decision lives in [`crate::reconcile`]; here we map the
@@ -595,6 +645,7 @@ impl Store {
         &mut self,
         vault_id: &str,
         snapshot: &crate::reconcile::ChainSnapshot,
+        held: &std::collections::HashSet<String>,
     ) -> Result<crate::reconcile::ReconcileReport, StoreError> {
         let all = self.list_all_proposals(vault_id)?;
         let locals: Vec<crate::reconcile::LocalProposal> = all
@@ -605,6 +656,7 @@ impl Store {
                 reserved: r.value_total,
                 txid: r.txid.clone(),
                 created_at: r.created_at.unwrap_or(0),
+                held: held.contains(&r.id),
             })
             .collect();
 
@@ -647,6 +699,11 @@ impl Store {
 }
 
 // ---- row mappers & enum <-> text ----
+
+/// The one rule for a `ready` proposal past its expiry (`?1` is now, in unix seconds; strictly
+/// before). Both the expiry and the read that decides whether the send records are needed use it,
+/// so they cannot disagree.
+const READY_PAST_EXPIRY: &str = "state = 'ready' AND expiry_unix IS NOT NULL AND expiry_unix < ?1";
 
 fn row_to_vault(r: &rusqlite::Row) -> rusqlite::Result<Result<VaultRecord, StoreError>> {
     let threshold: i64 = r.get(2)?;
@@ -711,7 +768,7 @@ fn kind_from(s: &str) -> Result<ProposalKind, StoreError> {
     }
 }
 
-fn state_str(s: ProposalState) -> &'static str {
+pub(crate) fn state_str(s: ProposalState) -> &'static str {
     match s {
         ProposalState::Draft => "draft",
         ProposalState::Awaiting => "awaiting",
@@ -985,7 +1042,11 @@ mod tests {
             .unwrap();
 
         let report = s
-            .reconcile_proposals("vault-1", &recon_snap(50_000, &["tx-ok"]))
+            .reconcile_proposals(
+                "vault-1",
+                &recon_snap(50_000, &["tx-ok"]),
+                &Default::default(),
+            )
             .unwrap();
 
         assert!(report.diverged());
@@ -1009,7 +1070,7 @@ mod tests {
             .unwrap();
 
         let report = s
-            .reconcile_proposals("vault-1", &recon_snap(100_000, &[]))
+            .reconcile_proposals("vault-1", &recon_snap(100_000, &[]), &Default::default())
             .unwrap();
 
         assert!(!report.diverged());
@@ -1024,6 +1085,64 @@ mod tests {
     }
 
     #[test]
+    fn reconcile_leaves_out_a_proposal_whose_id_is_held() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&recon_prop("p-1", ProposalState::Ready, 80_000, None, 1))
+            .unwrap();
+        s.insert_proposal(&recon_prop("p-2", ProposalState::Ready, 80_000, None, 2))
+            .unwrap();
+        let held = std::collections::HashSet::from(["p-1".to_string()]);
+
+        s.reconcile_proposals("vault-1", &recon_snap(10_000, &[]), &held)
+            .unwrap();
+
+        assert_eq!(
+            s.get_proposal("p-1").unwrap().unwrap().state,
+            ProposalState::Ready
+        );
+        assert_eq!(
+            s.get_proposal("p-2").unwrap().unwrap().state,
+            ProposalState::Superseded
+        );
+    }
+
+    #[test]
+    fn reconcile_holds_the_id_named_and_not_one_that_files_under_the_same_stem() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&recon_prop("p1", ProposalState::Ready, 80_000, None, 1))
+            .unwrap();
+        s.insert_proposal(&recon_prop("p_1", ProposalState::Ready, 80_000, None, 2))
+            .unwrap();
+        let held = std::collections::HashSet::from(["p_1".to_string()]);
+
+        s.reconcile_proposals("vault-1", &recon_snap(100_000, &[]), &held)
+            .unwrap();
+
+        assert_eq!(
+            s.get_proposal("p_1").unwrap().unwrap().state,
+            ProposalState::Ready
+        );
+        // `p1` is not held: the oldest keeps what it can fund, the held one takes none of it.
+        assert_eq!(
+            s.get_proposal("p1").unwrap().unwrap().state,
+            ProposalState::Ready
+        );
+        let held = std::collections::HashSet::from(["p1".to_string()]);
+        s.reconcile_proposals("vault-1", &recon_snap(10_000, &[]), &held)
+            .unwrap();
+        assert_eq!(
+            s.get_proposal("p1").unwrap().unwrap().state,
+            ProposalState::Ready
+        );
+        assert_eq!(
+            s.get_proposal("p_1").unwrap().unwrap().state,
+            ProposalState::Superseded
+        );
+    }
+
+    #[test]
     fn reconcile_keeps_the_oldest_reservation_and_supersedes_the_newest() {
         let mut s = Store::open_in_memory().unwrap();
         s.save_vault(&sample_vault()).unwrap();
@@ -1032,7 +1151,7 @@ mod tests {
         s.insert_proposal(&recon_prop("new", ProposalState::Ready, 60_000, None, 20))
             .unwrap();
 
-        s.reconcile_proposals("vault-1", &recon_snap(90_000, &[]))
+        s.reconcile_proposals("vault-1", &recon_snap(90_000, &[]), &Default::default())
             .unwrap();
 
         // 120k reserved, 90k spendable: the older keeps priority, the newer is superseded.
@@ -1177,7 +1296,7 @@ mod tests {
         future.expiry_unix = Some(i64::MAX);
         s.insert_proposal(&future).unwrap();
 
-        let n = s.expire_due(2_000).unwrap();
+        let n = s.expire_due(2_000, Some(&Default::default())).unwrap();
         assert_eq!(n, 1);
         assert_eq!(
             s.get_proposal("prop-1").unwrap().unwrap().state,
@@ -1188,7 +1307,88 @@ mod tests {
             ProposalState::Awaiting
         );
         // Idempotent: a second sweep expires nothing new.
-        assert_eq!(s.expire_due(2_000).unwrap(), 0);
+        assert_eq!(s.expire_due(2_000, Some(&Default::default())).unwrap(), 0);
+    }
+
+    fn ready_at(id: &str, expiry: Option<i64>) -> ProposalRecord {
+        let mut p = sample_proposal();
+        p.id = id.into();
+        p.state = ProposalState::Ready;
+        p.expiry_unix = expiry;
+        p
+    }
+
+    fn state_of(s: &Store, id: &str) -> ProposalState {
+        s.get_proposal(id).unwrap().unwrap().state
+    }
+
+    #[test]
+    fn a_ready_proposal_past_its_expiry_reads_expired() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&ready_at("r-past", Some(1_000))).unwrap();
+        let n = s.expire_due(2_000, Some(&Default::default())).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(state_of(&s, "r-past"), ProposalState::Expired);
+    }
+
+    #[test]
+    fn a_ready_proposal_with_a_send_on_record_keeps_its_state_past_its_expiry() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&ready_at("r-held", Some(1_000))).unwrap();
+        s.insert_proposal(&ready_at("r-free", Some(1_000))).unwrap();
+        let held: std::collections::HashSet<String> = ["r-held".to_string()].into();
+        assert_eq!(s.expire_due(2_000, Some(&held)).unwrap(), 1);
+        assert_eq!(state_of(&s, "r-held"), ProposalState::Ready);
+        assert_eq!(state_of(&s, "r-free"), ProposalState::Expired);
+    }
+
+    #[test]
+    fn with_the_send_records_unread_only_awaiting_proposals_expire() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&ready_at("r-past", Some(1_000))).unwrap();
+        let mut a = sample_proposal();
+        a.id = "a-past".into();
+        a.expiry_unix = Some(1_000);
+        s.insert_proposal(&a).unwrap();
+        assert_eq!(s.expire_due(2_000, None).unwrap(), 1);
+        assert_eq!(state_of(&s, "r-past"), ProposalState::Ready);
+        assert_eq!(state_of(&s, "a-past"), ProposalState::Expired);
+    }
+
+    #[test]
+    fn a_ready_proposal_before_its_expiry_stays_ready_and_the_boundary_is_strict() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        s.insert_proposal(&ready_at("r-future", Some(3_000)))
+            .unwrap();
+        s.insert_proposal(&ready_at("r-edge", Some(2_000))).unwrap();
+        s.insert_proposal(&ready_at("r-none", None)).unwrap();
+        assert_eq!(s.expire_due(2_000, Some(&Default::default())).unwrap(), 0);
+        for id in ["r-future", "r-edge", "r-none"] {
+            assert_eq!(state_of(&s, id), ProposalState::Ready, "{id}");
+        }
+        assert_eq!(s.expire_due(2_001, Some(&Default::default())).unwrap(), 1);
+        assert_eq!(state_of(&s, "r-edge"), ProposalState::Expired);
+        // The SQL says what the one reading of the deadline second says.
+        assert!(!crate::proposal::past_deadline(2_000, 2_000));
+        assert!(crate::proposal::past_deadline(2_000, 2_001));
+    }
+
+    #[test]
+    fn an_awaiting_proposal_at_its_deadline_second_stays_open() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.save_vault(&sample_vault()).unwrap();
+        let mut a = sample_proposal();
+        a.id = "a-edge".into();
+        a.expiry_unix = Some(2_000);
+        s.insert_proposal(&a).unwrap();
+        assert_eq!(s.expire_due(2_000, None).unwrap(), 0);
+        assert_eq!(state_of(&s, "a-edge"), ProposalState::Awaiting);
+        assert_eq!(s.expire_due(2_001, None).unwrap(), 1);
+        assert_eq!(state_of(&s, "a-edge"), ProposalState::Expired);
     }
 
     #[test]

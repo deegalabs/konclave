@@ -173,6 +173,52 @@ pub enum Funding {
     /// message it crosses as (#821). Refused here so that nobody approves a payment that cannot be
     /// sent, which is where it used to fail.
     TooLarge { actions: usize, max: usize },
+    /// The wallet library refused a line's address for its ZIP 316 expiry (#1053): expired, or it
+    /// expires before the transaction would. The library decides; this carries its answer.
+    DestinationExpired(DestinationExpired),
+}
+
+pub use konclave_seal::build_status::{DestinationExpired, Expiry};
+
+/// The library's expiry refusal of a line's address (#1053), if `e` is one. It takes BOTH the
+/// signer's status and the line it printed, so a signer from before the refusal had a form (status
+/// 1, a debug string) is never read as it, and neither is any other failure that happens to exit 4.
+pub fn destination_expired_of(e: &ToolError) -> Option<DestinationExpired> {
+    match e {
+        ToolError::NonZero {
+            code: Some(c),
+            stdout,
+            ..
+        } if *c == konclave_seal::build_status::BUILD_EXIT_DESTINATION_EXPIRED => {
+            DestinationExpired::from_stdout(stdout)
+        }
+        _ => None,
+    }
+}
+
+/// The answer to an expired destination, the same from the coordinator and the local bridge, at
+/// creation and at the send: a stable `reason`, which way it expired, and for a payroll the line
+/// (counted from 1, as the screen numbers them). The app words it from those; `error` is for a
+/// reader of the reply.
+pub fn destination_expired_body(d: DestinationExpired, payroll: bool) -> serde_json::Value {
+    let whose = if payroll {
+        format!("the address on line {}", d.line + 1)
+    } else {
+        "the address you are paying".to_string()
+    };
+    let what = match d.expiry {
+        Expiry::Expired => "has expired",
+        Expiry::ExpiresTooSoon => "expires before this payment could be mined",
+    };
+    let mut body = serde_json::json!({
+        "error": format!("{whose} {what}; ask the recipient for a current one"),
+        "reason": konclave_seal::build_status::DESTINATION_EXPIRED_REASON,
+        "expiry": d.expiry,
+    });
+    if payroll {
+        body["line"] = serde_json::json!(d.line + 1);
+    }
+    body
 }
 
 /// Does this engine error mean "this transaction spends from both shielded pools"?
@@ -325,6 +371,9 @@ fn funding_check_capped(
     match outcome {
         Ok(_) => Ok(Funding::Ok),
         Err(e) => {
+            if let Some(d) = destination_expired_of(&e) {
+                return Ok(Funding::DestinationExpired(d));
+            }
             let text = e.to_string();
             match parse_insufficient_funds(&text) {
                 Some((available, required)) => Ok(Funding::Short {
@@ -3373,5 +3422,155 @@ mod funding_tests {
             broadcast_servers(&sc).list(),
             &["a.example:443,b.example:443".to_string()]
         );
+    }
+}
+
+#[cfg(test)]
+mod destination_expiry_tests {
+    use super::*;
+
+    /// The line the signer prints, from the seal, so the input is the signer's own output.
+    fn line(n: usize, expiry: Expiry) -> String {
+        DestinationExpired { line: n, expiry }.to_line()
+    }
+
+    fn non_zero(code: i32, stdout: &str) -> ToolError {
+        ToolError::NonZero {
+            program: "konclave-signer".into(),
+            code: Some(code),
+            stderr: "Error: the address of line 1 has expired".into(),
+            stdout: stdout.into(),
+        }
+    }
+
+    #[test]
+    fn the_signers_refusal_reads_as_an_expired_destination() {
+        assert_eq!(
+            destination_expired_of(&non_zero(4, &line(2, Expiry::Expired))),
+            Some(DestinationExpired {
+                line: 2,
+                expiry: Expiry::Expired
+            })
+        );
+    }
+
+    #[test]
+    fn the_status_without_the_line_or_the_line_without_the_status_is_not_it() {
+        // An older signer exits 1 with a debug string; a status 4 for any other reason prints no
+        // line. Neither may be read as an expired address.
+        assert_eq!(destination_expired_of(&non_zero(4, "")), None);
+        assert_eq!(
+            destination_expired_of(&non_zero(1, &line(0, Expiry::Expired))),
+            None
+        );
+        assert_eq!(
+            destination_expired_of(&non_zero(
+                1,
+                "create_pczt_from_proposal: RecipientAddressExpiry { payment_index: 0, .. }"
+            )),
+            None
+        );
+        assert_eq!(
+            destination_expired_of(&ToolError::parse("x", line(0, Expiry::Expired))),
+            None
+        );
+    }
+
+    #[test]
+    fn a_payment_and_a_payroll_line_are_named_apart() {
+        let pay = destination_expired_body(
+            DestinationExpired {
+                line: 0,
+                expiry: Expiry::Expired,
+            },
+            false,
+        );
+        assert_eq!(pay["reason"], "destination_expired");
+        assert_eq!(pay["expiry"], "expired");
+        assert!(pay.get("line").is_none(), "{pay}");
+        assert_eq!(
+            pay["error"],
+            "the address you are paying has expired; ask the recipient for a current one"
+        );
+        let roll = destination_expired_body(
+            DestinationExpired {
+                line: 2,
+                expiry: Expiry::ExpiresTooSoon,
+            },
+            true,
+        );
+        assert_eq!(
+            roll["line"], 3,
+            "counted from 1, as the screen numbers lines"
+        );
+        assert_eq!(roll["expiry"], "expires_too_soon");
+        assert_eq!(
+            roll["error"],
+            "the address on line 3 expires before this payment could be mined; ask the recipient for a current one"
+        );
+    }
+
+    /// The proposal's check, against a stand-in signer that refuses the way the real one does.
+    #[cfg(unix)]
+    fn check_with(build_payroll: &str) -> Result<Funding, ToolError> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "konclave-expiry-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let signer = dir.join("signer");
+        crate::test_exec::write_script(
+            &signer,
+            &format!(
+                "#!/bin/sh\nif [ \"$1\" = build-payroll ]; then {build_payroll}; fi\nexit 1\n"
+            ),
+        );
+        let sc: SendConfig = serde_json::from_value(serde_json::json!({
+            "devtool": "/x", "wallet_dir": "/w", "lightwalletd": "zec.rocks:443",
+            "account": "acc", "konclave_signer": signer, "frostd": "/x", "frost_client": "/x",
+            "members": [], "threshold": 2, "group": "g", "frostd_cert": "c", "frostd_key": "k",
+            "server_url": "s", "work_dir": dir.join("work"),
+        }))
+        .unwrap();
+        let plan = SpendPlan::Payment {
+            to: "utest1x".into(),
+            value_zat: 1000,
+            memo: None,
+        };
+        let out = funding_check_capped(&sc, &plan, 100);
+        std::fs::remove_dir_all(&dir).ok();
+        out
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_proposal_check_refuses_an_expired_destination() {
+        let out = check_with(&format!(
+            "echo '{}'; echo 'Error: the address of line 2 has expired' >&2; exit 4",
+            line(1, Expiry::Expired)
+        ));
+        assert!(
+            matches!(
+                out,
+                Ok(Funding::DestinationExpired(DestinationExpired {
+                    line: 1,
+                    expiry: Expiry::Expired
+                }))
+            ),
+            "{out:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_older_signers_failure_stays_an_error() {
+        let out = check_with(
+            "echo 'Error: create_pczt_from_proposal: RecipientAddressExpiry { payment_index: 0 }' >&2; exit 1",
+        );
+        assert!(matches!(out, Err(ToolError::NonZero { .. })), "{out:?}");
     }
 }

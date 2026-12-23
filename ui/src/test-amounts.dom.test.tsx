@@ -84,6 +84,15 @@ describe('the notice by the balance', () => {
     }
   })
 
+  it('names the way out, in daira\'s terms, in both languages', () => {
+    // out now, by a normal payment, to an ordinary single-signature shielded wallet: not another vault
+    expect(en['testAmounts.notice']).toMatch(/move the rest out now with a normal payment to an ordinary single-signature shielded wallet\.$/)
+    expect(ptBR['testAmounts.notice']).toMatch(/tire o resto agora com um pagamento normal para uma carteira blindada comum, de uma só assinatura\.$/)
+    const { container } = wrap(<TestAmountsNotice />)
+    expect(container.textContent).toContain('to an ordinary single-signature shielded wallet')
+    for (const k of [en, ptBR]) expect(k['testAmounts.notice']).not.toMatch(/Konclave|cofre Konclave/)
+  })
+
   it('the help page it links to holds the reason, with the source', () => {
     const sec = SECTIONS.find((d) => d.id === 'security')!
     const text = JSON.stringify(sec)

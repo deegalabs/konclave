@@ -303,7 +303,11 @@
    "Quorum reached. The proposal is ready." rendered on four lines with the full stop stranded on its
    own. Measured, not guessed: the container computed to `display:flex` and the bold to `display:block`.
    One class name meaning two things is this repo's usual defect, in CSS. */
-.confirm.quorum{border-left-color:var(--success); color:var(--success); background:var(--success-soft)}
+.confirm.quorum{border-left-color:var(--success); color:var(--success-text); background:var(--success-soft)}
+/* A button that is waiting keeps focus (aria-disabled, not disabled) and looks it. */
+.btn[aria-disabled="true"]{opacity:.55; cursor:not-allowed}
+/* A send on record that may already be on the network: a warning, not the success of a quorum. */
+.confirm.pending{border-left-color:var(--warn); color:var(--warn-strong); background:var(--warn-soft)}
 .csv-area{width:100%; resize:vertical; line-height:1.5; padding:12px 14px; font-size:12.5px}
 /* New payroll - editable document */
 .doc-head{display:flex; gap:22px; flex-wrap:wrap; margin-top:14px}
@@ -662,6 +666,7 @@
    ready-to-sign proposal wore the same accent stamp as one still collecting votes. */
 .stamp.st-ready{color:var(--success); border-color:var(--success)}
 .stamp.st-wait{color:var(--text-muted); border-color:var(--line-strong)}
+.stamp.st-pending{color:var(--warn-strong); border-color:var(--warn)}
 /* In the queue the stamps sit in a column, so the rubber-stamp tilt would read as misalignment.
    The lead proposal above keeps it. */
 .desk-row .stamp{transform:none; min-width:66px; text-align:center}
@@ -1671,6 +1676,7 @@ body:has(.pwa-update) .page{padding-bottom:140px}
 .plist-link:hover{text-decoration:underline}
 .plist-stamp{display:inline-block; margin-left:8px; font-family:var(--font-mono); font-size:9.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--text-muted); border:1px solid var(--line); border-radius:var(--radius-pill); padding:1px 6px; vertical-align:middle}
 .plist-stamp.sign{color:var(--success); border-color:var(--success-line); background:var(--success-soft)}
+.plist-stamp.pending{color:var(--warn-strong); border-color:var(--warn-line); background:var(--warn-soft)}
 /* The payment a signature record belongs to, and the record a proposal points at. */
 .cer-list{list-style:none; padding-left:0}
 .cer-pay{display:flex; flex-wrap:wrap; gap:6px 12px; align-items:baseline; margin:8px 0}

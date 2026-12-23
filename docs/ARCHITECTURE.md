@@ -27,7 +27,7 @@
 │   zcash-sign · zcash-devtool(PCZT) │   │   (hosted on Railway)        │
 │   zcash_client_backend (linked)    │   └──────────────────────────────┘
 └────────────────────────────────────┘
-                    network: frostd · lightwalletd · Zcash mainnet (NU7)
+                    network: frostd · lightwalletd · Zcash mainnet (NU8)
 ```
 
 The UI (Layer 3) is **one** frontend that already talks to **two** backends depending on the
@@ -219,7 +219,7 @@ bundle and converge on the same on-chain transaction (guaranteed by the §7 pari
 
 ## 9. Status and what we intend to build
 
-**Built and proven (25 verifiable mainnet txids incl. the Ironwood cycle, the first browser-signed broadcast, a cross-device send across separate physical machines, and a phone-signed send; see `docs/PROOF.md`):**
+**Built and proven (26 verifiable mainnet txids incl. the Ironwood cycle, the first browser-signed broadcast, a cross-device send across separate physical machines, and a phone-signed send; see `docs/PROOF.md`):**
 - Real DKG vaults (key never reconstituted) and trusted-dealer vaults, quorum payment + private
   payroll, all via the native path (orchestrator + konclave-signer + engine).
 - The web/WASM core: multi-device DKG + FROST signing over the hosted blind relay, over the real

@@ -36,7 +36,7 @@ designing the move of the viewing key off the coordinator (#516). A plan, not a 
 ## Status - 2026-08-19 (post-hackathon)
 
 The core runs end to end (payment + payroll: propose -> validate -> approve/refuse -> sign with
-FROST -> account) and is **proven on mainnet** (25 verifiable mainnet txids as of 2026-11-19, see
+FROST -> account) and is **proven on mainnet** (26 verifiable mainnet txids as of 2026-12-22, see
 `docs/PROOF.md`; this line said 12, which was the count on 2026-08-26, when it was last edited).
 This cycle's work:
 
@@ -91,9 +91,9 @@ This cycle's work:
 - **Onboarding + UX polish:** the 3-door onboarding redesign, a passphrase strength meter +
   generator, vault export/import, the recipient combobox, and the PWA update prompt + version badge.
 
-> **Network:** mainnet is now **NU6.3 "Ironwood"** (activated 2026-07-28, block 3,428,143), live
-> and safe. Historical phase text below that reads "NU6.2" describes the state at that phase; the
-> current consensus target is NU6.3.
+> **Network:** mainnet is now **NU8** (activated 2026-12-17, block 3,685,000). Historical phase text
+> below that reads "NU6.2" or "NU6.3" describes the state at that phase; the current consensus
+> target is NU8.
 
 ## Shipped since (2026-08-30) - the #388 privacy stack
 
@@ -247,7 +247,7 @@ slice slips, Phase 6 is the escape valve, never the core.
 > fingerprint (#67/#68, ADR-0007). Open security follow-up: H2 (seal the SignRequest, #63).
 
 The core crypto is proven (real FROST over Orchard and Ironwood,
-**25 verifiable mainnet txids** as of 2026-11-19, listed in `docs/PROOF.md`, incl. a
+**26 verifiable mainnet txids** as of 2026-12-22, listed in `docs/PROOF.md`, incl. a
 DKG-vault send, a private multi-output payroll, and - on NU6.3 activation day - an
 Orchard→Ironwood migration plus the first **Ironwood-pool spend** (both V6/NU6.3, FROST 2-of-3),
 and browser-side signing of a real **Ironwood** spend (the eighth txid, `3022420a…`, a V6/NU6.3

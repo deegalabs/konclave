@@ -4587,43 +4587,29 @@ pub mod pczt_bridge {
     /// Errors rather than guessing: an address with no Orchard receiver (a bare Sapling or
     /// transparent one) cannot be paid by a shielded vault spend, and returning something for it
     /// would let the gate "match" a destination the vault can never actually reach.
+    ///
+    /// The decode is the seal's (`konclave_seal::destination::orchard_receiver`), the one the screen
+    /// and the coordinator read too (#1187): any unified revision, unknown items ignored.
     pub fn ua_receiver(ua: &str) -> Result<String, String> {
-        use zcash_address::unified::{Container, Receiver};
-        use zcash_address::{unified, ConversionError, TryFromAddress, ZcashAddress};
-
-        /// Carries out the ONE thing wanted: the Orchard receiver's raw bytes. Every other address
-        /// kind is refused, so a Sapling or transparent destination cannot silently decode to
-        /// nothing and be read as "matches".
-        struct OrchardOnly([u8; 43]);
-        impl TryFromAddress for OrchardOnly {
-            type Error = String;
-            fn try_from_unified(
-                _: zcash_protocol::consensus::NetworkType,
-                ua: unified::Address,
-            ) -> Result<Self, ConversionError<Self::Error>> {
-                ua.items()
-                    .into_iter()
-                    .find_map(|r| match r {
-                        Receiver::Orchard(bytes) => Some(OrchardOnly(bytes)),
-                        _ => None,
-                    })
-                    .ok_or_else(|| {
-                        ConversionError::User(
-                            "this unified address has no Orchard receiver, so a shielded vault \
-                             spend cannot pay it"
-                                .into(),
-                        )
-                    })
-            }
-        }
-
-        let addr = ZcashAddress::try_from_encoded(ua.trim())
-            .map_err(|e| format!("not a Zcash address: {e}"))?;
         // This build signs for mainnet.
-        let OrchardOnly(bytes) = addr
-            .convert_if_network::<OrchardOnly>(zcash_protocol::consensus::NetworkType::Main)
-            .map_err(|e| format!("no Orchard receiver on this network: {e}"))?;
-        Ok(hex::encode(bytes))
+        konclave_seal::destination::orchard_receiver(
+            ua,
+            zcash_protocol::consensus::NetworkType::Main,
+        )
+        .map(hex::encode)
+    }
+
+    /// The one verdict on a destination, as the code the screen reads (#1187): `shielded`,
+    /// `transparent`, or the refusal's stable code (`invalid_address`, `wrong_network`,
+    /// `sapling_destination`, `no_orchard_receiver`, `tex_address`, `sprout_destination`,
+    /// `unsupported_address`), the same codes the coordinator answers with. Mainnet, as this build signs.
+    pub fn destination_code(address: &str) -> &'static str {
+        use konclave_seal::destination::{verdict, Verdict};
+        match verdict(address, zcash_protocol::consensus::NetworkType::Main) {
+            Verdict::Shielded => "shielded",
+            Verdict::Transparent => "transparent",
+            Verdict::Refused(r) => r.code(),
+        }
     }
 
     /// Apply external redpallas signatures to the given Orchard spend action indices and return the
@@ -5272,6 +5258,26 @@ pub mod pczt_bridge {
         }
 
         #[test]
+        fn destination_code_is_the_seals_verdict() {
+            // One reader (#1187): a TEX address is refused by name, not as transparent and not as
+            // invalid, and the codes are the coordinator's.
+            assert_eq!(
+                destination_code("tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte"),
+                "tex_address"
+            );
+            assert_eq!(
+                destination_code("t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs"),
+                "transparent"
+            );
+            assert_eq!(destination_code("not an address"), "invalid_address");
+            assert_eq!(destination_code(""), "invalid_address");
+            assert_eq!(
+                destination_code("zu1hy9eg8r42mygq28gh74ychuzdlh3nt99rnvtyz0c5frj86uqnvk6h7wxss28ygq2jllp6xu4ejzgzejnus6c6rys79z24z9xwg7qyw83"),
+                "shielded"
+            );
+        }
+
+        #[test]
         fn ua_receiver_refuses_what_a_shielded_vault_cannot_pay() {
             // Refusing is the safe answer. An address with no Orchard receiver cannot be paid by a
             // vault spend at all, so decoding it to anything would let the gate "match" a
@@ -5300,7 +5306,7 @@ pub mod pczt_bridge {
                 let elsewhere = written_for(main, other);
                 assert_ne!(elsewhere, main);
                 let e = ua_receiver(&elsewhere).unwrap_err();
-                assert!(e.starts_with("no Orchard receiver on this network"), "{e}");
+                assert!(e.starts_with("this address is for another network"), "{e}");
             }
         }
 
@@ -8606,6 +8612,13 @@ mod js_pczt {
     #[wasm_bindgen(js_name = uaReceiver)]
     pub fn ua_receiver(ua: &str) -> Result<String, JsValue> {
         pczt_bridge::ua_receiver(ua).map_err(je)
+    }
+
+    /// What the vault can do with a destination: `shielded`, `transparent`, or the refusal's code.
+    /// The screen's only reader of an address (#1187); see `pczt_bridge::destination_code`.
+    #[wasm_bindgen(js_name = destinationVerdict)]
+    pub fn destination_verdict(address: &str) -> String {
+        pczt_bridge::destination_code(address).to_string()
     }
 
     /// A JSON string literal. A memo is free text a member typed, so unlike the addresses and hex

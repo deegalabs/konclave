@@ -119,12 +119,20 @@ export function fmtDateTime(unix?: number, locale: 'pt-BR' | 'en' = 'pt-BR'): st
   return `${day} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
+/** Whether a deadline (unix seconds) has passed at `nowMs`: the screen's one reading of the deadline
+ *  second, the coordinator's (`past_deadline`, orchestrator/src/proposal.rs). Whole seconds, still
+ *  open during the second the deadline names, expired after it. */
+export function deadlinePassed(expiryUnix: number, nowMs: number): boolean {
+  return expiryUnix < Math.floor(nowMs / 1000)
+}
+
 /** Human expiry label from an expiry unix (seconds). Empty string when there is no expiry
  *  (missing, or the "never expires" sentinel). */
 export function expiryLabel(unix: number | undefined, t: TFn): string {
   if (!isRealUnix(unix)) return ''
-  const ms = unix * 1000 - Date.now()
-  if (ms <= 0) return t('expiry.expired')
+  const now = Date.now()
+  if (deadlinePassed(unix, now)) return t('expiry.expired')
+  const ms = Math.max(0, unix * 1000 - now)
   const h = Math.floor(ms / 3_600_000)
   return h < 48 ? t('expiry.hours', { h }) : t('expiry.days', { d: Math.floor(h / 24) })
 }

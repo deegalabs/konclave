@@ -70,6 +70,10 @@
   padding-top: 14px;
 }
 
+/* Where money can come from (#310): a label, the exchange fallback and the link to the dated list. */
+.rcv-from { margin-top: 22px; }
+.rcv-from .rcv-note { border-top: 0; padding-top: 0; margin-top: 6px; }
+
 /* On-chain history: the vault's transaction record since creation, each linking to an explorer. */
 .rcv-history { margin-top: 26px; }
 .rcv-hist-head { margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 16px; }
@@ -111,3 +115,18 @@
 
 /* The QR could not be drawn (#320): the square stays, with a sentence in it instead of a blank. */
 .rcv-qr-off{display:grid; place-items:center; text-align:center; padding:16px}
+
+/* How far money coming in has got (#310): the first thing under the header, before the QR. Plain
+   text on a quiet surface. The sentence carries the state; the color only accompanies it. */
+.rcv-status {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  border-radius: 10px;
+  background: var(--surface-1, var(--surface-2));
+  font-size: 14px;
+  text-wrap: pretty;
+}
+.rcv-status.confirming { border-left-color: var(--warn-strong, var(--warn)); }
+.rcv-status.ready { border-left-color: var(--success); }

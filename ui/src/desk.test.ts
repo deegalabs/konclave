@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { rankDesk, bandOf, isOpen, expiredByClock, stampKey } from './desk'
+import { rankDesk, bandOf, isOpen, expiredByClock, stampKey, lineKey, sendPendingOf, personalBand } from './desk'
 import type { Proposal } from './api'
 import { withStances } from './test-stances'
+import { reservedZatOf } from './balance-parts'
+import { stateGroupOf } from './ledger-state'
 
 // A proposal with only the fields the desk reads. Everything else is filler.
 function p(o: Partial<Proposal> & { id: string }): Proposal {
@@ -52,6 +54,11 @@ describe('expiredByClock', () => {
     expect(expiredByClock(p({ id: 'b', state: 'awaiting' }))).toBe(false)
     expect(expiredByClock(p({ id: 'c', state: 'sent', expiry_unix: past }))).toBe(false)
     expect(expiredByClock(p({ id: 'd', state: 'rejected', expiry_unix: past }))).toBe(false)
+  })
+  it('reads the deadline second as the coordinator does: still open during it, expired after it', () => {
+    const e = 1_800_000_000
+    expect(expiredByClock(p({ id: 'a', state: 'ready', expiry_unix: e }), e * 1000 + 999)).toBe(false)
+    expect(expiredByClock(p({ id: 'a', state: 'ready', expiry_unix: e }), (e + 1) * 1000)).toBe(true)
   })
 })
 
@@ -213,5 +220,65 @@ describe('rankDesk - counting', () => {
     const d = rankDesk([p({ id: 'a', state: 'confirmed' })], 'dan', 2)
     expect(d.items).toEqual([])
     expect(d.open).toBe(0)
+  })
+})
+
+describe('a held send (send_pending) on a ready proposal', () => {
+  const held = { txid: null, unreadable: false }
+  it('is read through sendPendingOf, only for a ready proposal, and never invented', () => {
+    expect(sendPendingOf(p({ id: 'a', state: 'ready', send_pending: { txid: 'ab', unreadable: false } }))).toEqual({ txid: 'ab', unreadable: false, directory: false })
+    expect(sendPendingOf(p({ id: 'a', state: 'ready', send_pending: { txid: null, unreadable: true } }))).toEqual({ txid: null, unreadable: true, directory: false })
+    expect(sendPendingOf(p({ id: 'a', state: 'ready' }))).toBeNull()
+    expect(sendPendingOf(p({ id: 'a', state: 'sent', send_pending: held }))).toBeNull()
+  })
+  it('is its own band, whoever looks: never sign, never wait, for a known or an unknown member', () => {
+    const q = p({ id: 'a', state: 'ready', approvals: ['Bob'], send_pending: held })
+    expect(bandOf(q, 'Bob')).toBe('pending')
+    expect(bandOf(q, 'Carol')).toBe('pending')
+    expect(bandOf(q, null)).toBe('pending')
+    expect(rankDesk([q], 'Bob', 2).items[0]!.last).toBe(false)
+  })
+  it('stays open, so it keeps reserving funds', () => {
+    expect(isOpen(p({ id: 'a', state: 'ready', send_pending: held }))).toBe(true)
+    expect(rankDesk([p({ id: 'a', state: 'ready', send_pending: held })], 'Bob', 2).open).toBe(1)
+  })
+  describe('past its deadline on this clock: a held send is never clock-expired', () => {
+    const past = Math.floor(Date.now() / 1000) - 3600
+    const q = () => p({ id: 'a', state: 'ready', expiry_unix: past, destinations: 1, send_pending: held })
+    const plain = () => p({ id: 'a', state: 'ready', expiry_unix: past, destinations: 1 })
+    it('keeps its band, stays open and is not expired by the clock', () => {
+      expect(bandOf(q(), 'Bob')).toBe('pending')
+      expect(isOpen(q())).toBe(true)
+      expect(expiredByClock(q())).toBe(false)
+    })
+    it('still reserves its funds, and the ledger does not close it', () => {
+      const est = () => 0
+      expect(reservedZatOf([q()], est)).toBe(1_000_000)
+      expect(stateGroupOf(q())).toBe('need')
+    })
+    it('pair: the same ready payment with no record IS expired by the clock', () => {
+      expect(isOpen(plain())).toBe(false)
+      expect(expiredByClock(plain())).toBe(true)
+      expect(reservedZatOf([plain()], () => 0)).toBe(0)
+      expect(stateGroupOf(plain())).toBe('closed')
+    })
+  })
+  it('ranks after a payment to sign and before a vote, and its stamp is the pending one, personal or not', () => {
+    const sign = p({ id: 's', state: 'ready', approvals: ['Bob'] })
+    const vote = p({ id: 'v', state: 'awaiting' })
+    const pend = p({ id: 'p', state: 'ready', send_pending: held })
+    expect(ids(rankDesk([vote, pend, sign], 'Bob', 2))).toEqual(['s', 'p', 'v'])
+    expect(stampKey('pending', true)).toBe('stamp.sendPending')
+    expect(stampKey('pending', false)).toBe('stamp.sendPending')
+    expect(lineKey('pending', false)).toBe('desk.line.pending')
+  })
+})
+
+describe('a held send is a statement about the payment, whoever asks', () => {
+  const held = p({ id: 'h', state: 'ready', send_pending: { txid: null, unreadable: false } })
+  it('personalBand says pending, even for a device that knows no member', () => {
+    expect(personalBand(held, null)).toBe('pending')
+    expect(personalBand(held, 'Alice')).toBe('pending')
+    expect(personalBand(p({ id: 'h', state: 'ready' }), null)).toBeNull()
   })
 })

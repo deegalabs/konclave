@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { WaitLine, saveWaitText } from './screens/CeremonyParts'
 import { codeOf } from './source-scan'
+import { translateStatic, type TFn } from './i18n'
 
 // Daniel (16/10, staging run): after the first member protected their part, the creation screen
 // showed "Saved on this device" and one line of plain text while the others had not saved yet, and
 // it looked frozen. A wait that depends on other people shows that it is waiting, and that it moves.
-const en = (_pt: string, e: string) => e
-const pt = (p: string) => p
+const en: TFn = (k, v) => translateStatic(k, v, 'en')
+const pt: TFn = (k, v) => translateStatic(k, v, 'pt-BR')
 
 describe('creating a vault: waiting on the others shows that it is waiting', () => {
   it('while busy, the status line carries a spinner beside its sentence', () => {
@@ -31,7 +32,7 @@ describe('creating a vault: waiting on the others shows that it is waiting', () 
   it('the save step keeps one status line mounted and fills it, on both creation screens', () => {
     const src = codeOf('./screens/NetVault.tsx')
     expect(src).toMatch(/<WaitLine busy=\{!!saveWait\}>\{saveWait\}<\/WaitLine>/)
-    expect(src).toMatch(/waiting\.length > 0 \? saveWaitText\(total, waiting, pe\)/)
+    expect(src).toMatch(/waiting\.length > 0 \? saveWaitText\(total, waiting, tt\)/)
     expect(src).toMatch(/<WaitLine busy=\{!finished && waiting\.length > 0\}>/)
     // No third wording of the same wait.
     expect(src).not.toMatch(/Waiting for the others to save/)

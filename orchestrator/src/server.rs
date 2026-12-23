@@ -210,14 +210,41 @@ struct ProposalDto {
     /// shape and never compares names. The bridge is the device and records names only: no roster
     /// here, so a row per member who voted, every one counted.
     stances: Vec<crate::write_auth::Stance>,
+    /// This payment's send is on record and not settled, so it may already be on the network (the
+    /// record is written before the broadcast, and the proposal can fail to be marked sent after).
+    /// Absent when nothing is held. Read from the record files only: no GET asks the wallet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    send_pending: Option<PendingSendDto>,
+}
+
+/// What the screen is told about a held send: the transaction to look for, or that the record
+/// cannot be read (then there is no txid to show).
+#[derive(Serialize)]
+struct PendingSendDto {
+    txid: Option<String>,
+    unreadable: bool,
+    /// The directory of records cannot be read (not one record): the device cannot rule a send out.
+    directory: bool,
+}
+
+impl From<&crate::send_record::PendingSend> for PendingSendDto {
+    fn from(p: &crate::send_record::PendingSend) -> Self {
+        PendingSendDto {
+            txid: p.txid.clone(),
+            unreadable: p.unreadable,
+            directory: p.directory,
+        }
+    }
 }
 
 impl ProposalDto {
     /// The ONE constructor: `destinations` is read from the store, where a payroll's lines live,
     /// so no handler can produce a payroll without its count (#1017). A payment pays one output;
     /// a payroll's count is its saved lines, and a payroll whose lines cannot be read (or has
-    /// none) is `None`, which a consumer reads as unknown.
-    fn with_store(p: ProposalRecord, store: &Store) -> Self {
+    /// none) is `None`, which a consumer reads as unknown. `pending` is the vault's held sends, built
+    /// once per request by [`pending_for`]: this never reads the record directory itself, so every
+    /// handler has to say what it knows about held sends (a creation says there are none).
+    fn with_store(p: ProposalRecord, store: &Store, pending: &crate::send_record::HeldMap) -> Self {
         let destinations = match p.kind {
             ProposalKind::Payment => Some(1),
             ProposalKind::Payroll => store
@@ -235,8 +262,9 @@ impl ProposalDto {
             .as_deref()
             .map(|a| crate::validation::AddressKind::classify(a).is_public())
             .unwrap_or(false);
+        let id = p.id;
         ProposalDto {
-            id: p.id,
+            id: id.clone(),
             vault_id: p.vault_id,
             kind,
             state: format!("{:?}", p.state).to_lowercase(),
@@ -254,6 +282,7 @@ impl ProposalDto {
             approvals: p.approvals,
             refusals: p.refusals,
             destinations,
+            send_pending: pending.get(&id).map(PendingSendDto::from),
         }
     }
 }
@@ -342,7 +371,7 @@ pub fn handle(cfg: &Config, method: &str, raw_path: &str, body: &[u8]) -> Respon
             return create_proposal(cfg, body, vsel);
         }
         if path == "/api/payroll/preview" {
-            return payroll_preview(body);
+            return payroll_preview(cfg, body);
         }
         if path == "/api/payroll" {
             return payroll_create(cfg, body, vsel);
@@ -376,6 +405,9 @@ pub fn handle(cfg: &Config, method: &str, raw_path: &str, body: &[u8]) -> Respon
             }
             if let Some(id) = rest.strip_suffix("/send") {
                 return send_proposal(cfg, id, body);
+            }
+            if let Some(id) = rest.strip_suffix("/settle") {
+                return settle_proposal(cfg, id);
             }
         }
         if path.starts_with("/api/") {
@@ -430,8 +462,57 @@ fn open_store(cfg: &Config) -> Result<Store, Response> {
         )
     })?;
     // Enforce time-based proposal expiry on every read (no background job needed).
-    let _ = store.expire_due(now_unix().unwrap_or(0));
+    sweep_expiry(cfg, &store);
     Ok(store)
+}
+
+/// Expire what is past its deadline: an `awaiting` proposal, and a `ready` one unless its send is on
+/// record and not settled (it stays held, reserving its funds, until the network is checked). The
+/// held set is the one the screen and the reconcile read ([`held_payments`]). When it cannot be
+/// read, only `awaiting` proposals expire: a payment whose send may have left keeps its state.
+fn sweep_expiry(cfg: &Config, store: &Store) {
+    let now = now_unix().unwrap_or(0);
+    let held = held_ids_if_any_due(cfg, store, now);
+    let _ = store.expire_due(now, held.as_ref());
+}
+
+/// The ids of the payments with a send on record, read only when some `ready` payment is past its
+/// expiry, and only in the record folders of the vaults that hold one. `None` when it cannot be read.
+fn held_ids_if_any_due(
+    cfg: &Config,
+    store: &Store,
+    now: i64,
+) -> Option<std::collections::HashSet<String>> {
+    use std::collections::{HashMap, HashSet};
+    let due = store.vaults_with_ready_past_expiry(now).ok()?;
+    if due.is_empty() {
+        return Some(HashSet::new());
+    }
+    let due_dirs: HashSet<String> = due
+        .iter()
+        .map(|v| crate::helper::proposal_file_stem(v))
+        .collect();
+    // Per directory, not per vault: two vault ids can file under one name, so every vault filed
+    // under a folder that holds an overdue payment is read, and no other. Only ids and states are
+    // needed, so the votes are not read.
+    let mut by_dir: HashMap<String, Vec<ProposalRecord>> = HashMap::new();
+    for v in store.list_vaults().ok()? {
+        let dir = crate::helper::proposal_file_stem(&v.id);
+        if !due_dirs.contains(&dir) {
+            continue;
+        }
+        let all = store.list_proposal_heads(&v.id).ok()?;
+        by_dir
+            .entry(dir)
+            .or_default()
+            .extend(all.into_iter().filter(|r| r.vault_id == v.id));
+    }
+    let records = send_records_dir(cfg);
+    let mut held = HashSet::new();
+    for (dir, all) in &by_dir {
+        held.extend(held_payments(&records, dir, all).into_keys());
+    }
+    Some(held)
 }
 
 /// Read a query-string parameter (`?key=value`) from a raw request path.
@@ -555,9 +636,18 @@ fn api_proposals(cfg: &Config, want: Option<&str>) -> Response {
     };
     match store.list_open_proposals(&vault_id) {
         Ok(ps) => {
+            // Nothing open, nothing to mark: the held sends are not read.
+            let pending = if ps.is_empty() {
+                Default::default()
+            } else {
+                match pending_for(cfg, &store, &vault_id) {
+                    Ok(m) => m,
+                    Err(r) => return r,
+                }
+            };
             let dtos: Vec<ProposalDto> = ps
                 .into_iter()
-                .map(|p| ProposalDto::with_store(p, &store))
+                .map(|p| ProposalDto::with_store(p, &store, &pending))
                 .collect();
             Response::json(200, &serde_json::json!({ "proposals": dtos }))
         }
@@ -576,9 +666,16 @@ fn api_ledger(cfg: &Config, want: Option<&str>) -> Response {
                 Ok(s) => s,
                 Err(r) => return r,
             };
+            let pending = match ps.first() {
+                Some(first) => match pending_for(cfg, &store, &first.vault_id) {
+                    Ok(m) => m,
+                    Err(r) => return r,
+                },
+                None => Default::default(),
+            };
             let dtos: Vec<ProposalDto> = ps
                 .into_iter()
-                .map(|p| ProposalDto::with_store(p, &store))
+                .map(|p| ProposalDto::with_store(p, &store, &pending))
                 .collect();
             Response::json(200, &serde_json::json!({ "ledger": dtos }))
         }
@@ -1086,7 +1183,6 @@ struct NewBeneficiary {
 }
 
 fn beneficiary_add(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
-    use crate::validation::AddressKind;
     let input: NewBeneficiary = match serde_json::from_slice(body) {
         Ok(v) => v,
         Err(e) => return bad(e.to_string(), "bad request"),
@@ -1094,8 +1190,8 @@ fn beneficiary_add(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
     if input.name.trim().is_empty() {
         return bad("enter a name for the beneficiary", "missing name");
     }
-    if AddressKind::classify(&input.address) == AddressKind::Unknown {
-        return bad("unrecognized Zcash address", "invalid address");
+    if let Err(r) = crate::validation::destination(&input.address, cfg.wallet.is_none()) {
+        return refused(r.text().to_string(), r);
     }
     let store = match open_store(cfg) {
         Ok(s) => s,
@@ -1203,13 +1299,28 @@ fn bad(detail: impl Into<String>, what: &str) -> Response {
     )
 }
 
+/// A refused destination (#1187): the case's text and its stable code, under the error word the bridge
+/// already used, `invalid address` for what is not an address of this network and `unpayable address`
+/// for a valid one the vault cannot pay. A valid address is never answered as invalid.
+fn refused(detail: String, r: crate::address::Refusal) -> Response {
+    use crate::address::Refusal;
+    let what = match r {
+        Refusal::Malformed | Refusal::WrongNetwork => "invalid address",
+        _ => "unpayable address",
+    };
+    Response::json(
+        400,
+        &serde_json::json!({"error": what, "detail": detail, "reason": r.code()}),
+    )
+}
+
 /// `POST /api/proposals` - validate at the boundary, then persist an Awaiting (or, for a
 /// 1-of-n vault, Ready) proposal with the proposer as first approval. No funds move here;
 /// spendability is authoritative at broadcast time (step 2c).
 fn create_proposal(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
     use crate::proposal::Proposal;
     use crate::validation::{
-        available_to_propose, estimate_fee_for_payment, validate_amount, validate_memo, AddressKind,
+        available_to_propose, estimate_fee_for_payment, validate_amount, validate_memo,
     };
 
     let input: NewProposal = match serde_json::from_slice(body) {
@@ -1220,29 +1331,13 @@ fn create_proposal(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
         return bad("enter who is proposing", "missing proposer");
     }
 
-    // Destination: reject unrecognized encodings; transparent is allowed but flagged
-    // downstream (is_public) so the UI warns.
-    let addr_kind = AddressKind::classify(&input.to_address);
-    if addr_kind == AddressKind::Unknown {
-        return bad("unrecognized Zcash address", "invalid address");
-    }
-
-    // Authoritative decode when real funds are at stake (a live wallet is configured).
-    // The prefix heuristic above lets malformed / wrong-network / Sapling-only strings
-    // through; the builder would then try to pay them and lock the funds (§8). Demo mode
-    // (no wallet) keeps the lenient check so placeholder addresses work.
-    if cfg.wallet.is_some() {
-        match crate::address::validate_recipient(&input.to_address) {
-            Ok(rep) if rep.is_payable() => {}
-            Ok(_) => {
-                return bad(
-                    "this address can't receive from an Orchard vault - the funds would be locked",
-                    "unpayable address",
-                )
-            }
-            Err(e) => return bad(e.human(), "invalid address"),
-        }
-    }
+    // Destination: the one verdict (#1187). Transparent is allowed but flagged downstream
+    // (is_public) so the UI warns. Sapling-only, TEX, Sprout, another network or no readable
+    // receiver would lock or misdirect the funds (§8) and are refused by name.
+    let addr_kind = match crate::validation::destination(&input.to_address, cfg.wallet.is_none()) {
+        Ok(k) => k,
+        Err(r) => return refused(r.text().to_string(), r),
+    };
 
     // Amount (no floating point) - must be > 0.
     let value = match Zatoshis::from_zec_str(&input.value_zec) {
@@ -1320,7 +1415,7 @@ fn create_proposal(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
         );
     }
-    let dto = ProposalDto::with_store(rec, &store);
+    let dto = ProposalDto::with_store(rec, &store, &Default::default());
     Response::json(
         201,
         &serde_json::to_value(dto).unwrap_or_else(|_| serde_json::json!({})),
@@ -1356,19 +1451,49 @@ struct PayrollCreateReq {
     lines: Vec<PayrollLineIn>,
 }
 
-/// Convert one input line to a validated domain line (address/value/memo checked).
-fn line_in_to_payroll(l: &PayrollLineIn) -> Result<crate::payroll::PayrollLine, String> {
-    use crate::validation::{validate_memo, AddressKind};
-    let kind = AddressKind::classify(&l.address);
-    if kind == AddressKind::Unknown {
-        return Err(format!("unrecognized address: {}", l.address));
+/// Why one payroll line is refused: its destination, by the verdict's case (#1187), or its value or memo.
+#[derive(Debug)]
+enum LineRefusal {
+    Address(crate::address::Refusal),
+    Other(String),
+}
+
+impl LineRefusal {
+    fn reason(&self) -> Option<&'static str> {
+        match self {
+            LineRefusal::Address(r) => Some(r.code()),
+            LineRefusal::Other(_) => None,
+        }
     }
-    let value = Zatoshis::from_zec_str(&l.value_zec).map_err(|e| e.to_string())?;
+}
+
+impl std::fmt::Display for LineRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LineRefusal::Address(r) => f.write_str(r.text()),
+            LineRefusal::Other(s) => f.write_str(s),
+        }
+    }
+}
+
+/// Convert one input line to a validated domain line (address/value/memo checked). `placeholders` is
+/// the demo bridge's leniency, as in [`crate::validation::destination`].
+fn line_in_to_payroll(
+    l: &PayrollLineIn,
+    placeholders: bool,
+) -> Result<crate::payroll::PayrollLine, LineRefusal> {
+    use crate::validation::validate_memo;
+    let kind =
+        crate::validation::destination(&l.address, placeholders).map_err(LineRefusal::Address)?;
+    let value =
+        Zatoshis::from_zec_str(&l.value_zec).map_err(|e| LineRefusal::Other(e.to_string()))?;
     if value.is_zero() {
-        return Err("the value must be greater than zero".into());
+        return Err(LineRefusal::Other(
+            "the value must be greater than zero".into(),
+        ));
     }
     let memo = l.memo.clone().unwrap_or_default();
-    validate_memo(&memo, kind).map_err(|e| e.to_string())?;
+    validate_memo(&memo, kind).map_err(|e| LineRefusal::Other(e.to_string()))?;
     Ok(crate::payroll::PayrollLine {
         label: l.label.clone(),
         address: l.address.clone(),
@@ -1408,7 +1533,7 @@ fn payroll_summary_json(plan: &crate::payroll::PayrollPlan) -> serde_json::Value
 
 /// `POST /api/payroll/preview` - parse CSV or structured lines and report accepted lines,
 /// per-row errors, and the aggregate summary. No state change (local parse, spec §4.3).
-fn payroll_preview(body: &[u8]) -> Response {
+fn payroll_preview(cfg: &Config, body: &[u8]) -> Response {
     use crate::payroll::{import_csv, PayrollPlan};
     let req: PreviewReq = match serde_json::from_slice(body) {
         Ok(v) => v,
@@ -1426,9 +1551,11 @@ fn payroll_preview(body: &[u8]) -> Response {
         let mut ls = Vec::new();
         let mut errs = Vec::new();
         for (i, l) in ins.iter().enumerate() {
-            match line_in_to_payroll(l) {
+            match line_in_to_payroll(l, cfg.wallet.is_none()) {
                 Ok(pl) => ls.push(pl),
-                Err(r) => errs.push(serde_json::json!({"row": i + 1, "reason": r})),
+                Err(r) => errs.push(
+                    serde_json::json!({"row": i + 1, "reason": r.to_string(), "code": r.reason()}),
+                ),
             }
         }
         (ls, errs)
@@ -1461,33 +1588,21 @@ fn payroll_create(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
     }
     let mut lines = Vec::new();
     for (i, l) in req.lines.iter().enumerate() {
-        match line_in_to_payroll(l) {
+        match line_in_to_payroll(l, cfg.wallet.is_none()) {
             Ok(pl) => lines.push(pl),
-            Err(r) => return bad(format!("line {}: {}", i + 1, r), "invalid line"),
-        }
-    }
-    let plan = PayrollPlan::new(lines);
-
-    // Authoritative per-line decode when a live wallet is configured (real funds). A
-    // single Sapling-only / malformed / wrong-network beneficiary would lock the whole
-    // multi-output envelope (§8). Demo mode keeps the lenient prefix check.
-    if cfg.wallet.is_some() {
-        for (i, l) in plan.lines.iter().enumerate() {
-            match crate::address::validate_recipient(&l.address) {
-                Ok(rep) if rep.is_payable() => {}
-                Ok(_) => {
-                    return bad(
-                        format!(
-                            "line {}: this address can't receive from an Orchard vault (funds would lock)",
-                            i + 1
-                        ),
-                        "invalid line",
-                    )
-                }
-                Err(e) => return bad(format!("line {}: {}", i + 1, e.human()), "invalid line"),
+            Err(r) => {
+                return Response::json(
+                    400,
+                    &serde_json::json!({
+                        "error": "invalid line",
+                        "detail": format!("line {}: {}", i + 1, r),
+                        "reason": r.reason(),
+                    }),
+                )
             }
         }
     }
+    let plan = PayrollPlan::new(lines);
 
     let mut store = match open_store(cfg) {
         Ok(s) => s,
@@ -1566,7 +1681,7 @@ fn payroll_create(cfg: &Config, body: &[u8], want: Option<&str>) -> Response {
     Response::json(
         201,
         &serde_json::json!({
-            "proposal": ProposalDto::with_store(rec, &store),
+            "proposal": ProposalDto::with_store(rec, &store, &Default::default()),
             "lines": lines_json,
             "summary": payroll_summary_json(&plan),
         }),
@@ -1588,10 +1703,14 @@ fn api_proposal_one(cfg: &Config, id: &str) -> Response {
                 Vec::new()
             };
             let lines_json: Vec<_> = lines.iter().map(payroll_line_json).collect();
+            let pending = match pending_for(cfg, &store, &r.vault_id) {
+                Ok(m) => m,
+                Err(resp) => return resp,
+            };
             Response::json(
                 200,
                 &serde_json::json!({
-                    "proposal": ProposalDto::with_store(r, &store),
+                    "proposal": ProposalDto::with_store(r, &store, &pending),
                     "lines": lines_json,
                 }),
             )
@@ -1698,9 +1817,13 @@ fn vote_proposal(cfg: &Config, id: &str, body: &[u8], approve: bool) -> Response
             &serde_json::json!({"error": "store", "detail": e.to_string()}),
         );
     }
+    let pending = match pending_for(cfg, &store, &updated.vault_id) {
+        Ok(m) => m,
+        Err(r) => return r,
+    };
     Response::json(
         200,
-        &serde_json::json!({ "proposal": ProposalDto::with_store(updated, &store) }),
+        &serde_json::json!({ "proposal": ProposalDto::with_store(updated, &store, &pending) }),
     )
 }
 
@@ -1757,37 +1880,8 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
     if dry_run && rec.state != crate::proposal::ProposalState::Ready {
         return not_ready(&format!("{:?}", rec.state));
     }
-    // Vault-binding guard: this server drives ONE ceremony, configured for a single vault
-    // (sc.group). A proposal from a DIFFERENT vault must never be signed from the configured
-    // wallet - refuse explicitly instead of silently spending the wrong vault's funds. This
-    // turns the "sending from a fresh DKG vault is not wired" debt into a clear error rather
-    // than a dangerous silent mis-send.
-    match store.get_vault(&rec.vault_id) {
-        Ok(Some(v)) if v.group_pubkey.eq_ignore_ascii_case(&sc.group) => {}
-        Ok(Some(v)) => {
-            return Response::json(
-                409,
-                &serde_json::json!({
-                    "error": "vault not signable here",
-                    "detail": format!(
-                        "this server's signing ceremony is configured for a different vault; sending from vault '{}' is not wired on this server",
-                        v.id
-                    )
-                }),
-            )
-        }
-        Ok(None) => {
-            return Response::json(
-                404,
-                &serde_json::json!({"error": "no vault", "detail": "the proposal's vault is unknown on this device"}),
-            )
-        }
-        Err(e) => {
-            return Response::json(
-                500,
-                &serde_json::json!({"error": "store", "detail": e.to_string()}),
-            )
-        }
+    if let Err(r) = vault_signable_here(&store, &rec, sc) {
+        return r;
     }
 
     // Build the spend plan: a single payment (CLI) or a payroll (multi-output builder).
@@ -1849,6 +1943,234 @@ fn send_proposal(cfg: &Config, id: &str, body: &[u8]) -> Response {
     }
 }
 
+/// Vault-binding guard: this server drives ONE ceremony, configured for a single vault (sc.group). A
+/// proposal from a DIFFERENT vault must never be signed from the configured wallet - refuse
+/// explicitly instead of silently spending (or settling against) the wrong vault's wallet. Send and
+/// settle both ask it.
+fn vault_signable_here(
+    store: &Store,
+    rec: &ProposalRecord,
+    sc: &crate::send::SendConfig,
+) -> Result<(), Response> {
+    match store.get_vault(&rec.vault_id) {
+        Ok(Some(v)) if v.group_pubkey.eq_ignore_ascii_case(&sc.group) => Ok(()),
+        Ok(Some(v)) => Err(Response::json(
+            409,
+            &serde_json::json!({
+                "error": "vault not signable here",
+                "detail": format!(
+                    "this server's signing ceremony is configured for a different vault; sending from vault '{}' is not wired on this server",
+                    v.id
+                )
+            }),
+        )),
+        Ok(None) => Err(Response::json(
+            404,
+            &serde_json::json!({"error": "no vault", "detail": "the proposal's vault is unknown on this device"}),
+        )),
+        Err(e) => Err(Response::json(
+            500,
+            &serde_json::json!({"error": "store", "detail": e.to_string()}),
+        )),
+    }
+}
+
+/// `POST /api/proposals/{id}/settle` - look at the network for a send that is on record and not
+/// settled, and settle it. It builds, proves and broadcasts nothing: it can only record a payment
+/// found mined as sent, archive an attempt that can no longer be mined, or say it is still possible.
+/// It goes through [`crate::send_record::settle_attempt`], the same function a send settles with, and
+/// through a wallet that cannot do anything else ([`BridgeWallet`]).
+fn settle_proposal(cfg: &Config, id: &str) -> Response {
+    use crate::send_record::{settle_attempt, Settled};
+    let Some(sc) = cfg.ceremony.as_ref() else {
+        return Response::json(
+            501,
+            &serde_json::json!({
+                "error": "ceremony not configured",
+                "detail": "start the bridge with --ceremony <config.json> to enable sending"
+            }),
+        );
+    };
+    let mut store = match open_store(cfg) {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let rec = match store.get_proposal(id) {
+        Ok(Some(r)) => r,
+        Ok(None) => return Response::json(404, &serde_json::json!({"error": "not found"})),
+        Err(e) => {
+            return Response::json(
+                500,
+                &serde_json::json!({"error": "store", "detail": e.to_string()}),
+            )
+        }
+    };
+    if let Err(r) = vault_signable_here(&store, &rec, sc) {
+        return r;
+    }
+    // The record directory cannot be listed: nothing here can tell whether this payment was sent, and
+    // a record read by its path alone would answer "no record" for a folder that cannot be read. The
+    // listing is read first, so this is said as what it is and never as a settle that found nothing.
+    if !left_the_wallet(&rec)
+        && crate::send_record::record_directory_unreadable(
+            &send_records_dir(cfg),
+            &crate::helper::proposal_file_stem(&rec.vault_id),
+        )
+    {
+        return Response::json(
+            409,
+            &serde_json::json!({
+                "error": crate::send_record::UNSETTLED_TEXT,
+                "detail": "the send records cannot be listed on this device",
+                "state": crate::store::state_str(rec.state),
+                "reason": "directory_unreadable",
+            }),
+        );
+    }
+    let cell = std::cell::RefCell::new(&mut store);
+    let records = send_records_dir(cfg);
+    let vault = crate::helper::proposal_file_stem(&rec.vault_id);
+    let wallet = BridgeWallet {
+        sc,
+        records: &records,
+        vault: &vault,
+    };
+    let target = BridgeTarget {
+        store: &cell,
+        rec,
+        vault: vault.clone(),
+    };
+    // Why the send is still held, as a code the screen words: "check again later" is true of one of
+    // these and false of the others, and the member must be told which.
+    let still_held = |reason: &str, why: &str, until: Option<u32>| {
+        let mut body = serde_json::json!({
+            "error": crate::send_record::UNSETTLED_TEXT,
+            "detail": why,
+            "state": "ready",
+            "reason": reason,
+        });
+        // 0 is "no height known" (an attempt with no expiry): no field, so no screen words a block 0.
+        if let Some(h) = until.filter(|h| *h > 0) {
+            body["until_height"] = serde_json::json!(h);
+        }
+        Response::json(409, &body)
+    };
+    let (txid, record_error, archived) = match settle_attempt(&records, target, &wallet) {
+        Settled::Mined { txid, record_error } => (Some(txid), record_error, None),
+        // Nothing on record: nothing is held.
+        Settled::NoAttempt(_) => (None, None, None),
+        // The attempt is dead and archived. Whether it was the upgrade that ended it, and until which
+        // height the wallet keeps the funds reserved, ride with the answer: the screen words it.
+        Settled::Archived {
+            by_epoch,
+            held_until,
+            ..
+        } => (None, None, Some((by_epoch, held_until))),
+        Settled::Left(state) => return not_ready(&state),
+        Settled::StillPossible { until } => {
+            return still_held(
+                "still_possible",
+                &if until > 0 {
+                    format!("it can still be mined until height {until}")
+                } else {
+                    "it can still be mined".to_string()
+                },
+                Some(until),
+            )
+        }
+        Settled::Unreadable(why) => return still_held("unreadable", &why, None),
+        Settled::WalletUnread(why) => return still_held("wallet_unread", &why, None),
+        Settled::ArchiveFailed(why) => return still_held("archive_failed", &why, None),
+    };
+    let mut extra = serde_json::Map::new();
+    if let Some((by_epoch, held_until)) = archived {
+        // The closed record no longer holds the payment: one past its expiry reads expired now.
+        sweep_expiry(cfg, &store);
+        extra.insert("by_epoch".into(), serde_json::json!(by_epoch));
+        extra.insert("held_until".into(), serde_json::json!(held_until));
+    }
+    answer_with_proposal(cfg, &store, id, txid, record_error, extra)
+}
+
+/// The 200 that carries the proposal as it reads now, for a settle and a send alike. When money
+/// moved (`txid` is set) the answer always keeps the txid and the record error: a proposal that
+/// cannot be read back, or a failed read of the held sends (which is never "nothing held": the
+/// answer would offer Send), leaves the proposal out and the screen reads it again. With no txid a
+/// failed read of the held sends is an error.
+fn answer_with_proposal(
+    cfg: &Config,
+    store: &Store,
+    id: &str,
+    txid: Option<String>,
+    record_error: Option<String>,
+    extra: serde_json::Map<String, serde_json::Value>,
+) -> Response {
+    let without_proposal = || {
+        let mut body = serde_json::json!({"txid": txid, "record_error": record_error});
+        // No money moved and the proposal cannot be read: the settle did its work (a dead send may
+        // be archived), and the screen is told to read the payment again rather than get nothing.
+        if txid.is_none() {
+            body["reload"] = serde_json::json!(true);
+        }
+        body.as_object_mut().unwrap().extend(extra.clone());
+        Response::json(200, &body)
+    };
+    let updated = match store.get_proposal(id) {
+        Ok(Some(r)) => r,
+        _ => return without_proposal(),
+    };
+    let pending = match pending_for(cfg, store, &updated.vault_id) {
+        Ok(p) => p,
+        Err(_) if txid.is_some() => return without_proposal(),
+        Err(r) => return r,
+    };
+    let mut body = serde_json::json!({
+        "proposal": ProposalDto::with_store(updated, store, &pending),
+        "txid": txid,
+        "record_error": record_error
+    });
+    body.as_object_mut().unwrap().extend(extra);
+    Response::json(200, &body)
+}
+
+/// The wallet as a settle reads it, and nothing else: there is no way to build or broadcast through
+/// it. [`BridgeSend`] reads the wallet through the same function.
+struct BridgeWallet<'a> {
+    sc: &'a crate::send::SendConfig,
+    records: &'a Path,
+    vault: &'a str,
+}
+
+fn bridge_wallet_view(
+    sc: &crate::send::SendConfig,
+    records: &Path,
+    vault: &str,
+) -> Result<crate::helper::WalletView, crate::tools::ToolError> {
+    crate::helper::settle_wallet(
+        &sc.devtool,
+        &sc.wallet_dir,
+        &sc.lightwalletd,
+        records,
+        vault,
+        crate::helper::now_secs,
+    )
+}
+
+/// The bridge builds with no expiry hold (`epoch.rs`), so an attempt is never judged dead by the
+/// epoch rule here: only by the chain or its expiry.
+fn bridge_epoch_rules() -> (konclave_seal::epochs::Table, bool) {
+    (konclave_seal::epochs::MAINNET, false)
+}
+
+impl crate::send_record::SettleSteps for BridgeWallet<'_> {
+    fn read_wallet(&self) -> Result<crate::helper::WalletView, crate::tools::ToolError> {
+        bridge_wallet_view(self.sc, self.records, self.vault)
+    }
+    fn rules(&self) -> (konclave_seal::epochs::Table, bool) {
+        bridge_epoch_rules()
+    }
+}
+
 fn not_ready(state: &str) -> Response {
     Response::json(
         409,
@@ -1862,6 +2184,106 @@ fn not_ready(state: &str) -> Response {
 /// Where the bridge keeps its send records: beside its database, one directory per vault.
 fn send_records_dir(cfg: &Config) -> PathBuf {
     PathBuf::from(format!("{}.sends", cfg.db_path))
+}
+
+/// This vault's proposals, and only this vault's: the book answers for every vault it holds.
+fn vault_proposals(store: &Store, vault_id: &str) -> Result<Vec<ProposalRecord>, String> {
+    Ok(store
+        .list_all_proposals(vault_id)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|r| r.vault_id == vault_id)
+        .collect())
+}
+
+/// The ONE reading of "has this payment left the wallet" for a send record, for the reconcile passes
+/// and the boot line alike. A record that can be read names its proposal by its exact id: sent when
+/// that proposal has left, held when it has not or does not exist. A record that cannot be read
+/// names only its file's stem, which several ids can share, so it is judged by every proposal that
+/// files under that stem (whether or not one of them has an id equal to the stem): sent only when
+/// there is one and every one has left.
+fn left_by_name<'a>(
+    proposals: &'a [ProposalRecord],
+) -> impl Fn(crate::send_record::Named<'_>) -> bool + 'a {
+    use crate::send_record::Named;
+    move |name: Named<'_>| match name {
+        Named::Id(id) => proposals
+            .iter()
+            .find(|r| r.id == id)
+            .is_some_and(left_the_wallet),
+        Named::Stem(stem) => {
+            let mut under = proposals
+                .iter()
+                .filter(|r| crate::helper::proposal_file_stem(&r.id) == stem)
+                .peekable();
+            under.peek().is_some() && under.all(left_the_wallet)
+        }
+    }
+}
+
+/// The attempts of `dir` whose payment is held, readable ones only.
+fn held_attempts(
+    records: &Path,
+    dir: &str,
+    proposals: &[ProposalRecord],
+) -> Vec<crate::send_record::Attempt> {
+    crate::send_record::held_records(records, dir, left_by_name(proposals))
+}
+
+/// What is on record for each payment of a vault whose send is held, by the payment's id: the ONE
+/// mapping from a record to the payments it names, for the reconcile pass and the screen alike.
+/// `proposals` is every proposal of the vault, the ones that left the wallet included.
+fn held_payments(
+    records: &Path,
+    dir: &str,
+    proposals: &[ProposalRecord],
+) -> crate::send_record::HeldMap {
+    let ids: Vec<&str> = proposals.iter().map(|r| r.id.as_str()).collect();
+    crate::send_record::held_by_proposal(records, dir, &ids, left_by_name(proposals))
+}
+
+/// The held sends of `vault_id`, once per request, for [`ProposalDto::with_store`]. Reads the record
+/// files and the vault's proposals; never the wallet.
+fn pending_for(
+    cfg: &Config,
+    store: &Store,
+    vault_id: &str,
+) -> Result<crate::send_record::HeldMap, Response> {
+    let all = vault_proposals(store, vault_id)
+        .map_err(|e| Response::json(500, &serde_json::json!({"error": "store", "detail": e})))?;
+    Ok(held_payments(
+        &send_records_dir(cfg),
+        &crate::helper::proposal_file_stem(vault_id),
+        &all,
+    ))
+}
+
+/// A payment that left, as the book reads it: `Sent` or `Confirmed`.
+fn left_the_wallet(r: &ProposalRecord) -> bool {
+    use crate::proposal::ProposalState;
+    matches!(r.state, ProposalState::Sent | ProposalState::Confirmed)
+}
+
+/// The payments whose send is on record and not settled, across every vault, for the boot line.
+/// Reads the store and the record files; decides nothing.
+fn boot_held_payments(cfg: &Config) -> Vec<crate::send_record::HeldPayment> {
+    use std::collections::HashMap;
+    let Ok(store) = open_store(cfg) else {
+        return Vec::new();
+    };
+    // Per directory, not per vault: two vault ids can file under one name.
+    let mut by_dir: HashMap<String, Vec<ProposalRecord>> = HashMap::new();
+    for v in store.list_vaults().unwrap_or_default() {
+        if let Ok(all) = store.list_all_proposals(&v.id) {
+            by_dir
+                .entry(crate::helper::proposal_file_stem(&v.id))
+                .or_default()
+                .extend(all.into_iter().filter(|r| r.vault_id == v.id));
+        }
+    }
+    crate::send_record::unsettled_attempts_with(&send_records_dir(cfg), |vault, name| {
+        by_dir.get(vault).is_some_and(|all| left_by_name(all)(name))
+    })
 }
 
 /// The bridge's engine steps: the ceremony with this device's shares, then the broadcast. Driven only
@@ -1885,31 +2307,25 @@ impl crate::send_record::SendSteps for BridgeSend<'_> {
         crate::send::broadcast_signed(self.sc, signed)
     }
     fn settle_wallet(&self) -> Result<crate::helper::WalletView, crate::tools::ToolError> {
-        crate::helper::settle_wallet(
-            &self.sc.devtool,
-            &self.sc.wallet_dir,
-            &self.sc.lightwalletd,
-            self.records,
-            self.vault,
-            crate::helper::now_secs,
-        )
+        bridge_wallet_view(self.sc, self.records, self.vault)
     }
-    /// The bridge builds with no expiry hold (`epoch.rs`), so an attempt is never judged dead by the
-    /// epoch rule here: only by the chain or its expiry.
     fn epoch_rules(&self) -> (konclave_seal::epochs::Table, bool) {
-        (konclave_seal::epochs::MAINNET, false)
+        bridge_epoch_rules()
     }
 }
 
 /// A bridge proposal as the send record sees it. Its records are filed under a file-safe form of the
 /// vault id.
-struct BridgeTarget<'a> {
-    store: &'a mut Store,
+///
+/// The store sits behind a cell so that one pass can hold several targets in turn (a reconcile that
+/// finds two payments mined): each `mark_sent` borrows it for the one write and lets go.
+struct BridgeTarget<'a, 's> {
+    store: &'a std::cell::RefCell<&'s mut Store>,
     rec: ProposalRecord,
     vault: String,
 }
 
-impl crate::send_record::SendTarget for BridgeTarget<'_> {
+impl crate::send_record::SendTarget for BridgeTarget<'_, '_> {
     fn vault_id(&self) -> &str {
         &self.vault
     }
@@ -1917,13 +2333,14 @@ impl crate::send_record::SendTarget for BridgeTarget<'_> {
         &self.rec.id
     }
     fn state(&self) -> String {
-        use crate::proposal::ProposalState;
-        match self.rec.state {
-            ProposalState::Ready => "ready".into(),
-            // Both mean the payment left: nothing is sent again.
-            ProposalState::Sent | ProposalState::Confirmed => "sent".into(),
-            other => format!("{other:?}").to_lowercase(),
+        // Sent and Confirmed both mean the payment left: nothing is sent again.
+        if left_the_wallet(&self.rec) {
+            return "sent".into();
         }
+        format!("{:?}", self.rec.state).to_lowercase()
+    }
+    fn expiry_unix(&self) -> Option<i64> {
+        self.rec.expiry_unix
     }
     /// The payment is on the network (or found mined): the proposal is `Sent` with its txid, whatever
     /// it reads now, as the coordinator records one.
@@ -1935,11 +2352,35 @@ impl crate::send_record::SendTarget for BridgeTarget<'_> {
     ) -> Vec<String> {
         self.rec.state = crate::proposal::ProposalState::Sent;
         self.rec.txid = Some(txid.to_string());
-        match self.store.update_proposal(&self.rec) {
+        match self.store.borrow_mut().update_proposal(&self.rec) {
             Ok(()) => Vec::new(),
-            Err(e) => vec![format!("proposal record: {e}")],
+            Err(e) => {
+                let problem = format!("proposal record: {e}");
+                // As the coordinator does: the payment may be on the network and the book does not
+                // say so, which is worth a line (short vault id, no txid).
+                crate::send_record::log(
+                    &self.vault,
+                    &self.rec.id,
+                    &format!("a record of this payment was not written: {problem}"),
+                );
+                vec![problem]
+            }
         }
     }
+}
+
+/// A send that failed before anything left. An address the wallet library refused for its expiry
+/// is answered as the coordinator answers it (#1053), named by its line on a payroll; anything else
+/// is the 502 it was.
+fn prepare_failed(e: crate::tools::ToolError, plan: &crate::send::SpendPlan) -> Response {
+    if let Some(d) = crate::send::destination_expired_of(&e) {
+        let payroll = matches!(plan, crate::send::SpendPlan::Payroll { .. });
+        return Response::json(422, &crate::send::destination_expired_body(d, payroll));
+    }
+    Response::json(
+        502,
+        &serde_json::json!({"error": "send failed", "detail": e.to_string()}),
+    )
 }
 
 /// A real send from the bridge: through the one function that records an attempt before its
@@ -1952,6 +2393,7 @@ fn send_for_real(
     plan: &crate::send::SpendPlan,
 ) -> Response {
     use crate::send_record::{send_with, SendResult};
+    let cell = std::cell::RefCell::new(&mut store);
     let records = send_records_dir(cfg);
     let vault = crate::helper::proposal_file_stem(&rec.vault_id);
     let id = rec.id.clone();
@@ -1964,10 +2406,11 @@ fn send_for_real(
         vault: &vault,
     };
     let target = BridgeTarget {
-        store: &mut store,
+        store: &cell,
         rec,
         vault: vault.clone(),
     };
+    // No borrow of the cell is held across the send: the target takes it for its one write.
     let result = send_with(&records, target, &steps, |_| Ok::<(), ()>(()));
     let (txid, record_error) = match result {
         SendResult::Sent {
@@ -1988,12 +2431,7 @@ fn send_for_real(
                 &serde_json::json!({"error": crate::send_record::BROADCAST_TEXT, "txid": txid}),
             );
         }
-        SendResult::PrepareFailed(e) => {
-            return Response::json(
-                502,
-                &serde_json::json!({"error": "send failed", "detail": e.to_string()}),
-            )
-        }
+        SendResult::PrepareFailed(e) => return prepare_failed(e, plan),
         SendResult::RecordFailed(why) => {
             eprintln!("konclave serve: the send was not recorded, so nothing was sent: {why}");
             return Response::json(
@@ -2009,24 +2447,16 @@ fn send_for_real(
         }
         SendResult::Refused(()) => return not_ready("refused"),
     };
-    if let Some(e) = &record_error {
-        eprintln!("konclave serve: sent, but a record was not written: {e}");
-    }
-    let updated = match store.get_proposal(&id) {
-        Ok(Some(r)) => r,
-        _ => {
-            return Response::json(
-                200,
-                &serde_json::json!({"txid": txid, "record_error": record_error}),
-            )
-        }
-    };
-    Response::json(
-        200,
-        &serde_json::json!({
-            "proposal": ProposalDto::with_store(updated, &store),
-            "txid": txid
-        }),
+    // A record that could not be written was logged where it failed (with the short vault id, no txid).
+    // The payment left either way: the txid and any record error are in every answer, so a proposal
+    // that still reads as before is never taken for one that was not sent.
+    answer_with_proposal(
+        cfg,
+        &store,
+        &id,
+        Some(txid),
+        record_error,
+        serde_json::Map::new(),
     )
 }
 
@@ -2372,6 +2802,14 @@ pub fn serve(cfg: Config, port: u16) -> std::io::Result<()> {
         cfg.web_dir.display(),
         cfg.db_path
     );
+    // Payments whose send is on record and not settled: nothing is decided here, the next send or
+    // reconcile settles each one. Counts only, no ids.
+    let held = boot_held_payments(&cfg);
+    eprintln!(
+        "send records: {} held payment(s), {} of them with an unreadable record",
+        held.len(),
+        held.iter().filter(|h| h.unreadable).count()
+    );
     // The loop never ends on purpose; if it does, by a panic or otherwise, the process exits with
     // the same failure code as the public servers' workers.
     konclave_http::run_in_place("konclave serve", || serve_on(&server, &cfg, &session_token))
@@ -2469,26 +2907,80 @@ fn serve_on(server: &tiny_http::Server, cfg: &Config, session_token: &str) {
     }
 }
 
-/// Reconcile a vault's cached proposals against the FRESH on-chain state (multi-device
-/// reconciliation, §8 - on-chain wins). Reads the shielded spendable (Orchard + Ironwood) **and** the wallet's mined txids
-/// (`list-tx`) from a live wallet sync, then applies the pure [`crate::reconcile`] decision through
+/// Reconcile a vault's cached proposals against the on-chain state the wallets last saw
+/// (multi-device reconciliation, §8 - on-chain wins). Reads the shielded spendable (Orchard +
+/// Ironwood) **and** the wallet's mined txids (`list-tx`) as each wallet stands at its last sync -
+/// the balance wallet and, for held sends, the ceremony wallet - then applies the pure [`crate::reconcile`] decision through
 /// [`Store::reconcile_proposals`]: the balance half invalidates (`Superseded`) reservations the
-/// freshly-synced spendable can no longer fund, and `confirmed_txids` promotes a locally-`Sent`
-/// proposal to `Confirmed`. A fresh sync before the call makes the wallet's view current.
+/// spendable, as of the balance wallet's last sync, can no longer fund, and `confirmed_txids` promotes a locally-`Sent`
+/// proposal to `Confirmed`. It does not sync: it reads the ceremony wallet as of that wallet's last
+/// sync, so a settle that needs the chain as it is now syncs first.
+///
+/// `records` is where the sends' records are kept (`None` reads none): a payment whose send is on
+/// record and not settled is held, never superseded. `ceremony` is the wallet those sends were made
+/// from: with it, a held payment whose transaction it shows mined is recorded as sent first. Without
+/// it the payment is held and nothing is promoted.
 pub fn reconcile_vault(
     store: &mut Store,
     wallet: &dyn WalletReader,
+    records: Option<&Path>,
+    ceremony: Option<&dyn WalletReader>,
     vault_id: &str,
 ) -> Result<crate::reconcile::ReconcileReport, String> {
+    let mut held_ids = std::collections::HashSet::new();
+    let mut mined: Vec<String> = Vec::new();
+    if let Some(records) = records {
+        let dir = crate::helper::proposal_file_stem(vault_id);
+        // A payment whose send is on record is not a reservation the chain may take back: it may be
+        // on the network already. Those that the ceremony wallet shows mined are recorded as sent
+        // first (`promote_from`, the one decider the coordinator uses too), so they read Confirmed
+        // below. Without a ceremony wallet nothing can be promoted, but the payment is still held.
+        let all = vault_proposals(store, vault_id)?;
+        let attempts = held_attempts(records, &dir, &all);
+        if let (Some(ceremony), false) = (ceremony, attempts.is_empty()) {
+            // The wallet the send used, not the balance wallet, which may be another or absent.
+            match ceremony.confirmed_txids() {
+                Ok(m) => mined = m,
+                Err(e) => eprintln!(
+                    "konclave serve: could not read the ceremony wallet of vault {} as of its last sync, to settle sends: {}",
+                    crate::helper::short_id(&dir),
+                    crate::helper::loggable(vault_id, &e)
+                ),
+            }
+            let cell = std::cell::RefCell::new(&mut *store);
+            crate::send_record::promote_from(records, &mined, attempts, |id| {
+                // The bridge promotes only a payment that reads ready, superseded or expired: a
+                // rejected, awaiting or draft one is left as it is (the hosted coordinator offers
+                // every proposal it has).
+                let rec = all.iter().find(|r| {
+                    use crate::proposal::ProposalState as S;
+                    r.id == id && matches!(r.state, S::Ready | S::Superseded | S::Expired)
+                })?;
+                Some(BridgeTarget {
+                    store: &cell,
+                    rec: rec.clone(),
+                    vault: dir.clone(),
+                })
+            });
+        }
+        // Held now: what is still on record and not sent, a record that cannot be read included (it
+        // refuses every send for its proposal, and nothing says the payment did not go out).
+        let all = vault_proposals(store, vault_id)?;
+        held_ids = held_payments(records, &dir, &all).into_keys().collect();
+    }
     let bal = wallet.balance()?;
+    let mut confirmed_txids = wallet.confirmed_txids()?;
+    // What the ceremony wallet showed mined counts too, so a payment just recorded as sent is
+    // confirmed in this pass and not the next.
+    confirmed_txids.extend(mined);
     let snapshot = crate::reconcile::ChainSnapshot {
         // Include the Ironwood pool: post-NU6.3 a vault's spendable lives there, and reconciling
         // against Orchard-only would read 0 and wrongly supersede live reservations.
         spendable: bal.shielded_spendable(),
-        confirmed_txids: wallet.confirmed_txids()?,
+        confirmed_txids,
     };
     store
-        .reconcile_proposals(vault_id, &snapshot)
+        .reconcile_proposals(vault_id, &snapshot, &held_ids)
         .map_err(|e| e.to_string())
 }
 
@@ -2513,8 +3005,19 @@ fn reconcile_report_json(report: &crate::reconcile::ReconcileReport) -> serde_js
     })
 }
 
-/// `POST /api/vault/reconcile` - sync the on-chain balance and reconcile this vault's proposals
-/// (§8, on-chain wins). Needs a live wallet; returns the reconciliation report so the UI can show
+/// The wallet the bridge's sends were made from, when a send path is wired. It is not the balance
+/// wallet, which may be another or absent, and it is the one that shows a send mined.
+fn ceremony_wallet(cfg: &Config) -> Option<LiveWallet> {
+    cfg.ceremony.as_ref().map(|sc| LiveWallet {
+        devtool: sc.devtool.clone(),
+        wallet_dir: sc.wallet_dir.clone(),
+        server: sc.lightwalletd.clone(),
+    })
+}
+
+/// `POST /api/vault/reconcile` - reconcile this vault's proposals against what the balance wallet
+/// and the ceremony wallet show as of their last sync (§8, on-chain wins); it syncs neither. Needs a
+/// live wallet; returns the reconciliation report so the UI can show
 /// what the chain changed (a payment another device already sent, a now-unfundable reservation).
 fn reconcile_handler(cfg: &Config, want: Option<&str>) -> Response {
     let wallet = match cfg.wallet.as_ref() {
@@ -2530,7 +3033,17 @@ fn reconcile_handler(cfg: &Config, want: Option<&str>) -> Response {
         Ok(None) => return bad("no vault on this device", "no vault"),
         Err(r) => return r,
     };
-    match reconcile_vault(&mut store, wallet.as_ref(), &vault_id) {
+    // The records of earlier sends are read whether or not a send path is wired: a payment whose
+    // send is on record is held either way. Only the promotion needs the wallet the sends used.
+    let records = send_records_dir(cfg);
+    let ceremony = ceremony_wallet(cfg);
+    match reconcile_vault(
+        &mut store,
+        wallet.as_ref(),
+        Some(records.as_path()),
+        ceremony.as_ref().map(|w| w as &dyn WalletReader),
+        &vault_id,
+    ) {
         Ok(report) => Response::json(200, &reconcile_report_json(&report)),
         Err(e) => Response::json(500, &serde_json::json!({"error": "reconcile", "detail": e})),
     }
@@ -2538,6 +3051,39 @@ fn reconcile_handler(cfg: &Config, want: Option<&str>) -> Response {
 
 #[cfg(test)]
 mod tests {
+
+    /// #1053. The local bridge answers an expired destination as the coordinator does, by its line
+    /// on a payroll, and leaves any other failure the 502 it was.
+    #[test]
+    fn the_bridge_answers_an_expired_destination_as_the_coordinator_does() {
+        use crate::send::{DestinationExpired, Expiry, PayrollDest, SpendPlan};
+        let d = DestinationExpired {
+            line: 0,
+            expiry: Expiry::ExpiresTooSoon,
+        };
+        let failed = |code: i32, stdout: String| crate::tools::ToolError::NonZero {
+            program: "konclave-signer".into(),
+            code: Some(code),
+            stderr: String::new(),
+            stdout,
+        };
+        let payroll = SpendPlan::Payroll {
+            lines: vec![PayrollDest {
+                address: "u1x".into(),
+                value_zat: 1,
+                memo: None,
+            }],
+        };
+        let r = super::prepare_failed(failed(4, d.to_line()), &payroll);
+        assert_eq!(r.status, 422);
+        let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+        assert_eq!(b, crate::send::destination_expired_body(d, true));
+        assert_eq!(b["line"], 1);
+        assert_eq!(
+            super::prepare_failed(failed(1, d.to_line()), &payroll).status,
+            502
+        );
+    }
 
     #[test]
     fn the_served_page_carries_a_content_security_policy() {
@@ -2884,15 +3430,52 @@ mod tests {
         }
     }
 
+    /// A path for a test's database with nothing left at it from an earlier process: the database,
+    /// its journal files and the record directory beside it. Process ids repeat across runs, so a
+    /// path made of the pid and a counter can name a directory an earlier run filled.
+    fn fresh_db_path(dir: &std::path::Path, pid: u32, id: u64) -> String {
+        let p = dir.join(format!("konclave-test-{pid}-{id}.db"));
+        let name = p.to_string_lossy().into_owned();
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let _ = std::fs::remove_file(format!("{name}{suffix}"));
+        }
+        let _ = std::fs::remove_dir_all(format!("{name}.sends"));
+        name
+    }
+
     fn tmp_db() -> String {
         // A unique temp path per test - a process-wide counter is collision-free even
         // under cargo's parallel test threads.
         use std::sync::atomic::{AtomicU64, Ordering};
         static N: AtomicU64 = AtomicU64::new(0);
         let id = N.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!("konclave-test-{}-{id}.db", std::process::id()));
-        let _ = std::fs::remove_file(&p);
-        p.to_string_lossy().into_owned()
+        fresh_db_path(&std::env::temp_dir(), std::process::id(), id)
+    }
+
+    #[test]
+    fn a_test_database_path_starts_with_nothing_an_earlier_process_left_at_it() {
+        let dir = std::env::temp_dir().join(format!("konclave-fresh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = dir
+            .join("konclave-test-1-1.db")
+            .to_string_lossy()
+            .into_owned();
+        std::fs::write(&name, b"old").unwrap();
+        std::fs::write(format!("{name}-wal"), b"old").unwrap();
+        std::fs::create_dir_all(format!("{name}.sends/vault/send-attempts")).unwrap();
+        std::fs::write(format!("{name}.sends/vault/send-attempts/p.json"), b"{}").unwrap();
+        let fresh = fresh_db_path(&dir, 1, 1);
+        assert_eq!(fresh, name);
+        assert!(!std::path::Path::new(&fresh).exists(), "the old database");
+        assert!(
+            !std::path::Path::new(&format!("{name}-wal")).exists(),
+            "the old journal"
+        );
+        assert!(
+            !std::path::Path::new(&format!("{name}.sends")).exists(),
+            "the old send records"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn cfg_with(db: String, wallet: Option<Box<dyn WalletReader>>) -> Config {
@@ -3007,7 +3590,7 @@ mod tests {
             result: Ok(bal(50_000)),
         };
 
-        let report = reconcile_vault(&mut store, &wallet, "v").unwrap();
+        let report = reconcile_vault(&mut store, &wallet, None, None, "v").unwrap();
 
         assert!(report.diverged());
         assert_eq!(report.over_reserved.as_u64(), 30_000);
@@ -3062,7 +3645,7 @@ mod tests {
             confirmed: vec!["deadbeefcafef00d".into()],
         };
 
-        let report = reconcile_vault(&mut store, &wallet, "v").unwrap();
+        let report = reconcile_vault(&mut store, &wallet, None, None, "v").unwrap();
 
         assert!(report.diverged());
         assert_eq!(
@@ -3082,12 +3665,465 @@ mod tests {
             confirmed: vec![],
         };
 
-        reconcile_vault(&mut store, &wallet, "v").unwrap();
+        reconcile_vault(&mut store, &wallet, None, None, "v").unwrap();
 
         assert_eq!(
             store.get_proposal("sent").unwrap().unwrap().state,
             crate::proposal::ProposalState::Sent
         );
+    }
+
+    // ---- a payment whose send is on record (held) ----
+
+    use crate::proposal::ProposalState as St;
+
+    fn records_of(db: &str) -> PathBuf {
+        PathBuf::from(format!("{db}.sends"))
+    }
+
+    /// A proposal of `vault` in `state`, creating the vault on first use.
+    fn seed_proposal(db: &str, vault: &str, id: &str, state: St, value: u64, created_at: i64) {
+        let mut store = Store::open(db).unwrap();
+        if store.get_vault(vault).unwrap().is_none() {
+            store
+                .save_vault(&VaultRecord {
+                    id: vault.into(),
+                    name: "V".into(),
+                    quorum: crate::proposal::Quorum::new(2, 3).unwrap(),
+                    group_pubkey: "g".into(),
+                    orchard_address: "a".into(),
+                    ufvk: "u".into(),
+                    server_url: None,
+                })
+                .unwrap();
+        }
+        store
+            .insert_proposal(&ProposalRecord {
+                id: id.into(),
+                vault_id: vault.into(),
+                kind: ProposalKind::Payment,
+                state,
+                proposer: "alice".into(),
+                value_total: Zatoshis::from_u64(value).unwrap(),
+                memo: None,
+                to_address: Some("u1x".into()),
+                expiry_unix: None,
+                txid: None,
+                created_at: Some(created_at),
+                approvals: vec![],
+                refusals: vec![],
+            })
+            .unwrap();
+    }
+
+    const TX_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa11";
+    const TX_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb22";
+
+    /// The record a send leaves before it broadcasts, filed under `vault`'s file-safe name.
+    fn seed_attempt(db: &str, vault: &str, proposal: &str, txid: &str) {
+        crate::send_record::record_attempt(
+            &records_of(db),
+            &crate::send_record::Attempt {
+                version: 1,
+                proposal_id: proposal.into(),
+                vault_id: crate::helper::proposal_file_stem(vault),
+                txid: txid.into(),
+                reported_txid: None,
+                sighash: "ab".repeat(32),
+                signatures: vec![],
+                expiry_height: 0,
+                branch_id: None,
+                recorded_at_unix: 1,
+            },
+        )
+        .unwrap();
+    }
+
+    fn state_of(store: &Store, id: &str) -> St {
+        store.get_proposal(id).unwrap().unwrap().state
+    }
+
+    /// Reconcile `vault` as the handler does with a ceremony: `spendable` on the balance wallet,
+    /// `mined` on the ceremony wallet.
+    fn reconcile_held(db: &str, vault: &str, spendable: u64, mined: &[&str]) -> Store {
+        let mut store = Store::open(db).unwrap();
+        let wallet = FakeWalletTx {
+            balance: bal(spendable),
+            confirmed: vec![],
+        };
+        let ceremony = FakeWalletTx {
+            balance: bal(0),
+            confirmed: mined.iter().map(|t| t.to_string()).collect(),
+        };
+        let records = records_of(db);
+        reconcile_vault(
+            &mut store,
+            &wallet,
+            Some(records.as_path()),
+            Some(&ceremony as &dyn WalletReader),
+            vault,
+        )
+        .unwrap();
+        store
+    }
+
+    #[test]
+    fn a_ready_payment_with_its_send_on_record_is_not_superseded_while_it_is_not_mined() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let store = reconcile_held(&db, "v", 10_000, &[]);
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+
+        // The pair: the same proposal with no send on record is superseded.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        let store = reconcile_held(&db, "v", 10_000, &[]);
+        assert_eq!(state_of(&store, "p1"), St::Superseded);
+    }
+
+    #[test]
+    fn a_ready_payment_found_mined_is_sent_and_then_confirmed_in_the_same_pass() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let store = reconcile_held(&db, "v", 0, &[TX_A]);
+        let p = store.get_proposal("p1").unwrap().unwrap();
+        assert_eq!(p.state, St::Confirmed);
+        assert_eq!(p.txid.as_deref(), Some(TX_A));
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_read_holds_the_payment_as_well() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        let dir = crate::send_record::attempts_dir(&records_of(&db), "v");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("p1.json"), "{ not json").unwrap();
+        let store = reconcile_held(&db, "v", 10_000, &[TX_A]);
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+    }
+
+    #[test]
+    fn a_payment_the_book_called_superseded_or_expired_is_sent_when_its_send_is_found_mined() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Superseded, 50_000, 1);
+        seed_proposal(&db, "v", "p2", St::Expired, 50_000, 2);
+        seed_attempt(&db, "v", "p1", TX_A);
+        seed_attempt(&db, "v", "p2", TX_B);
+        let store = reconcile_held(&db, "v", 0, &[TX_A, TX_B]);
+        assert_eq!(state_of(&store, "p1"), St::Confirmed);
+        assert_eq!(state_of(&store, "p2"), St::Confirmed);
+    }
+
+    #[test]
+    fn a_mined_payment_does_not_cost_a_newer_one_its_place() {
+        // `p1` went out and took the notes; `p2` fits in what is left. Counting `p1` as a live
+        // reservation would have superseded `p2` in its place.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 50_000, 1);
+        seed_proposal(&db, "v", "p2", St::Ready, 50_000, 2);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let store = reconcile_held(&db, "v", 50_000, &[TX_A]);
+        assert_eq!(state_of(&store, "p1"), St::Confirmed);
+        assert_eq!(state_of(&store, "p2"), St::Ready);
+    }
+
+    #[test]
+    fn two_mined_payments_of_one_vault_are_both_recorded() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 10_000, 1);
+        seed_proposal(&db, "v", "p2", St::Ready, 10_000, 2);
+        seed_attempt(&db, "v", "p1", TX_A);
+        seed_attempt(&db, "v", "p2", TX_B);
+        let store = reconcile_held(&db, "v", 0, &[TX_A, TX_B]);
+        assert_eq!(state_of(&store, "p1"), St::Confirmed);
+        assert_eq!(state_of(&store, "p2"), St::Confirmed);
+    }
+
+    #[test]
+    fn a_record_filed_under_a_name_two_vaults_share_settles_only_its_own_vaults_proposal() {
+        // `v1` and `v_1` are one directory name. The attempt is for `v1`'s `p1`; reconciling `v_1`
+        // must not promote it, though the record is there and its transaction is mined.
+        let db = tmp_db();
+        seed_proposal(&db, "v1", "p1", St::Ready, 10_000, 1);
+        seed_proposal(&db, "v_1", "q1", St::Ready, 10_000, 1);
+        seed_attempt(&db, "v1", "p1", TX_A);
+        let store = reconcile_held(&db, "v_1", 1_000_000, &[TX_A]);
+        assert_eq!(
+            state_of(&store, "p1"),
+            St::Ready,
+            "another vault's proposal"
+        );
+        assert_eq!(state_of(&store, "q1"), St::Ready);
+    }
+
+    #[test]
+    fn a_ceremony_wallet_that_cannot_be_read_leaves_the_payment_held() {
+        struct Down;
+        impl WalletReader for Down {
+            fn info(&self) -> Result<ChainInfo, String> {
+                Err("down".into())
+            }
+            fn balance(&self) -> Result<Balance, String> {
+                Err("down".into())
+            }
+            fn confirmed_txids(&self) -> Result<Vec<String>, String> {
+                Err("down".into())
+            }
+        }
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let mut store = Store::open(&db).unwrap();
+        let wallet = FakeWallet {
+            result: Ok(bal(10_000)),
+        };
+        let records = records_of(&db);
+        reconcile_vault(
+            &mut store,
+            &wallet,
+            Some(records.as_path()),
+            Some(&Down as &dyn WalletReader),
+            "v",
+        )
+        .unwrap();
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+    }
+
+    #[test]
+    fn a_record_for_one_id_does_not_settle_another_that_files_under_the_same_stem() {
+        // `p1` and `p_1` are one file name. The attempt is for `p1`; `p_1` is a different payment.
+        // Either could be listed first, so both orders are run.
+        for (first, second) in [(1, 2), (2, 1)] {
+            let db = tmp_db();
+            seed_proposal(&db, "v", "p1", St::Ready, 10_000, first);
+            seed_proposal(&db, "v", "p_1", St::Ready, 10_000, second);
+            seed_attempt(&db, "v", "p1", TX_A);
+            let store = reconcile_held(&db, "v", 1_000_000, &[TX_A]);
+            assert_eq!(state_of(&store, "p1"), St::Confirmed);
+            let other = store.get_proposal("p_1").unwrap().unwrap();
+            assert_eq!(other.state, St::Ready, "order {first},{second}");
+            assert_eq!(other.txid, None, "it took the other payment's txid");
+        }
+    }
+
+    /// Writes `p1.json` under the vault's send records so it cannot be read.
+    fn seed_unreadable_record(db: &str, vault: &str, stem: &str) {
+        let dir = crate::send_record::attempts_dir(
+            &records_of(db),
+            &crate::helper::proposal_file_stem(vault),
+        );
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{stem}.json")), "{ not json").unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_record_holds_the_other_payment_under_its_stem_when_one_id_equals_the_stem() {
+        // `p1` has left; `p_1` files under the same stem and has not. The file `p1.json` cannot be
+        // read, so it may be either payment's: `p_1` stays held and is not superseded.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Sent, 10_000, 1);
+        seed_proposal(&db, "v", "p_1", St::Ready, 80_000, 2);
+        seed_unreadable_record(&db, "v", "p1");
+        let store = reconcile_held(&db, "v", 0, &[]);
+        assert_eq!(state_of(&store, "p_1"), St::Ready);
+    }
+
+    #[test]
+    fn an_unreadable_record_is_settled_only_when_every_payment_under_its_stem_has_left() {
+        // `p_1` has left, `p__1` has not: one that is sent does not settle the file for the other.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p_1", St::Sent, 10_000, 1);
+        seed_proposal(&db, "v", "p__1", St::Ready, 80_000, 2);
+        seed_unreadable_record(&db, "v", "p1");
+        let store = reconcile_held(&db, "v", 0, &[]);
+        assert_eq!(state_of(&store, "p__1"), St::Ready);
+        // And when both have left, nothing is held for it.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p_1", St::Sent, 10_000, 1);
+        seed_proposal(&db, "v", "p__1", St::Confirmed, 10_000, 2);
+        seed_proposal(&db, "v", "q", St::Ready, 80_000, 3);
+        seed_unreadable_record(&db, "v", "p1");
+        let store = reconcile_held(&db, "v", 0, &[]);
+        assert_eq!(state_of(&store, "q"), St::Superseded);
+    }
+
+    #[test]
+    fn the_boot_list_names_an_unreadable_record_whose_stem_equals_a_sent_id() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Sent, 10_000, 1);
+        seed_proposal(&db, "v", "p_1", St::Ready, 10_000, 2);
+        seed_unreadable_record(&db, "v", "p1");
+        let held = boot_held_payments(&cfg_with(db, None));
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert!(held[0].unreadable);
+    }
+
+    #[test]
+    fn the_boot_list_names_an_unreadable_record_with_no_payment_under_its_stem() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "other", St::Sent, 10_000, 1);
+        seed_unreadable_record(&db, "v", "ghost");
+        let held = boot_held_payments(&cfg_with(db, None));
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert!(held[0].unreadable && held[0].proposal == "ghost");
+    }
+
+    #[test]
+    fn the_boot_list_reads_each_vaults_own_proposals() {
+        // `a` holds a payment; `b` has a finished one. Each record is judged by its own vault.
+        let db = tmp_db();
+        seed_proposal(&db, "a", "held", St::Ready, 10_000, 1);
+        seed_proposal(&db, "b", "done", St::Sent, 10_000, 2);
+        seed_attempt(&db, "a", "held", TX_A);
+        seed_attempt(&db, "b", "done", TX_B);
+        let held = boot_held_payments(&cfg_with(db, None));
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert_eq!(held[0].proposal, "held");
+    }
+
+    #[test]
+    fn the_boot_list_names_a_record_whose_payment_is_not_in_the_book() {
+        // No proposal by that id: the record is held (named), and a sent payment that merely files
+        // under the same stem does not settle it.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p_1", St::Sent, 10_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        seed_attempt(&db, "v", "ghost", TX_B);
+        let held = boot_held_payments(&cfg_with(db, None));
+        let names: Vec<&str> = held.iter().map(|h| h.proposal.as_str()).collect();
+        assert_eq!(names, ["ghost", "p1"], "{held:?}");
+    }
+
+    #[test]
+    fn a_held_payment_does_not_hold_another_that_files_under_the_same_stem() {
+        // The held `p1` takes no reservation; `p_1` is not held, and the notes cannot fund it.
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_proposal(&db, "v", "p_1", St::Ready, 80_000, 2);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let store = reconcile_held(&db, "v", 10_000, &[]);
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+        assert_eq!(state_of(&store, "p_1"), St::Superseded);
+    }
+
+    #[test]
+    fn a_held_payment_with_an_underscore_in_its_id_is_the_one_held() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_proposal(&db, "v", "p_1", St::Ready, 80_000, 2);
+        seed_attempt(&db, "v", "p_1", TX_A);
+        let store = reconcile_held(&db, "v", 10_000, &[]);
+        assert_eq!(state_of(&store, "p_1"), St::Ready);
+        assert_eq!(state_of(&store, "p1"), St::Superseded);
+    }
+
+    #[test]
+    fn two_vaults_that_share_a_name_do_not_share_a_payment() {
+        // `v1`/`p1` and `v_1`/`p_1` file under the same names. The attempt is `v1`'s.
+        let db = tmp_db();
+        seed_proposal(&db, "v1", "p1", St::Ready, 10_000, 1);
+        seed_proposal(&db, "v_1", "p_1", St::Ready, 10_000, 1);
+        seed_attempt(&db, "v1", "p1", TX_A);
+        let store = reconcile_held(&db, "v_1", 1_000_000, &[TX_A]);
+        let other = store.get_proposal("p_1").unwrap().unwrap();
+        assert_eq!(other.state, St::Ready);
+        assert_eq!(other.txid, None, "it took another vault's txid");
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+    }
+
+    #[test]
+    fn only_a_ready_superseded_or_expired_payment_is_recorded_sent_when_mined() {
+        let db = tmp_db();
+        for (id, st) in [
+            ("rej", St::Rejected),
+            ("awa", St::Awaiting),
+            ("exp", St::Expired),
+            ("dra", St::Draft),
+            ("can", St::Cancelled),
+        ] {
+            seed_proposal(&db, "v", id, st, 10_000, 1);
+            seed_attempt(&db, "v", id, TX_A);
+        }
+        let store = reconcile_held(&db, "v", 1_000_000, &[TX_A]);
+        assert_eq!(state_of(&store, "rej"), St::Rejected);
+        assert_eq!(state_of(&store, "awa"), St::Awaiting);
+        assert_eq!(state_of(&store, "dra"), St::Draft);
+        assert_eq!(state_of(&store, "can"), St::Cancelled);
+        assert_eq!(state_of(&store, "exp"), St::Confirmed);
+    }
+
+    #[test]
+    fn a_payment_with_its_send_on_record_is_held_without_a_ceremony_wallet_too() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let mut store = Store::open(&db).unwrap();
+        let wallet = FakeWallet {
+            result: Ok(bal(10_000)),
+        };
+        let records = records_of(&db);
+        reconcile_vault(&mut store, &wallet, Some(records.as_path()), None, "v").unwrap();
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+    }
+
+    /// The route reads the ceremony wallet's mined list, not only the balance wallet's.
+    #[cfg(unix)]
+    #[test]
+    fn the_reconcile_route_records_a_payment_the_ceremony_wallet_shows_mined() {
+        let dir = std::env::temp_dir().join(format!("konclave-route-mined-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let list = format!("echo '[{{\"txid\":\"{TX_A}\",\"mined_height\":7}}]'");
+        let (sc, _log, listener) = scripted_ceremony(&dir, "exit 1", &list);
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let mut cfg = cfg_with(
+            db.clone(),
+            Some(Box::new(FakeWallet { result: Ok(bal(0)) })),
+        );
+        cfg.ceremony = Some(sc);
+        let r = handle(&cfg, "POST", "/api/vault/reconcile", b"");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let store = Store::open(&db).unwrap();
+        assert_eq!(state_of(&store, "p1"), St::Confirmed);
+        drop(listener);
+    }
+
+    /// The route holds a payment whose send is on record when no send path is wired.
+    #[test]
+    fn the_reconcile_route_holds_a_payment_on_record_with_no_send_path() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let cfg = cfg_with(
+            db.clone(),
+            Some(Box::new(FakeWallet {
+                result: Ok(bal(10_000)),
+            })),
+        );
+        let r = handle(&cfg, "POST", "/api/vault/reconcile", b"");
+        assert_eq!(r.status, 200);
+        let store = Store::open(&db).unwrap();
+        assert_eq!(state_of(&store, "p1"), St::Ready);
+    }
+
+    #[test]
+    fn the_boot_list_names_a_held_payment_and_not_a_finished_one() {
+        let db = tmp_db();
+        seed_proposal(&db, "v", "held", St::Ready, 10_000, 1);
+        seed_proposal(&db, "v", "done", St::Sent, 10_000, 2);
+        seed_proposal(&db, "v", "conf", St::Confirmed, 10_000, 3);
+        seed_attempt(&db, "v", "held", TX_A);
+        seed_attempt(&db, "v", "done", TX_B);
+        seed_attempt(&db, "v", "conf", TX_B);
+        let cfg = cfg_with(db, None);
+        let held = boot_held_payments(&cfg);
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert_eq!(held[0].proposal, "held");
+        assert!(!held[0].unreadable);
     }
 
     #[test]
@@ -3780,6 +4816,25 @@ mod tests {
         cfg_with(db, wallet)
     }
 
+    /// With nothing open, the list does not read the vault's history: a history row that cannot be
+    /// read does not turn an empty desk into an error.
+    #[test]
+    fn an_empty_desk_answers_without_reading_the_history() {
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute("UPDATE proposals SET state = 'refused'", [])
+            .unwrap();
+        drop(conn);
+        break_the_listing_of_the_vaults_proposals(&db);
+        let cfg = cfg_with(db, None);
+        let r = handle(&cfg, "GET", "/api/proposals", b"");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert!(body_json(&r)["proposals"].as_array().unwrap().is_empty());
+    }
+
     #[test]
     fn create_proposal_happy_path_awaiting() {
         let cfg = seeded_cfg(None);
@@ -3988,6 +5043,62 @@ mod tests {
         let r = handle(&cfg, "POST", "/api/payroll", body.as_bytes());
         assert_eq!(r.status, 400);
         assert_eq!(body_json(&r)["error"], "invalid line");
+    }
+
+    // #1187, #1186: Revision 2 addresses with an Orchard receiver, built by zcash_address from the
+    // Orchard receiver of `SpendingKey::from_bytes([7; 32])` (konclave-seal/tests/verdict.rs) and a
+    // fixed P2PKH. Public keys: send nothing to them.
+    const ZU_ORCHARD: &str = "zu1hy9eg8r42mygq28gh74ychuzdlh3nt99rnvtyz0c5frj86uqnvk6h7wxss28ygq2jllp6xu4ejzgzejnus6c6rys79z24z9xwg7qyw83";
+    const TU_P2PKH_ORCHARD: &str = "tu13x64p4ms7ym5shfj5a996daattyg4kzum5459yecy6e257xshpld3w25jnhjh3uamd59syxqt7ylqd5yhh8jka2wrcsdgspezlvyae455pht3kj3mz70mvaz505ay7kujnkm72xste6";
+    // ZIP 320's own example.
+    const TEX_ADDR: &str = "tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte";
+
+    #[test]
+    fn a_revision_2_address_with_an_orchard_receiver_is_accepted_with_live_wallet() {
+        // The prefix heuristic called these "unrecognized" before any real decode ran.
+        let cfg = live_cfg();
+        for a in [ZU_ORCHARD, TU_P2PKH_ORCHARD] {
+            let body = format!(
+                r#"{{"proposer":"Ana","to_address":"{a}","value_zec":"0.001","memo":"x"}}"#
+            );
+            let r = handle(&cfg, "POST", "/api/proposals", body.as_bytes());
+            assert_eq!(r.status, 201, "{a}: {}", body_json(&r));
+            assert_eq!(body_json(&r)["is_public"], false, "{a}");
+        }
+        let body = format!(
+            r#"{{"proposer":"Ana","lines":[{{"address":"{ZU_ORCHARD}","value_zec":"0.001"}},{{"address":"{TU_P2PKH_ORCHARD}","value_zec":"0.001"}}]}}"#
+        );
+        let r = handle(&cfg, "POST", "/api/payroll", body.as_bytes());
+        assert_eq!(r.status, 201, "{}", body_json(&r));
+    }
+
+    #[test]
+    fn a_valid_address_the_vault_cannot_pay_is_refused_by_name_not_as_invalid() {
+        let cfg = live_cfg();
+        for (a, reason) in [
+            (TEX_ADDR, "tex_address"),
+            (SAPLING_ADDR, "sapling_destination"),
+            (TESTNET_UA, "wrong_network"),
+        ] {
+            let body = format!(r#"{{"proposer":"Ana","to_address":"{a}","value_zec":"0.001"}}"#);
+            let r = handle(&cfg, "POST", "/api/proposals", body.as_bytes());
+            assert_eq!(r.status, 400, "{a}");
+            let v = body_json(&r);
+            assert_eq!(v["reason"], reason, "{a}: {v}");
+            if reason != "wrong_network" {
+                assert_ne!(v["error"], "invalid address", "{a}: {v}");
+            }
+            let body = format!(
+                r#"{{"proposer":"Ana","lines":[{{"address":"{a}","value_zec":"0.001"}}]}}"#
+            );
+            let r = handle(&cfg, "POST", "/api/payroll", body.as_bytes());
+            assert_eq!(r.status, 400, "{a}");
+            assert_eq!(body_json(&r)["reason"], reason, "{a}");
+            let body = format!(r#"{{"name":"Nova","address":"{a}"}}"#);
+            let r = handle(&cfg, "POST", "/api/beneficiaries", body.as_bytes());
+            assert_eq!(r.status, 400, "{a}");
+            assert_eq!(body_json(&r)["reason"], reason, "{a}");
+        }
     }
 
     #[test]
@@ -4582,6 +5693,60 @@ mod tests {
         drop(listener);
     }
 
+    /// A send that went out but whose proposal could not be marked sent says so: the answer carries
+    /// the txid and the record error beside the proposal as it still reads, so the screen does not
+    /// take an unchanged proposal for an unsent payment.
+    #[cfg(unix)]
+    #[test]
+    fn a_send_that_went_out_but_was_not_recorded_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("konclave-unrecorded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let db_dir = dir.join("db");
+        std::fs::create_dir_all(&db_dir).unwrap();
+        let db = db_dir.join("bridge.db").to_string_lossy().into_owned();
+        let txid = "b00389cb8e27c8cd7d293dc21578c88e216703e54a47371313220c2026e12d33".to_string();
+        // The broadcast succeeds and, as it does, the database's folder stops taking new files, so
+        // the write that marks the proposal sent fails while the proposal can still be read.
+        let (sc, _log, listener) = scripted_ceremony(
+            &dir,
+            &format!("chmod 555 {}; echo {txid}", db_dir.display()),
+            "exit 1",
+        );
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db, None);
+        cfg.ceremony = Some(sc);
+        let id = ready_payroll(&cfg);
+
+        let r = handle(
+            &cfg,
+            "POST",
+            &format!("/api/proposals/{id}/send"),
+            br#"{"dry_run":false}"#,
+        );
+        let probe = std::fs::write(db_dir.join("probe"), b"").is_ok();
+        std::fs::set_permissions(&db_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            !probe,
+            "this test needs a folder it cannot write to (it is running as root)"
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let b = body_json(&r);
+        assert_eq!(b["txid"], txid.as_str());
+        assert!(
+            b["record_error"].as_str().is_some_and(|e| !e.is_empty()),
+            "the record error is in the answer: {b}"
+        );
+        assert_eq!(
+            b["proposal"]["state"], "ready",
+            "the proposal as it still reads"
+        );
+        drop(listener);
+    }
+
     // ---- send guards (the ceremony itself is validated live, not in unit tests) ----
 
     fn dummy_ceremony() -> crate::send::SendConfig {
@@ -4649,6 +5814,55 @@ mod tests {
         assert_eq!(
             s.status, 409,
             "a send from a vault the ceremony isn't configured for must be refused"
+        );
+        assert_eq!(body_json(&s)["error"], "vault not signable here");
+    }
+
+    #[test]
+    fn settle_refuses_a_proposal_from_a_vault_the_ceremony_is_not_configured_for() {
+        use crate::proposal::{ProposalState, Quorum};
+        use crate::store::{ProposalRecord, VaultRecord};
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        // A second vault with a DIFFERENT group key than the configured ceremony (SLICE_GROUP).
+        store
+            .save_vault(&VaultRecord {
+                id: "vault-other".into(),
+                name: "Other".into(),
+                quorum: Quorum::new(2, 3).unwrap(),
+                group_pubkey: "00".repeat(32), // != SLICE_GROUP
+                orchard_address: SLICE_ADDRESS.into(),
+                ufvk: "u".into(),
+                server_url: None,
+            })
+            .unwrap();
+        // A Ready proposal on that other vault.
+        store
+            .insert_proposal(&ProposalRecord {
+                id: "p-other".into(),
+                vault_id: "vault-other".into(),
+                kind: ProposalKind::Payment,
+                state: ProposalState::Ready,
+                proposer: "Alice".into(),
+                value_total: Zatoshis::from_u64(1000).unwrap(),
+                memo: None,
+                to_address: Some(SLICE_ADDRESS.into()),
+                expiry_unix: None,
+                txid: None,
+                created_at: Some(0),
+                approvals: vec!["Alice".into(), "Bob".into()],
+                refusals: vec![],
+            })
+            .unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db, None);
+        cfg.ceremony = Some(dummy_ceremony()); // configured for SLICE_GROUP, not vault-other
+
+        let s = handle(&cfg, "POST", "/api/proposals/p-other/settle", b"");
+        assert_eq!(
+            s.status, 409,
+            "a settle against a vault the ceremony isn't configured for must be refused"
         );
         assert_eq!(body_json(&s)["error"], "vault not signable here");
     }
@@ -4889,8 +6103,9 @@ mod tests {
             .save_payroll_lines("roll", &[line("u1a"), line("u1b"), line("u1c")])
             .unwrap();
 
-        let json =
-            |r: ProposalRecord| serde_json::to_value(ProposalDto::with_store(r, &store)).unwrap();
+        let json = |r: ProposalRecord| {
+            serde_json::to_value(ProposalDto::with_store(r, &store, &Default::default())).unwrap()
+        };
         assert_eq!(json(payment)["destinations"], 1);
         assert_eq!(json(payroll)["destinations"], 3);
         // A payroll with no readable lines is unknown, never 1.
@@ -4935,6 +6150,1327 @@ mod tests {
             assert_eq!(r.status, 200, "{path}");
             let v = body_json(&r);
             assert_eq!(v[key][0]["destinations"], 3, "{path}");
+        }
+    }
+
+    // ---- a send that is on record and not settled, as the bridge tells the screen ----
+
+    /// The record a send leaves, with an expiry height, for the vault the demo seeds.
+    fn record_send_of(cfg: &Config, proposal: &str, txid: &str, expiry_height: u32) {
+        crate::send_record::record_attempt(
+            &send_records_dir(cfg),
+            &crate::send_record::Attempt {
+                version: 1,
+                proposal_id: proposal.into(),
+                vault_id: crate::helper::proposal_file_stem("vault-slice"),
+                txid: txid.into(),
+                reported_txid: None,
+                sighash: "ab".repeat(32),
+                signatures: vec![],
+                expiry_height,
+                branch_id: None,
+                recorded_at_unix: 1,
+            },
+        )
+        .unwrap();
+    }
+
+    /// A wallet script: the chain is at `tip` and `mined` are on it. Every call is logged to `marker`.
+    #[cfg(unix)]
+    fn wallet_body(marker: &std::path::Path, tip: u64, mined: &[&str]) -> String {
+        let list: Vec<String> = mined
+            .iter()
+            .map(|t| format!("{{\"txid\":\"{t}\",\"mined_height\":7}}"))
+            .collect();
+        format!(
+            "echo \"$*\" >> {}; case \"$*\" in *balance*) echo '{{\"chain_tip_height\":{tip},\"orchard_spendable\":0,\"sapling_spendable\":0,\"total\":0,\"transparent_spendable\":0}}';; *list-tx*) echo '[{}]';; *) exit 0;; esac",
+            marker.display(),
+            list.join(",")
+        )
+    }
+
+    /// A bridge with a ready payroll whose send is on record (it may be on the network). Returns the
+    /// config, the payroll's id, the log of the signer, the file the engine's send touches, the file
+    /// every wallet call touches, and what keeps the listener open.
+    #[cfg(unix)]
+    struct HeldBridge {
+        cfg: Config,
+        id: String,
+        signer_log: std::path::PathBuf,
+        sent_marker: std::path::PathBuf,
+        wallet_log: std::path::PathBuf,
+        _dir: SendDir,
+        _listener: std::net::TcpListener,
+    }
+
+    #[cfg(unix)]
+    fn held_bridge(name: &str, tip: u64, mined: &[&str], expiry_height: u32) -> HeldBridge {
+        held_bridge_with(name, expiry_height, |log| wallet_body(log, tip, mined))
+    }
+
+    /// [`held_bridge`] with the wallet's script chosen by the test (`log` is the file every call touches).
+    #[cfg(unix)]
+    fn held_bridge_with(
+        name: &str,
+        expiry_height: u32,
+        wallet: impl Fn(&std::path::Path) -> String,
+    ) -> HeldBridge {
+        let dir = std::env::temp_dir().join(format!("konclave-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let guard = SendDir(dir.clone());
+        std::fs::create_dir_all(&dir).unwrap();
+        let sent_marker = dir.join("broadcast-ran");
+        let wallet_log = dir.join("wallet.log");
+        let (sc, signer_log, listener) = scripted_ceremony(
+            &dir,
+            &format!("touch {}; exit 1", sent_marker.display()),
+            &wallet(&wallet_log),
+        );
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db, None);
+        cfg.ceremony = Some(sc);
+        let id = ready_payroll(&cfg);
+        record_send_of(&cfg, &id, TX_A, expiry_height);
+        HeldBridge {
+            cfg,
+            id,
+            signer_log,
+            sent_marker,
+            wallet_log,
+            _dir: guard,
+            _listener: listener,
+        }
+    }
+
+    #[cfg(unix)]
+    fn nothing_was_built_or_sent(b: &HeldBridge) {
+        let builds = std::fs::read_to_string(&b.signer_log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("build-payroll"))
+            .count();
+        assert_eq!(builds, 0, "settling builds nothing");
+        assert!(!b.sent_marker.exists(), "settling broadcasts nothing");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_held_send_is_on_the_proposal_in_the_list_and_alone_and_no_read_asks_the_wallet() {
+        let b = held_bridge("pending-reads", 1_000, &[], 5_000_000);
+        let one = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        let sp = &body_json(&one)["proposal"]["send_pending"];
+        assert_eq!(sp["txid"], TX_A);
+        assert_eq!(sp["unreadable"], false);
+        assert_eq!(body_json(&one)["proposal"]["state"], "ready");
+
+        let list = handle(&b.cfg, "GET", "/api/proposals", b"");
+        let pa = body_json(&list)["proposals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == b.id.as_str())
+            .unwrap()
+            .clone();
+        assert_eq!(pa["send_pending"]["txid"], TX_A);
+        let other = body_json(&list)["proposals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] != b.id.as_str())
+            .cloned()
+            .expect("the list has a second proposal to compare with");
+        assert!(
+            other.get("send_pending").is_none(),
+            "only the held one carries it"
+        );
+        let ledger = handle(&b.cfg, "GET", "/api/ledger", b"");
+        let row = body_json(&ledger)["ledger"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == b.id.as_str())
+            .cloned()
+            .expect("the ledger lists the held payment");
+        assert_eq!(row["send_pending"]["txid"], TX_A, "the ledger says it too");
+        assert!(
+            !b.wallet_log.exists(),
+            "a GET reads files and the book, never the wallet"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_record_that_cannot_be_read_is_pending_with_no_txid() {
+        let b = held_bridge("pending-unreadable", 1_000, &[], 5_000_000);
+        let file = std::fs::read_dir(send_records_dir(&b.cfg))
+            .unwrap()
+            .flatten()
+            .flat_map(|v| {
+                std::fs::read_dir(v.path().join("send-attempts"))
+                    .unwrap()
+                    .flatten()
+            })
+            .next()
+            .unwrap()
+            .path();
+        std::fs::write(&file, b"{not json").unwrap();
+        let one = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        let sp = &body_json(&one)["proposal"]["send_pending"];
+        assert_eq!(sp["unreadable"], true, "{sp}");
+        assert_eq!(sp["directory"], false, "one record, not the directory");
+        assert!(sp["txid"].is_null());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_vote_answers_with_the_held_send_still_on_the_proposal() {
+        let dir =
+            std::env::temp_dir().join(format!("konclave-pending-vote-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let cfg = cfg_with(db, None);
+        let r = handle(
+            &cfg,
+            "POST",
+            "/api/payroll",
+            br#"{"proposer":"Alice","lines":[{"address":"u1a","value_zec":"0.0002"}]}"#,
+        );
+        let id = body_json(&r)["proposal"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        record_send_of(&cfg, &id, TX_A, 5_000_000);
+        let a = handle(
+            &cfg,
+            "POST",
+            &format!("/api/proposals/{id}/approve"),
+            br#"{"member":"Bob"}"#,
+        );
+        assert_eq!(a.status, 200);
+        assert_eq!(body_json(&a)["proposal"]["send_pending"]["txid"], TX_A);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settling_a_send_found_mined_records_it_sent_and_builds_nothing() {
+        let b = held_bridge("settle-mined", 1_000, &[TX_A], 5_000_000);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["proposal"]["state"], "sent");
+        assert!(j["proposal"].get("send_pending").is_none());
+        assert_eq!(j["txid"], TX_A);
+        nothing_was_built_or_sent(&b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settling_a_send_that_can_still_be_mined_changes_nothing() {
+        let b = held_bridge("settle-possible", 1_000, &[], 5_000_000);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(body_json(&r)["error"], crate::send_record::UNSETTLED_TEXT);
+        let one = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        assert_eq!(body_json(&one)["proposal"]["state"], "ready");
+        assert_eq!(body_json(&one)["proposal"]["send_pending"]["txid"], TX_A);
+        nothing_was_built_or_sent(&b);
+    }
+
+    /// What a refused settle says and why, so the screen can tell "wait" from "nothing will change".
+    #[cfg(unix)]
+    fn settle_refusal(b: &HeldBridge) -> serde_json::Value {
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["error"], crate::send_record::UNSETTLED_TEXT);
+        nothing_was_built_or_sent(b);
+        j
+    }
+
+    fn record_file_of(b: &HeldBridge) -> PathBuf {
+        std::fs::read_dir(send_records_dir(&b.cfg))
+            .unwrap()
+            .flatten()
+            .flat_map(|v| {
+                std::fs::read_dir(v.path().join("send-attempts"))
+                    .unwrap()
+                    .flatten()
+            })
+            .next()
+            .unwrap()
+            .path()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_refused_because_the_send_can_still_be_mined_says_until_when() {
+        let b = held_bridge("settle-reason-possible", 1_000, &[], 5_000_000);
+        let j = settle_refusal(&b);
+        assert_eq!(j["reason"], "still_possible");
+        assert_eq!(j["until_height"], 5_000_000);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_refused_because_the_record_cannot_be_read_says_so_and_asks_no_wallet() {
+        let b = held_bridge("settle-reason-unreadable", 1_000, &[], 5_000_000);
+        let file = record_file_of(&b);
+        std::fs::write(&file, b"{not json").unwrap();
+        let j = settle_refusal(&b);
+        assert_eq!(j["reason"], "unreadable");
+        assert!(j.get("until_height").is_none());
+        assert_eq!(std::fs::read(&file).unwrap(), b"{not json");
+        assert!(
+            !b.wallet_log.exists(),
+            "an unreadable record asks no wallet"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_refused_because_the_wallet_could_not_be_read_says_nothing_was_learned() {
+        let b = held_bridge_with("settle-reason-wallet", 5_000_000, |_| "exit 1".into());
+        let j = settle_refusal(&b);
+        assert_eq!(j["reason"], "wallet_unread");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_refused_because_a_dead_send_could_not_be_archived_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and no side effects.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("SKIPPED: running as root, which renames inside a directory of mode 500");
+            return;
+        }
+        let b = held_bridge("settle-reason-archive", 1_000_000, &[], 100);
+        let dir = record_file_of(&b).parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let j = settle_refusal(&b);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(j["reason"], "archive_failed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_record_directory_fails_closed_on_every_route() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and no side effects.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("SKIPPED: running as root, which reads a directory of mode 000");
+            return;
+        }
+        let b = held_bridge("dir-unreadable-routes", 1_000_000, &[], 100);
+        let at = record_file_of(&b).parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let one = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        let list = handle(&b.cfg, "GET", "/api/proposals", b"");
+        let settle = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        let send = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/send", b.id),
+            br#"{"dry_run":false}"#,
+        );
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let sp = body_json(&one)["proposal"]["send_pending"].clone();
+        assert_eq!(sp["unreadable"], true, "{sp}");
+        assert_eq!(sp["directory"], true, "the directory cannot be read: {sp}");
+        assert!(sp["txid"].is_null());
+        let row = body_json(&list)["proposals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == b.id.as_str())
+            .cloned()
+            .unwrap();
+        assert_eq!(row["send_pending"]["unreadable"], true);
+        assert_eq!(
+            settle.status,
+            409,
+            "{}",
+            String::from_utf8_lossy(&settle.body)
+        );
+        assert_eq!(send.status, 409, "{}", String::from_utf8_lossy(&send.body));
+        nothing_was_built_or_sent(&b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_record_directory_does_not_supersede_a_reservation_when_the_vault_is_reconciled(
+    ) {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and no side effects.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("SKIPPED: running as root, which reads a directory of mode 000");
+            return;
+        }
+        let db = tmp_db();
+        seed_proposal(&db, "v", "p1", St::Ready, 80_000, 1);
+        seed_attempt(&db, "v", "p1", TX_A);
+        let dir = crate::send_record::attempts_dir(&records_of(&db), "v");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // The balance cannot fund it, which would supersede a payment nothing holds.
+        let store = reconcile_held(&db, "v", 10_000, &[]);
+        let st = state_of(&store, "p1");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            st,
+            St::Ready,
+            "an unreadable directory holds, it does not supersede"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settling_twice_and_a_send_on_a_superseded_payment_with_a_live_record() {
+        let b = held_bridge("settle-twice", 1_000_000, &[], 100);
+        let path = format!("/api/proposals/{}/settle", b.id);
+        assert_eq!(handle(&b.cfg, "POST", &path, b"").status, 200);
+        let again = handle(&b.cfg, "POST", &path, b"");
+        assert_eq!(
+            again.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&again.body)
+        );
+        assert_eq!(body_json(&again)["proposal"]["state"], "ready");
+        nothing_was_built_or_sent(&b);
+
+        // Superseded while its send is still possible: neither a send nor a dry run builds anything.
+        let c = held_bridge("superseded-live", 1_000, &[], 5_000_000);
+        let mut store = Store::open(&c.cfg.db_path).unwrap();
+        let mut rec = store.get_proposal(&c.id).unwrap().unwrap();
+        rec.state = crate::proposal::ProposalState::Superseded;
+        store.update_proposal(&rec).unwrap();
+        drop(store);
+        for body in [&br#"{"dry_run":false}"#[..], &br#"{"dry_run":true}"#[..]] {
+            let s = handle(
+                &c.cfg,
+                "POST",
+                &format!("/api/proposals/{}/send", c.id),
+                body,
+            );
+            assert_eq!(s.status, 409, "{}", String::from_utf8_lossy(&s.body));
+        }
+        nothing_was_built_or_sent(&c);
+    }
+
+    /// Put the payment's expiry in the past, as the clock would after the window.
+    #[cfg(unix)]
+    fn pass_the_expiry(cfg: &Config, id: &str) {
+        let mut store = Store::open(&cfg.db_path).unwrap();
+        let mut rec = store.get_proposal(id).unwrap().unwrap();
+        rec.expiry_unix = Some(1);
+        store.update_proposal(&rec).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn state_in_the_book(cfg: &Config, id: &str) -> crate::proposal::ProposalState {
+        Store::open(&cfg.db_path)
+            .unwrap()
+            .get_proposal(id)
+            .unwrap()
+            .unwrap()
+            .state
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_ready_payment_past_its_expiry_reads_expired_and_send_refuses_it() {
+        let dir = std::env::temp_dir().join(format!("konclave-ready-past-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let sent_marker = dir.join("broadcast-ran");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (sc, signer_log, _listener) = scripted_ceremony(
+            &dir,
+            &format!("touch {}; exit 1", sent_marker.display()),
+            "exit 1",
+        );
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db, None);
+        cfg.ceremony = Some(sc);
+        let id = ready_payroll(&cfg);
+        pass_the_expiry(&cfg, &id);
+
+        let r = handle(
+            &cfg,
+            "POST",
+            &format!("/api/proposals/{id}/send"),
+            br#"{"dry_run":false}"#,
+        );
+        assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["error"], "not ready");
+        assert!(j["detail"].as_str().unwrap().contains("expired"), "{j}");
+        assert_eq!(
+            state_in_the_book(&cfg, &id),
+            crate::proposal::ProposalState::Expired
+        );
+        let builds = std::fs::read_to_string(&signer_log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("build-payroll"))
+            .count();
+        assert_eq!(builds, 0, "nothing was built");
+        assert!(!sent_marker.exists(), "nothing was sent");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_ready_payment_with_a_send_on_record_keeps_its_state_past_its_expiry() {
+        let b = held_bridge("held-past-expiry", 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        let one = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        assert_eq!(body_json(&one)["proposal"]["state"], "ready");
+        assert_eq!(body_json(&one)["proposal"]["send_pending"]["txid"], TX_A);
+        // Not mined, and still possible: the send answers as it did, builds nothing.
+        let s = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/send", b.id),
+            br#"{"dry_run":false}"#,
+        );
+        assert_eq!(s.status, 409);
+        assert_eq!(body_json(&s)["error"], crate::send_record::UNSETTLED_TEXT);
+        nothing_was_built_or_sent(&b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_ready_payment_past_its_expiry_stays_ready_while_the_records_cannot_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and no side effects.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("SKIPPED: running as root, which reads a directory of mode 000");
+            return;
+        }
+        let b = held_bridge("unread-past-expiry", 1_000_000, &[], 100);
+        pass_the_expiry(&b.cfg, &b.id);
+        let at = record_file_of(&b).parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let one = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(body_json(&one)["proposal"]["state"], "ready");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_that_closes_a_dead_send_past_the_expiry_answers_the_payment_as_expired() {
+        let b = held_bridge("settle-past-expiry", 1_000_000, &[], 100);
+        pass_the_expiry(&b.cfg, &b.id);
+        // Still held when read: the record is there.
+        let one = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        assert_eq!(body_json(&one)["proposal"]["state"], "ready");
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(body_json(&r)["proposal"]["state"], "expired");
+        nothing_was_built_or_sent(&b);
+    }
+
+    /// A second proposal of the demo vault whose row cannot be decoded: reading the vault's proposals
+    /// fails, while reading the one held payment by its id still works.
+    fn break_the_listing_of_the_vaults_proposals(db: &str) {
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.execute(
+            "INSERT INTO proposals (id, vault_id, kind, state, proposer, value_total)
+             VALUES ('zz-bad', 'vault-slice', 'payment', 'bogus', 'x', 1)",
+            [],
+        )
+        .unwrap();
+    }
+
+    /// A vault row that cannot be decoded (a quorum no vault has): listing the vaults fails.
+    #[cfg(unix)]
+    fn break_the_listing_of_the_vaults(db: &str) {
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.execute(
+            "INSERT INTO vaults (id, name, threshold, total, group_pubkey, orchard_address, ufvk)
+             VALUES ('zz-bad-vault', 'zz', 9, 1, 'g', 'o', 'u')",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_held_payment_past_the_expiry_stays_ready_when_the_proposals_cannot_be_listed() {
+        let b = held_bridge("held-unlisted", 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        break_the_listing_of_the_vaults_proposals(&b.cfg.db_path);
+        let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &b.id),
+            crate::proposal::ProposalState::Ready
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_held_payment_past_the_expiry_stays_ready_when_the_vaults_cannot_be_listed() {
+        let b = held_bridge("held-vaults-unlisted", 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        break_the_listing_of_the_vaults(&b.cfg.db_path);
+        let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &b.id),
+            crate::proposal::ProposalState::Ready
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_held_payment_past_the_expiry_stays_ready_when_the_overdue_vaults_cannot_be_read() {
+        let b = held_bridge("held-overdue-unread", 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        // A ready row past its expiry whose vault id is not text: asking which vaults hold an
+        // overdue payment fails.
+        let conn = rusqlite::Connection::open(&b.cfg.db_path).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        conn.execute(
+            "INSERT INTO proposals (id, vault_id, kind, state, proposer, value_total, expiry_unix)
+             VALUES ('zz-blob', x'00ff', 'payment', 'ready', 'x', 1, 1)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &b.id),
+            crate::proposal::ProposalState::Ready
+        );
+    }
+
+    /// A second vault whose proposals cannot be read, and in the demo vault two `ready` payments past
+    /// their expiry: `b.id` with its send on record, the other (returned) with none.
+    #[cfg(unix)]
+    fn an_overdue_payment_beside_another_vault_that_cannot_be_read(
+        name: &str,
+    ) -> (HeldBridge, String) {
+        let b = held_bridge(name, 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        let other = ready_payroll(&b.cfg);
+        pass_the_expiry(&b.cfg, &other);
+        let conn = rusqlite::Connection::open(&b.cfg.db_path).unwrap();
+        conn.execute(
+            "INSERT INTO vaults (id, name, threshold, total, group_pubkey, orchard_address, ufvk)
+             VALUES ('vault-other', 'other', 1, 1, 'g', 'o', 'u')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO proposals (id, vault_id, kind, state, proposer, value_total)
+             VALUES ('zz-other', 'vault-other', 'payment', 'bogus', 'x', 1)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        (b, other)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_expiry_reads_only_the_vaults_that_hold_an_overdue_payment() {
+        let (b, other) = an_overdue_payment_beside_another_vault_that_cannot_be_read("sweep-scope");
+        let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &other),
+            crate::proposal::ProposalState::Expired
+        );
+        assert_eq!(
+            state_in_the_book(&b.cfg, &b.id),
+            crate::proposal::ProposalState::Ready
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_expiry_does_not_read_the_votes_of_the_vaults_history() {
+        let b = held_bridge("sweep-no-votes", 1_000, &[], 5_000_000);
+        pass_the_expiry(&b.cfg, &b.id);
+        let other = ready_payroll(&b.cfg);
+        pass_the_expiry(&b.cfg, &other);
+        // An old payment of the same vault whose vote cannot be decoded: reading the vault's full
+        // book fails, reading which payments are held does not need it.
+        let conn = rusqlite::Connection::open(&b.cfg.db_path).unwrap();
+        conn.execute(
+            "INSERT INTO proposals (id, vault_id, kind, state, proposer, value_total)
+             VALUES ('zz-old', 'vault-slice', 'payment', 'sent', 'x', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO proposal_votes (proposal_id, member_id, vote) VALUES ('zz-old', 'x', 'bogus')",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let _ = handle(&b.cfg, "GET", "/api/vault", b"");
+        assert_eq!(
+            state_in_the_book(&b.cfg, &other),
+            crate::proposal::ProposalState::Expired
+        );
+        // The held one keeps its state.
+        assert_eq!(
+            state_in_the_book(&b.cfg, &b.id),
+            crate::proposal::ProposalState::Ready
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn send_on_a_dead_record_past_the_expiry_is_refused_on_the_bridge() {
+        // The record is dead (its expiry height has passed), so the sweep keeps the payment
+        // `ready` while the record is on file; the answer comes from the send itself.
+        let b = held_bridge("send-dead-past", 1_000_000, &[], 100);
+        pass_the_expiry(&b.cfg, &b.id);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/send", b.id),
+            br#"{"dry_run":false}"#,
+        );
+        assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+        assert!(
+            body_json(&r)["detail"]
+                .as_str()
+                .unwrap_or("")
+                .contains("expired"),
+            "{}",
+            String::from_utf8_lossy(&r.body)
+        );
+        nothing_was_built_or_sent(&b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_that_found_the_payment_mined_keeps_its_txid_when_the_vaults_proposals_cannot_be_listed(
+    ) {
+        let b = held_bridge("settle-mined-unlisted", 1_000, &[TX_A], 5_000_000);
+        break_the_listing_of_the_vaults_proposals(&b.cfg.db_path);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["txid"], TX_A);
+        assert!(j.get("proposal").is_none(), "the proposal is left out: {j}");
+        assert!(j.get("record_error").is_some(), "the key is always there");
+        // The payment was recorded as sent all the same.
+        let store = Store::open(&b.cfg.db_path).unwrap();
+        assert_eq!(
+            store.get_proposal(&b.id).unwrap().unwrap().state,
+            crate::proposal::ProposalState::Sent
+        );
+        nothing_was_built_or_sent(&b);
+    }
+
+    /// After the proposal is marked sent its row cannot be decoded: the settle wrote it, and reading
+    /// it back fails.
+    fn break_the_proposal_once_it_is_sent(db: &str) {
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER break_after_sent AFTER UPDATE OF state ON proposals
+             WHEN NEW.state = 'sent'
+             BEGIN UPDATE proposals SET kind = 'bogus' WHERE id = NEW.id; END;",
+        )
+        .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_that_found_the_payment_mined_keeps_its_txid_when_the_proposal_cannot_be_read_back()
+    {
+        let b = held_bridge("settle-mined-reread", 1_000, &[TX_A], 5_000_000);
+        break_the_proposal_once_it_is_sent(&b.cfg.db_path);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["txid"], TX_A, "{j}");
+        assert!(j.get("proposal").is_none(), "the proposal is left out: {j}");
+        assert!(
+            j.as_object().unwrap().contains_key("record_error"),
+            "the key is always there: {j}"
+        );
+        assert!(
+            j.get("reload").is_none(),
+            "money moved, so the txid is the answer and there is nothing to reload: {j}"
+        );
+        nothing_was_built_or_sent(&b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_that_archived_a_dead_send_and_cannot_read_the_proposal_back_says_to_reload() {
+        let b = held_bridge("settle-dead-reread", 1_000_000, &[], 100);
+        // The archived send leaves the proposal ready; its row cannot be decoded afterwards.
+        let conn = rusqlite::Connection::open(&b.cfg.db_path).unwrap();
+        conn.execute("UPDATE proposals SET kind = 'bogus' WHERE id = ?1", [&b.id])
+            .unwrap();
+        drop(conn);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        // The proposal cannot be read at the start either, so this is the earlier error: the answer
+        // that matters is the one after the archive, reached through the one builder.
+        assert_ne!(r.status, 200, "an unreadable proposal is not settled");
+        let store = Store::open(&b.cfg.db_path).unwrap();
+        let mut extra = serde_json::Map::new();
+        extra.insert("by_epoch".into(), serde_json::json!(false));
+        extra.insert("held_until".into(), serde_json::json!(0));
+        let r = answer_with_proposal(&b.cfg, &store, &b.id, None, None, extra);
+        assert_eq!(r.status, 200);
+        let j = body_json(&r);
+        assert!(j.get("proposal").is_none(), "{j}");
+        assert_eq!(
+            j["reload"], true,
+            "the screen is told to read it again: {j}"
+        );
+        assert_eq!(
+            j["by_epoch"], false,
+            "what the settle found rides along: {j}"
+        );
+        assert!(j.as_object().unwrap().contains_key("held_until"), "{j}");
+        // Pair: an answer that carries the proposal says nothing of the kind.
+        let fine = held_bridge("settle-dead-read", 1_000_000, &[], 100);
+        let store = Store::open(&fine.cfg.db_path).unwrap();
+        let r = answer_with_proposal(
+            &fine.cfg,
+            &store,
+            &fine.id,
+            None,
+            None,
+            serde_json::Map::new(),
+        );
+        assert!(body_json(&r).get("reload").is_none());
+    }
+
+    /// The route, end to end: the wallet's own call breaks the proposal's row after the settle read
+    /// it, so the settle archives the dead send and then cannot read the proposal back. The wallet
+    /// stub signals and waits; a test thread breaks the row and lets the stub go on.
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_route_that_archived_a_dead_send_and_cannot_read_it_back_says_to_reload() {
+        let b = held_bridge_with("settle-route-reload", 100, |log| {
+            let dir = log.parent().unwrap().display().to_string();
+            format!(
+                "echo \"$*\" >> {log}; case \"$*\" in *balance*) touch {dir}/ping; i=0; while [ ! -f {dir}/pong ] && [ $i -lt 500 ]; do sleep 0.01; i=$((i+1)); done; echo '{{\"chain_tip_height\":1000000,\"orchard_spendable\":0,\"sapling_spendable\":0,\"total\":0,\"transparent_spendable\":0}}';; *list-tx*) echo '[]';; *) exit 0;; esac",
+                log = log.display()
+            )
+        });
+        let dir = b.wallet_log.parent().unwrap().to_path_buf();
+        let db = b.cfg.db_path.clone();
+        let breaker = std::thread::spawn(move || {
+            for _ in 0..1000 {
+                if dir.join("ping").exists() {
+                    let c = rusqlite::Connection::open(&db).unwrap();
+                    c.execute("UPDATE proposals SET kind = 'bogus'", [])
+                        .unwrap();
+                    drop(c);
+                    std::fs::write(dir.join("pong"), b"").unwrap();
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            false
+        });
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert!(breaker.join().unwrap(), "the stub never asked");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["reload"], true, "{j}");
+        assert!(j.get("proposal").is_none(), "{j}");
+        assert!(j["txid"].is_null(), "{j}");
+        assert_eq!(j["by_epoch"], false, "{j}");
+        assert!(j.as_object().unwrap().contains_key("held_until"), "{j}");
+        nothing_was_built_or_sent(&b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_that_moved_no_money_is_an_error_when_the_held_sends_cannot_be_read() {
+        // Nothing held is not what a failed read means: an answer carrying the proposal would offer Send.
+        let b = held_bridge("settle-dead-unread", 1_000_000, &[], 100);
+        break_the_listing_of_the_vaults_proposals(&b.cfg.db_path);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 500, "{}", String::from_utf8_lossy(&r.body));
+        assert!(body_json(&r).get("proposal").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_answer_of_a_send_keeps_the_txid_when_the_held_sends_cannot_be_read() {
+        let b = held_bridge("answer-unread", 1_000, &[], 5_000_000);
+        break_the_listing_of_the_vaults_proposals(&b.cfg.db_path);
+        let store = Store::open(&b.cfg.db_path).unwrap();
+        let r = answer_with_proposal(
+            &b.cfg,
+            &store,
+            &b.id,
+            Some(TX_A.into()),
+            None,
+            serde_json::Map::new(),
+        );
+        assert_eq!(r.status, 200);
+        let j = body_json(&r);
+        assert_eq!(j["txid"], TX_A);
+        assert!(j.get("proposal").is_none(), "{j}");
+        // Pair: the same call with a readable store carries the proposal, and Send is not offered.
+        let fine = held_bridge("answer-read", 1_000, &[], 5_000_000);
+        let store = Store::open(&fine.cfg.db_path).unwrap();
+        let r = answer_with_proposal(
+            &fine.cfg,
+            &store,
+            &fine.id,
+            Some(TX_A.into()),
+            None,
+            serde_json::Map::new(),
+        );
+        assert_eq!(
+            body_json(&r)["proposal"]["send_pending"]["txid"],
+            TX_A,
+            "{}",
+            String::from_utf8_lossy(&r.body)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_that_archives_a_dead_send_says_whether_an_upgrade_ended_it_and_how_long_the_funds_are_held(
+    ) {
+        // The bridge builds with no expiry hold, so its settle never judges an attempt dead by an
+        // upgrade: by_epoch is false here and the funds are free once the expiry is behind the tip.
+        let b = held_bridge("settle-dead-fields", 1_000_000, &[], 100);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["by_epoch"], false, "{j}");
+        assert!(
+            j.as_object().unwrap().contains_key("held_until"),
+            "the key is there, null when the funds are free: {j}"
+        );
+        assert!(j["held_until"].is_null(), "{j}");
+        // The fields ride the 200 through the one function that builds it, whatever their values.
+        let store = Store::open(&b.cfg.db_path).unwrap();
+        let mut extra = serde_json::Map::new();
+        extra.insert("by_epoch".into(), serde_json::json!(true));
+        extra.insert("held_until".into(), serde_json::json!(3_534_560));
+        let r = answer_with_proposal(&b.cfg, &store, &b.id, None, None, extra);
+        let j = body_json(&r);
+        assert_eq!(j["by_epoch"], true);
+        assert_eq!(j["held_until"], 3_534_560);
+        // A settle that found nothing on record says nothing of the kind.
+        let none = held_bridge("settle-no-fields", 1_000_000, &[], 100);
+        std::fs::remove_file(record_file_of(&none)).unwrap();
+        let j = body_json(&handle(
+            &none.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", none.id),
+            b"",
+        ));
+        assert!(j.get("by_epoch").is_none(), "{j}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_of_a_record_directory_that_cannot_be_listed_says_so_in_both_modes_and_changes_nothing(
+    ) {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and no side effects.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("SKIPPED: running as root, which reads a directory of mode 000");
+            return;
+        }
+        // 0o000: nothing can be done in it. 0o300: it can be entered and written, not listed, so a
+        // record is found by its path while the folder cannot be listed.
+        for (mode, name) in [(0o000, "dir-settle-000"), (0o300, "dir-settle-300")] {
+            // A dead send, which a settle that read the directory by path would archive.
+            let b = held_bridge(name, 1_000_000, &[], 100);
+            let file = record_file_of(&b);
+            let at = file.parent().unwrap().to_path_buf();
+            std::fs::set_permissions(&at, std::fs::Permissions::from_mode(mode)).unwrap();
+            let r = handle(
+                &b.cfg,
+                "POST",
+                &format!("/api/proposals/{}/settle", b.id),
+                b"",
+            );
+            std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap();
+            assert_eq!(
+                r.status,
+                409,
+                "mode {mode:o}: {}",
+                String::from_utf8_lossy(&r.body)
+            );
+            assert_eq!(
+                body_json(&r)["reason"],
+                "directory_unreadable",
+                "mode {mode:o}"
+            );
+            assert!(
+                file.exists(),
+                "mode {mode:o}: the record was left where it was"
+            );
+            assert!(!b.wallet_log.exists(), "mode {mode:o}: no wallet was asked");
+            nothing_was_built_or_sent(&b);
+        }
+    }
+
+    #[cfg(unix)]
+    fn set_state_of(db: &str, id: &str, state: &str) {
+        let conn = rusqlite::Connection::open(db).unwrap();
+        conn.execute("UPDATE proposals SET state = ?1 WHERE id = ?2", [state, id])
+            .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_answer_for_a_directory_that_cannot_be_listed_carries_the_proposals_own_state() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and no side effects.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("SKIPPED: running as root, which reads a directory of mode 000");
+            return;
+        }
+        let b = held_bridge("dir-state", 1_000_000, &[], 100);
+        set_state_of(&b.cfg.db_path, &b.id, "awaiting");
+        let at = record_file_of(&b).parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["reason"], "directory_unreadable", "{j}");
+        assert_eq!(j["state"], "awaiting", "the state is the proposal's: {j}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_payment_that_left_is_not_held_back_by_a_record_directory_that_cannot_be_listed() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid has no preconditions and no side effects.
+        if unsafe { libc::geteuid() } == 0 {
+            eprintln!("SKIPPED: running as root, which reads a directory of mode 000");
+            return;
+        }
+        for (state, name) in [
+            ("sent", "dir-left-sent"),
+            ("confirmed", "dir-left-confirmed"),
+        ] {
+            let b = held_bridge(name, 1_000_000, &[], 100);
+            set_state_of(&b.cfg.db_path, &b.id, state);
+            let at = record_file_of(&b).parent().unwrap().to_path_buf();
+            std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000)).unwrap();
+            let r = handle(
+                &b.cfg,
+                "POST",
+                &format!("/api/proposals/{}/settle", b.id),
+                b"",
+            );
+            std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let j = body_json(&r);
+            assert_ne!(
+                j["reason"], "directory_unreadable",
+                "{state}: the payment is already out, so the folder is not asked: {j}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hold_with_no_known_expiry_says_no_height_rather_than_zero() {
+        // An attempt with no expiry stays held for ever: there is no block to wait for.
+        let b = held_bridge("still-no-height", 1_000, &[], 0);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["reason"], "still_possible", "{j}");
+        assert!(!j.as_object().unwrap().contains_key("until_height"), "{j}");
+        assert!(
+            !j["detail"].as_str().unwrap().contains("height"),
+            "no height is said when none is known: {j}"
+        );
+        // Pair: a real expiry names its block.
+        let b = held_bridge("still-height", 1_000, &[], 5_000_000);
+        let j = body_json(&handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        ));
+        assert_eq!(j["until_height"], 5_000_000, "{j}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settle_syncs_the_wallet_the_send_was_made_from_before_it_reads_what_is_mined() {
+        // The ceremony wallet and the wallet the balance reads are different directories. The stub
+        // lists the transaction for a wallet only after THAT wallet was synced, so a settle that read
+        // without syncing, or synced the other one, would find nothing and leave the payment held.
+        let b = held_bridge_with("settle-reads-fresh", 5_000_000, |log| {
+            format!(
+                "echo \"$*\" >> {log}; case \"$4\" in sync) touch \"$3.synced\";; balance) echo '{{\"chain_tip_height\":1000,\"orchard_spendable\":0,\"sapling_spendable\":0,\"total\":0,\"transparent_spendable\":0}}';; list-tx) if [ -e \"$3.synced\" ]; then echo '[{{\"txid\":\"{TX_A}\",\"mined_height\":7}}]'; else echo '[]'; fi;; *) exit 0;; esac",
+                log = log.display()
+            )
+        });
+        let ceremony_wallet = b.cfg.ceremony.as_ref().unwrap().wallet_dir.clone();
+        let other = format!("{ceremony_wallet}-view");
+        assert_ne!(ceremony_wallet, other);
+        // A real second wallet, the one the balance reads: its tool never lists the transaction and
+        // records every call, so a settle that read it would find nothing and leave a trace.
+        let other_log = b._dir.0.join("other-wallet.log");
+        let other_tool = b._dir.0.join("devtool-other");
+        crate::test_exec::write_script(
+            &other_tool,
+            &format!(
+                "#!/bin/sh\necho \"$*\" >> {}\ncase \"$4\" in sync) touch \"$3.synced\";; balance) echo '{{\"chain_tip_height\":1000,\"orchard_spendable\":0,\"sapling_spendable\":0,\"total\":0,\"transparent_spendable\":0}}';; list-tx) echo '[]';; esac\n",
+                other_log.display()
+            ),
+        );
+        let mut cfg = cfg_with(b.cfg.db_path.clone(), None);
+        cfg.ceremony = b.cfg.ceremony.clone();
+        cfg.wallet = Some(Box::new(LiveWallet {
+            devtool: other_tool,
+            wallet_dir: other.clone(),
+            server: "x".into(),
+        }));
+        // A sync stamped just now: a settle that let the window decide would skip the sync, and the
+        // stub would list nothing.
+        let stamp = send_records_dir(&b.cfg)
+            .join(crate::helper::proposal_file_stem("vault-slice"))
+            .join("last_sync");
+        std::fs::create_dir_all(stamp.parent().unwrap()).unwrap();
+        std::fs::write(&stamp, crate::helper::now_secs().to_string()).unwrap();
+        let b = HeldBridge { cfg, ..b };
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["proposal"]["state"], "sent", "{j}");
+        assert_eq!(j["txid"], TX_A);
+        assert!(
+            std::path::Path::new(&format!("{ceremony_wallet}.synced")).exists(),
+            "the wallet the send was made from was synced"
+        );
+        assert!(
+            !std::path::Path::new(&format!("{other}.synced")).exists(),
+            "no other wallet was"
+        );
+        assert!(!other_log.exists(), "the other wallet was never asked");
+        nothing_was_built_or_sent(&b);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settling_a_dead_send_archives_it_and_lets_a_new_send_through() {
+        let b = held_bridge("settle-dead", 1_000_000, &[], 100);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let j = body_json(&r);
+        assert_eq!(j["proposal"]["state"], "ready");
+        assert!(j["proposal"].get("send_pending").is_none(), "{j}");
+        nothing_was_built_or_sent(&b);
+        // Nothing is held now: the next Send is not turned back at the settle step.
+        let send = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{}/send", b.id),
+            br#"{"dry_run":false}"#,
+        );
+        assert_ne!(
+            body_json(&send)["error"],
+            crate::send_record::UNSETTLED_TEXT,
+            "{}",
+            String::from_utf8_lossy(&send.body)
+        );
+        assert!(
+            b.sent_marker.exists(),
+            "the new send reached the engine's send"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settling_with_no_record_or_no_ceremony_or_a_foreign_vault() {
+        let b = held_bridge("settle-edges", 1_000, &[], 5_000_000);
+        // No ceremony wired: 501, as for a send.
+        let mut bare = cfg_with(b.cfg.db_path.clone(), None);
+        bare.ceremony = None;
+        let r = handle(
+            &bare,
+            "POST",
+            &format!("/api/proposals/{}/settle", b.id),
+            b"",
+        );
+        assert_eq!(r.status, 501);
+        // An id that does not exist.
+        let r = handle(&b.cfg, "POST", "/api/proposals/nope/settle", b"");
+        assert_eq!(r.status, 404);
+        // A proposal with no record on file: nothing to settle, nothing changes.
+        let other = ready_payroll(&b.cfg);
+        let r = handle(
+            &b.cfg,
+            "POST",
+            &format!("/api/proposals/{other}/settle"),
+            b"",
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(body_json(&r)["proposal"]["state"], "ready");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_settle_route_is_behind_the_same_session_and_csrf_gate_as_send() {
+        let b = held_bridge("settle-gate", 1_000, &[TX_A], 5_000_000);
+        let path = format!("/api/proposals/{}/settle", b.id);
+        let host = Some("127.0.0.1:4762");
+        let none = handle_secured(&b.cfg, "tok", "POST", &path, b"", host, None, None);
+        assert_eq!(none.status, 403);
+        assert_eq!(body_json(&none)["error"], "missing_or_bad_token");
+        let bad = handle_secured(&b.cfg, "tok", "POST", &path, b"", host, None, Some("wrong"));
+        assert_eq!(bad.status, 403);
+        let still = handle(&b.cfg, "GET", &format!("/api/proposals/{}", b.id), b"");
+        assert_eq!(
+            body_json(&still)["proposal"]["state"],
+            "ready",
+            "refused, so unsettled"
+        );
+        let ok = handle_secured(&b.cfg, "tok", "POST", &path, b"", host, None, Some("tok"));
+        assert_eq!(ok.status, 200, "{}", String::from_utf8_lossy(&ok.body));
+    }
+
+    #[test]
+    fn a_send_on_a_superseded_proposal_is_refused_on_the_bridge() {
+        let db = tmp_db();
+        let mut store = Store::open(&db).unwrap();
+        seed_demo(&mut store).unwrap();
+        drop(store);
+        let mut cfg = cfg_with(db.clone(), None);
+        let dir = std::env::temp_dir().join(format!("konclave-superseded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _guard = SendDir(dir.clone());
+        let (sc, log, listener) = scripted_ceremony(&dir, "exit 1", "exit 1");
+        cfg.ceremony = Some(sc);
+        let id = ready_payroll(&cfg);
+        let mut store = Store::open(&db).unwrap();
+        let mut rec = store.get_proposal(&id).unwrap().unwrap();
+        rec.state = crate::proposal::ProposalState::Superseded;
+        store.update_proposal(&rec).unwrap();
+        drop(store);
+        let r = handle(
+            &cfg,
+            "POST",
+            &format!("/api/proposals/{id}/send"),
+            br#"{"dry_run":false}"#,
+        );
+        assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(body_json(&r)["error"], "not ready");
+        let builds = std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("build-payroll"))
+            .count();
+        assert_eq!(builds, 0);
+        drop(listener);
+    }
+
+    #[test]
+    fn the_dto_reads_no_directory_and_the_record_is_mapped_in_one_place() {
+        let src = include_str!("server.rs");
+        let prod = &src[..src.find("#[cfg(test)]\nmod tests").unwrap()];
+        let start = prod.find("fn with_store(").unwrap();
+        let end = start + prod[start..].find("\n    }\n").unwrap();
+        let body = &prod[start..end];
+        for needle in ["read_dir", "held_", "send_records_dir", "pending_for("] {
+            assert!(!body.contains(needle), "with_store must not call {needle}");
+        }
+        // One mapping from a record to a payment: the screen's and the reconcile pass's.
+        for needle in ["Held::", "held_in_with", "Attempt {", ".proposal_id"] {
+            assert!(
+                !prod.contains(needle),
+                "the bridge maps a held record only through send_record::held_by_proposal ({needle})"
+            );
         }
     }
 }
