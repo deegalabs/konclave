@@ -79,5 +79,7 @@ describe('passphrase fields (#929)', () => {
     expect(copies.sort()).toEqual(['components.tsx', 'screens/Docs.tsx'])
     const sheet = all.find((f) => f.rel === 'screens/SigningPanel.tsx')!.text
     expect(sheet).toContain('FOCUSABLE')
+    // And the rule for Tab past a message that takes no Tab stop is the shared one (#1293).
+    expect(sheet).toContain('wrapTab(')
   })
 })

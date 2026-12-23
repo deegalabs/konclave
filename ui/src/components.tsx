@@ -35,6 +35,20 @@ export function activateOnKey(fn: () => void) {
  *  `[tabindex]` one: the hidden username of a passphrase form (#929) is an input with it, and as the
  *  first control it took the opening focus and broke the Shift+Tab wrap. The ONLY definition: the
  *  Dialog and the signing sheet both read it, and a scan fails on a second copy. */
+/** Tab from something a trap's list leaves out (a tabIndex={-1} message focused by script, #584)
+ *  with nothing tabbable beyond it in the direction of travel wraps to the first or last control, as
+ *  it does from the last or first one; without this, Tab left the trap. One rule for Dialog and the
+ *  signing sheet (#1293). True when it moved focus; false leaves the key to the trap's other rules. */
+export function wrapTab(e: KeyboardEvent, list: HTMLElement[], node: HTMLElement): boolean {
+  const at = document.activeElement
+  const first = list[0], last = list[list.length - 1]
+  if (!at || !first || !last || at === node || list.includes(at as HTMLElement)) return false
+  const beyond = list.some((el) => at.compareDocumentPosition(el) & (e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING))
+  if (beyond) return false
+  e.preventDefault(); (e.shiftKey ? last : first).focus()
+  return true
+}
+
 export const FOCUSABLE = 'a[href]:not([tabindex="-1"]),button:not([disabled]):not([tabindex="-1"]),input:not([disabled]):not([tabindex="-1"]),select:not([disabled]):not([tabindex="-1"]),textarea:not([disabled]):not([tabindex="-1"]),[tabindex]:not([tabindex="-1"])'
 
 /** Accessible modal dialog: role/aria-modal/aria-labelledby, focus moved inside
@@ -85,14 +99,7 @@ export function Dialog({ labelledBy, describedBy, focusCard = false, onClose, on
       // So does focus left on a control that was disabled while it held it: some browsers keep it
       // there, it is not in `f`, and the default Tab would carry it out of the dialog.
       if (!node || !node.contains(active) || (active as HTMLElement).matches(':disabled')) { e.preventDefault(); first.focus(); return }
-      // Focus on something the list leaves out (a tabIndex={-1} answer focused by script, #584) with
-      // nothing tabbable beyond it in the direction of travel wraps too, as it does from first or last.
-      // Without this, Tab from such an element left the dialog.
-      if (!f.includes(active as HTMLElement) && active !== node) {
-        const at = active as Element
-        const beyond = f.some((el) => at.compareDocumentPosition(el) & (e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING))
-        if (!beyond) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return }
-      }
+      if (wrapTab(e, f, node)) return
       // Opened on the card itself (focusCard), the first Shift+Tab starts there, not on `first`.
       if (e.shiftKey && (active === first || active === node)) { e.preventDefault(); last.focus() }
       else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
