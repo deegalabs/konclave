@@ -5,7 +5,10 @@
   ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). The Dashboard
   and the Receive page of a mainnet vault now carry a notice that cannot be closed, which also says how
   to keep funds: move them out now with a normal payment to an ordinary single-signature shielded
-  wallet. It links to the reason in the help, and another Konclave vault does not help. The warning on
+  wallet. It links to the reason in the help, and another Konclave vault does not help. A vault marked
+  Open gets different words, because this version of the app cannot sign a payment from it. They ask
+  its members not to add funds and to write to security@deegalabs.com if it holds any. The refusal to
+  sign, the message for a vault that stays open and the help say the same. The warning on
   an open vault, and the help on open vaults, incomplete backups and members who leave, no longer
   tell you to make a new vault and move the funds to it. Creating a vault (on the web and on the desktop) and joining one each ask
   the member to tick a box that says the vault is for test amounts only, and the button stays off

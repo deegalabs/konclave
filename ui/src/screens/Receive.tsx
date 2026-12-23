@@ -214,7 +214,7 @@ export default function Receive() {
       )}
 
       {/* Test amounts only (TestAmounts.tsx): whoever funds the vault may never have ticked the box. */}
-      {!isTestnetVault(vault) && <TestAmountsNotice />}
+      {!isTestnetVault(vault) && <TestAmountsNotice vaultId={vault.id} />}
 
       {address && (
       <div className="rcv-grid">

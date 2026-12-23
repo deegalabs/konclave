@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en } from './i18n/en'
@@ -14,6 +14,8 @@ vi.setConfig({ testTimeout: 30_000 })
 vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 const createVaultDkg = vi.fn(async () => ({ ok: false, error: 'x' }))
 vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), createVaultDkg: (...a: unknown[]) => createVaultDkg(...(a as [])) }))
+
+vi.mock('./storage', async (orig) => { const m = await orig<typeof import('./storage')>(); return { ...m, listVaults: vi.fn(m.listVaults) } })
 
 const { default: NetVault } = await import('./screens/NetVault')
 const { default: Ceremony } = await import('./screens/Ceremony')
@@ -38,16 +40,16 @@ describe('which vaults are testnet', () => {
   it('Settings and the Dashboard ask the one reader', () => {
     expect(codeOf('screens/Settings.tsx')).toMatch(/const network = vaultNetwork\(vault\)/)
     expect(codeOf('screens/Settings.tsx')).not.toMatch(/\{ network\?: string \}/)
-    expect(codeOf('screens/Dashboard.tsx')).toMatch(/\{!isTestnetVault\(vault\) && <TestAmountsNotice \/>\}/)
+    expect(codeOf('screens/Dashboard.tsx')).toMatch(/\{!isTestnetVault\(vault\) && <TestAmountsNotice vaultId=\{vault\??\.id\} \/>\}/)
   })
 
   it('the Dashboard shows it first, above the open-vault warning, and the Receive page shows it too', () => {
     const dash = codeOf('screens/Dashboard.tsx')
-    const notice = dash.indexOf('<TestAmountsNotice />')
+    const notice = dash.indexOf('<TestAmountsNotice ')
     expect(notice).toBeGreaterThan(dash.indexOf('<PageHeader'))
     expect(notice).toBeLessThan(dash.indexOf("t('dashboard.openBanner')"))
     // whoever funds the vault may never have ticked the box
-    expect(codeOf('screens/Receive.tsx')).toMatch(/\{!isTestnetVault\(vault\) && <TestAmountsNotice \/>\}/)
+    expect(codeOf('screens/Receive.tsx')).toMatch(/\{!isTestnetVault\(vault\) && <TestAmountsNotice vaultId=\{vault\??\.id\} \/>\}/)
   })
 })
 
@@ -61,7 +63,7 @@ describe('the notice by the balance', () => {
   })
 
   it('carries its own tag, links to the reason in this build, and cannot be closed', () => {
-    const { container } = wrap(<TestAmountsNotice />)
+    const { container } = wrap(<TestAmountsNotice vaultId="v1" />)
     const note = screen.getByRole('note')
     expect(note.textContent).toContain(en['testAmounts.tag']!)
     expect(note.textContent).toContain(en['testAmounts.notice']!)
@@ -96,7 +98,7 @@ describe('the notice by the balance', () => {
     // out now, by a normal payment, to an ordinary single-signature shielded wallet: not another vault
     expect(en['testAmounts.notice']).toMatch(/move the rest out now with a normal payment to an ordinary single-signature shielded wallet\.$/)
     expect(ptBR['testAmounts.notice']).toMatch(/tire o resto agora com um pagamento normal para uma carteira blindada comum, de uma só assinatura\.$/)
-    const { container } = wrap(<TestAmountsNotice />)
+    const { container } = wrap(<TestAmountsNotice vaultId="v1" />)
     expect(container.textContent).toContain('to an ordinary single-signature shielded wallet')
     for (const k of [en, ptBR]) expect(k['testAmounts.notice']).not.toMatch(/Konclave|cofre Konclave/)
   })
@@ -105,7 +107,49 @@ describe('the notice by the balance', () => {
   // Konclave vault: it would be frozen with the rest.
   // (The roadmap is left out: it says what is planned, not what to do.)
   it.each([['the help', JSON.stringify(SECTIONS.filter((d) => d.id !== 'roadmap'))], ['en', JSON.stringify(en)], ['pt-BR', JSON.stringify(ptBR)]])('%s never sends a vault\u2019s funds to a new vault', (_n, text) => {
-    expect(text.match(/.{0,80}(new (vault|one)[^.]{0,80}\bmov(e|ing) the (funds|money)|(cofre novo|um novo)[^.]{0,80}\bmov(er|am) (os fundos|o dinheiro)|re-?creat|recriad).{0,40}/gi) ?? []).toEqual([])
+    expect(text.match(/.{0,80}(new (vault|one)[^.]{0,80}\bmov(e|ing) the (funds|money)|(cofre novo|um novo)[^.]{0,80}\bmov(er|am) (os fundos|o dinheiro)|\bmov(e|ing) the (funds|money)[^.]{0,80}new (vault|one)|\bmov(er|am) (os fundos|o dinheiro)[^.]{0,80}(cofre novo|novo cofre|um novo)|re-?creat|recriad).{0,40}/gi) ?? []).toEqual([])
+  })
+
+  // The signer refuses an Open vault (OpenVaultError, vault-receivers.ts), so no text may send its
+  // members to a payment: every device would refuse it after the quorum approved. One wording everywhere.
+  const OPEN = {
+    en: 'this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com.',
+    pt: 'esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com.',
+  }
+  it('every text for an Open vault says it cannot sign, in the same words, and none sends its funds to a payment', () => {
+    for (const k of ['registration.readKeyNeedsProof', 'net.err.viewingKeyOpenVault', 'testAmounts.noticeOpen']) {
+      expect(en[k], k).toContain(OPEN.en)
+      expect(ptBR[k], k).toContain(OPEN.pt)
+    }
+    const wayOut = /normal payment|ordinary (approved )?payment|pagamento (normal|comum)|protected first|protegido primeiro/
+    for (const k of ['registration.readKeyNeedsProof', 'net.err.viewingKeyOpenVault', 'testAmounts.noticeOpen', 'dashboard.openBanner']) {
+      expect(`${en[k]} ${ptBR[k]}`, k).not.toMatch(wayOut)
+    }
+    const texts: string[] = []
+    JSON.stringify(SECTIONS, (_k, v) => { if (typeof v === 'string') texts.push(v); return v })
+    // the help entries that speak of an Open vault's funds, or of what to do with one
+    const enOpen = texts.filter((s) => /(marked \*{0,2}Open|says Open)/.test(s) && /funds|the money/.test(s) && !/The viewing key comes only/.test(s))
+    const ptOpen = texts.filter((s) => /(marcado \*{0,2}Aberto|diz Aberto)/.test(s) && /fundos|o dinheiro/.test(s) && !/só vem num/.test(s))
+    expect(enOpen.length).toBe(5)
+    expect(ptOpen.length).toBe(5)
+    for (const s of enOpen) expect(s).toContain(OPEN.en)
+    for (const s of ptOpen) expect(s).toContain(OPEN.pt)
+  })
+
+  it('an Open vault gets its own words; every other vault keeps the notice', async () => {
+    const { listVaults } = await import('./storage')
+    const mock = vi.mocked(listVaults)
+    for (const [secured, key] of [[false, 'testAmounts.noticeOpen'], [true, 'testAmounts.notice'], [undefined, 'testAmounts.notice']] as const) {
+      mock.mockResolvedValueOnce([{ id: 'other', secured: !secured }, { id: 'v1', secured }] as never)
+      wrap(<TestAmountsNotice vaultId="v1" />)
+      await vi.waitFor(() => expect(mock).toHaveBeenCalled())
+      await act(async () => { await mock.mock.results[0]!.value })
+      await vi.waitFor(() => expect(screen.getByRole('note').textContent).toContain(en[key]!))
+      const other = key === 'testAmounts.notice' ? 'testAmounts.noticeOpen' : 'testAmounts.notice'
+      expect(screen.getByRole('note').textContent).not.toContain(en[other]!)
+      cleanup()
+      mock.mockClear()
+    }
   })
 
   it('the help page it links to holds the reason, with the source', () => {
