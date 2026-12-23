@@ -118,6 +118,12 @@ describe('a PIN that looks like the digits but is not plain digits', () => {
     }
   })
 
+  it('is refused with the English sentence, not the dictionary key', async () => {
+    const error = await deriveRoom('ABCD1234', '1234-5678-9012-3').catch((e: Error) => e)
+    expect(String(error)).toContain(en[PIN_MESSAGES.digits])
+    expect(String(error)).not.toContain('net.pin.')
+  })
+
   it('is not asked of plain digits, of other lengths or of text', () => {
     for (const p of ['1234 5678 9012 3', '1234567890123', '123-456', 'blue heron', '1234-5678-9012-34']) {
       expect(pinNeedsPlainDigits(p), p).toBe(false)
