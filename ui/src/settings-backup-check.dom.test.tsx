@@ -62,7 +62,7 @@ describe('Check a backup, in Settings (#584)', () => {
     const out = await check(good)
     expect(checkBackup).toHaveBeenCalledWith('{"version":2}', 'an older passphrase', 'v')
     for (const s of [en('bcheck.opens'), en('bcheck.thisVault'), en('bcheck.seat', { seat: 3, total: 3, threshold: 2 }),
-      en('bcheck.carries'), en('bcheck.shareSame'), en('bcheck.good')]) expect(within(out).getByText(s)).toBeTruthy()
+      en('bcheck.carries'), en('bcheck.shareSame'), en('bcheck.good'), en('bcheck.dated')]) expect(within(out).getByText(s)).toBeTruthy()
     expect(document.activeElement).toBe(out)
     expect(out.getAttribute('aria-describedby')).toBe('bc-answer-list')
     expect(document.getElementById('bc-answer-list')!.textContent).toContain(en('bcheck.good'))
@@ -73,8 +73,22 @@ describe('Check a backup, in Settings (#584)', () => {
   // on the file and the passphrase's key derivation, and a removal in another tab can land meanwhile.
   it('a good backup checked while the vault is removed records no date for it', async () => {
     checkBackup.mockImplementationOnce(async () => { vaultLocalForgotten('v'); return good })
-    await check(good)
+    const out = await check(good)
     expect(localStorage.getItem(DATE_KEY)).toBeNull()
+    expect(within(out).getByText(en('bcheck.notDated'))).toBeTruthy()
+    expect(within(out).queryByText(en('bcheck.dated'))).toBeNull()
+  })
+
+  it('a good backup whose date the browser refuses to store says the date was not kept', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation((k) => {
+      if (k === DATE_KEY) throw new Error('QuotaExceededError')
+    })
+    try {
+      const out = await check(good)
+      expect(within(out).getByText(en('bcheck.good'))).toBeTruthy()
+      expect(within(out).getByText(en('bcheck.notDated'))).toBeTruthy()
+      expect(within(out).queryByText(en('bcheck.dated'))).toBeNull()
+    } finally { setItem.mockRestore() }
   })
 
   it('a wrong passphrase: the import’s own sentence, and no date', async () => {
@@ -140,7 +154,24 @@ describe('Check a backup, in Settings (#584)', () => {
     expect(localStorage.getItem(DATE_KEY)).toBeNull()
   })
 
-  it("an Open vault's backup passes without a read secret, and does not mention it", async () => {
+  // An Open vault's export carries neither the viewing key nor the scan floor (RECOVERY.md), so a new
+  // one made with Export could never pass either: it is told what the file restores, not to remake it.
+  it("an Open vault's backup restores the seat, not the vault, and is not told to make a new one", async () => {
+    answer.secured = false
+    const out = await check({ ...good, viewingKey: false, scanFloor: undefined, readSecret: false })
+    expect(within(out).getAllByRole('listitem')[0]!.textContent).toBe(en('bcheck.seatOnly'))
+    expect(within(out).queryByText(en('bcheck.makeNew'))).toBeNull()
+    expect(within(out).queryByText(en('bcheck.good'))).toBeNull()
+    expect(localStorage.getItem(DATE_KEY)).toBeNull()
+  })
+
+  it("an Open vault's backup that is short for another reason is still told to make a new one", async () => {
+    answer.secured = false
+    const out = await check({ ...good, viewingKey: false, scanFloor: undefined, readSecret: false, oldDerivation: true })
+    expect(within(out).getAllByRole('listitem')[0]!.textContent).toBe(en('bcheck.makeNew'))
+  })
+
+  it("an Open vault's backup that carries the viewing key passes without a read secret, and does not mention it", async () => {
     answer.secured = false
     const out = await check({ ...good, readSecret: false })
     expect(within(out).getAllByRole('listitem')[0]!.textContent).toBe(en('bcheck.good'))

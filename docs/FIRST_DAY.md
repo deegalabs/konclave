@@ -50,7 +50,7 @@ Do these five things while everyone who created the vault is still together.
    of them at the same time (section 3).
 
 To check a backup, open **Settings > Keys and spare copy > Check a backup**: it opens the file with
-its passphrase, on that device, and says whether it would restore the vault. If someone in the group
+its passphrase, on that device, and says what it found in it. If someone in the group
 is comfortable with a terminal, they can also check it without Konclave: `node scripts/open-export.mjs <file>` (it needs Node.js and a copy of that one
 script file) asks for the passphrase and says whether the viewing key and the scan block are inside
 ([RECOVERY.md](RECOVERY.md#opening-an-export-without-konclave)).
