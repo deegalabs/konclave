@@ -332,7 +332,7 @@ export const ptBR: Record<string, string> = {
   'vaults.unreadTitle': 'Não deu para ler os cofres deste aparelho',
   'vaults.unreadBridgeTitle': 'Não deu para ler os cofres do Konclave neste aparelho',
   'vaults.unreadBridgeHolds': 'Os cofres guardados neste navegador estão listados abaixo; os do Konclave neste aparelho faltam na lista, não foram apagados.',
-  'vaults.unreadHolds': 'Uma leitura que falha não apaga nada. Não importe um cofre de novo até esta lista ler.',
+  'vaults.unreadHolds': 'Uma leitura que falha não apaga nada. Não importe um cofre de novo até esta lista carregar.',
   'vaults.note': 'A sua parte da chave fica **só aqui, no seu aparelho** · não vai para nenhum servidor. Propostas e nomes dos membros ficam com o coordenador, para o grupo enxergar.',
   'vaults.howItWorks': 'como funciona',
   'vaults.protectedVault': 'Cofre protegido',

@@ -332,7 +332,7 @@ export const en: Record<string, string> = {
   'vaults.unreadTitle': 'Could not read the vaults on this device',
   'vaults.unreadBridgeTitle': 'Could not read the vaults on the Konclave on this device',
   'vaults.unreadBridgeHolds': 'The vaults kept in this browser are listed below; the ones on the Konclave on this device are missing from the list, not deleted.',
-  'vaults.unreadHolds': 'A read that fails deletes nothing. Do not import a vault again until this list reads.',
+  'vaults.unreadHolds': 'A read that fails deletes nothing. Do not import a vault again until this list loads.',
   'vaults.note': 'Your share of the key stays **here only, on your device** · it never goes to any server. Proposals and member names are kept by the coordinator so the group can see them.',
   'vaults.howItWorks': 'how it works',
   'vaults.protectedVault': 'Protected vault',
