@@ -17,6 +17,7 @@ import { participation } from '../participation'
 import { monthShort } from '../period'
 import { usdEnabled, setUsdEnabled, cachedRate, rateIsStale, fetchRate, zecToUsd, type Rate } from '../price'
 import { CONFIRMATIONS_UNTRUSTED, getSelectedVault, mySeat } from '../api'
+import { TestAmountsNotice, isTestnetVault } from '../TestAmounts'
 import { proposalName } from '../proposal-name'
 import { WALLET_BUSY } from '../helper'
 import { approvalsShown, countedNames } from '../stance'
@@ -409,6 +410,10 @@ export default function Dashboard() {
           </>}
           actions={<Seal t={thr} n={n} />}
         />
+
+        {/* Test amounts only (TestAmounts.tsx): on every vault not known to be testnet, first under
+            the header, so it is never below the other notices. */}
+        {!isTestnetVault(vault) && <TestAmountsNotice vaultId={vault?.id ?? getSelectedVault() ?? undefined} />}
 
         {secured === false && (
           <BannerWarn>{t('dashboard.openBanner')}</BannerWarn>

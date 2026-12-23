@@ -87,7 +87,7 @@ export default function BackgroundSignerLab() {
         {!unlocked && (
           <div className="confirm mt">
             {vaults.length === 0 ? (
-              <p className="dim">No saved vaults on this device. Create + save one via <Link to="/net">/net</Link> first.</p>
+              <p className="dim">No saved vaults on this device. Restore one from a backup in <Link to="/vaults">Your vaults</Link> first.</p>
             ) : (
               <>
                 <div className="who-name mb-sm">Unlock a saved vault</div>

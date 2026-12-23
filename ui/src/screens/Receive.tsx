@@ -10,6 +10,7 @@ import { getVault, getLedger, shortAddr, IS_NET, type Vault } from '../api'
 import { useI18n, useT, useTr } from '../i18n'
 import { PageHeader } from '../page'
 import { BannerWarn } from '../components'
+import { TestAmountsNotice, isTestnetVault } from '../TestAmounts'
 import ReadState from '../ReadState'
 import { getSelectedVault } from '../api'
 import { lastReadFailure } from '../read-failure'
@@ -211,6 +212,9 @@ export default function Receive() {
       {compareErr && (
         <p className="unlock-err" role="alert">{compareErr}</p>
       )}
+
+      {/* Test amounts only (TestAmounts.tsx): whoever funds the vault may never have ticked the box. */}
+      {!isTestnetVault(vault) && <TestAmountsNotice vaultId={vault.id} />}
 
       {address && (
       <div className="rcv-grid">

@@ -5,8 +5,11 @@ import { Letterhead, Stepper } from '../components'
 import CopyButton from '../CopyButton'
 import { useT, useTr } from '../i18n'
 import { createVaultDkg, setSelectedVault, markVaultUnlocked, shortAddr, humanError, type Vault } from '../api'
+import { TestAmountsConfirm, useTestAmountsGate } from '../TestAmounts'
 import { vaultFingerprint } from '../format'
 import { quorumIsPossible } from '../dkg-ceremony'
+import { creationClosed } from '../create-rule'
+import { CreationClosed } from '../CreationClosed'
 
 export default function Ceremony() {
   const t = useT()
@@ -28,6 +31,9 @@ export default function Ceremony() {
   const [wordCopied, setWordCopied] = useState(false)
   const [wordCopyFailed, setWordCopyFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Test amounts only (TestAmounts.tsx). The network of a vault this screen creates is known only
+  // once it exists, so the box is asked here whatever the network; unticked whenever the step changes.
+  const { ok: testOk, setOk: setTestOk } = useTestAmountsGate(String(step))
   // The vault fingerprint: the PUBLIC anti-impostor code members compare out of band. Surfaced here
   // at creation - the moment it matters most (confirm everyone joined the SAME vault) - and again in
   // Settings (#160). Fingerprints the group verifying key, matching the identity Settings uses.
@@ -57,8 +63,10 @@ export default function Ceremony() {
 
 
   async function create() {
+    if (creationClosed()) { setStep(1); return } // asked again where the vault starts
     setError(null)
     if (names.length < 2) { setError(t('ceremony.errMinMembers')); setStep(1); return }
+    if (!testOk) return
     setCreating(true)
     const res = await createVaultDkg(name.trim() || 'Cofre', threshold, names)
     setCreating(false)
@@ -167,6 +175,15 @@ export default function Ceremony() {
     )
   }
 
+  if (creationClosed()) {
+    return (
+      <>
+        <Letterhead right={<Link className="klab back" to="/">{t('common.backVaults')}</Link>} />
+        <main className="page narrow"><CreationClosed as="h1" /></main>
+      </>
+    )
+  }
+
   // --- form: step 1 Define · step 2 Invite ---
   return (
     <>
@@ -228,12 +245,14 @@ export default function Ceremony() {
             </div>
 
             <div className="confirm mt">{tr('ceremony.localSharesNote')}</div>
+            <TestAmountsConfirm id="ceremony-testonly" checked={testOk} onChange={setTestOk} />
+            <p className="cap" id="ceremony-testonly-why" role="status">{testOk ? '' : t('testAmounts.tickToStart')}</p>
 
             {error && <div className="hint err mt" role="alert">{error}</div>}
             <hr className="rule" />
             <div className="row-gap center-between">
               <button className="btn ghost" onClick={() => setStep(1)}>{t('common.back')}</button>
-              <button className="btn ok" onClick={create}>{t('ceremony.createNowDkg')}</button>
+              <button className="btn ok" onClick={create} disabled={!testOk} aria-describedby="ceremony-testonly-why">{t('ceremony.createNowDkg')}</button>
             </div>
           </>
         )}
