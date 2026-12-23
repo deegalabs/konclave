@@ -31,7 +31,7 @@ export const TEST_AMOUNTS_WHY = '/docs/security'
 
 /** The standing notice. Not dismissible: it is a limit of the vault, not news. Its own tag and a
  *  warning edge, so it does not read as one more tip. A vault this device records as Open gets its
- *  own words: every device refuses to sign for it, so "move the rest out" would be false there. Read
+ *  own words: every device refuses to sign for it, so "move everything out" would be false there. Read
  *  here, for the vault the screen shows, so no screen can show the wrong ones. Until it is read, or
  *  when it cannot be, or when this device holds no record of the vault, the notice says the limit and
  *  no way out. The local bridge keeps its vaults outside this browser, so no record is the ordinary

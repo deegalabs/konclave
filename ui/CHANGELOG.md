@@ -69,6 +69,14 @@ history to tidy it is how context gets lost.
   limit. The refusal to sign, the message for a vault that stays open and the help say the same. The
   warning on an open vault, and the help on open vaults, incomplete backups and members who leave,
   no longer tell you to make a new vault and move the funds to it.
+- **The notice carries the Zcash Foundation's request to move the funds out.** On 23 December 2026
+  the Foundation wrote that it "recommends against building anything new for Zcash on FROST, and asks
+  anyone who holds ZEC in a FROST multisig to move it out now"
+  ([its post](https://forum.zcashcommunity.com/t/frost-on-zcash-stop-new-deployments-and-move-funds-out-of-frost-multisigs/60479)).
+  FROST is the signing method Konclave vaults use, so the notice on a Private mainnet vault now opens
+  with that request and asks for everything to be moved out, and the help quotes the post. This
+  release can still pay out of a Private vault, and so can the one before it: there is no need to wait
+  for an update.
 
 ## [0.27.2] 2026-12-16
 

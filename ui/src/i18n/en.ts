@@ -284,7 +284,7 @@ export const en: Record<string, string> = {
   'dashboard.evictionCta': "Back up this vault",
   'dashboard.openBanner': 'Open vault: anyone with the link can read this vault (balance, history, members) through the server. The blockchain itself stays encrypted.',
   // Test amounts only (pqzcash#49): the standing notice, the box before a vault starts, and its reason in the missing list.
-  'testAmounts.notice': 'Funds still in this vault when Zcash deploys its interim post-quantum protocol, or in an emergency freeze, will likely be frozen. Keep only amounts the members can afford to lose, and move the rest out now with a normal payment to an ordinary single-signature shielded wallet.',
+  'testAmounts.notice': 'The Zcash Foundation asks anyone who holds ZEC in this kind of vault to move it out now. Funds still in this vault when Zcash deploys its interim post-quantum protocol, or in an emergency freeze, will likely be frozen. Move everything out with a normal payment to an ordinary single-signature shielded wallet.',
   // A vault marked Open: the signer refuses it (OpenVaultError), so it is not told to pay the funds out.
   'testAmounts.noticeOpen': 'Funds still in this vault when Zcash deploys its interim post-quantum protocol, or in an emergency freeze, will likely be frozen. This vault is marked Open, and this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com.',
   'testAmounts.noticeUnread': 'Funds still in this vault when Zcash deploys its interim post-quantum protocol, or in an emergency freeze, will likely be frozen.',

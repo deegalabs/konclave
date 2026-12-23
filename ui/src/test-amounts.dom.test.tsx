@@ -87,12 +87,19 @@ describe('the notice by the balance', () => {
     expect(container.querySelector('button')).toBeNull()
   })
 
+  it('opens with the request of the Zcash Foundation, in both languages, and only on a Private vault', () => {
+    expect(en['testAmounts.notice']).toMatch(/^The Zcash Foundation asks anyone who holds ZEC in this kind of vault to move it out now\. /)
+    expect(ptBR['testAmounts.notice']).toMatch(/^A Zcash Foundation pede que quem tem ZEC num cofre deste tipo retire os fundos agora\. /)
+    // An Open vault cannot pay from this version, so its notice does not ask for what it cannot do.
+    for (const k of [en, ptBR]) for (const n of ['testAmounts.noticeOpen', 'testAmounts.noticeUnread'] as const) expect(k[n]).not.toMatch(/Foundation/)
+  })
+
   it('names both cases daira named, the upgrade and an emergency freeze, no more, in both languages', () => {
     for (const k of ['testAmounts.notice', 'testAmounts.confirmDetail'] as const) {
       // scoped to the funds still in the vault, and never "earlier": daira gave the freeze as an
       // alternative, not a date
-      expect(en[k]).toMatch(/^Funds still in /)
-      expect(ptBR[k]).toMatch(/^Os fundos que ainda estiverem /)
+      expect(en[k]).toMatch(k === 'testAmounts.notice' ? /\. Funds still in / : /^Funds still in /)
+      expect(ptBR[k]).toMatch(k === 'testAmounts.notice' ? /\. Os fundos que ainda estiverem / : /^Os fundos que ainda estiverem /)
       expect(en[k]).not.toMatch(/earlier/)
       expect(ptBR[k]).not.toMatch(/\bantes\b/)
       expect(en[k]).toMatch(/when Zcash deploys its interim post-quantum protocol/)
@@ -111,8 +118,8 @@ describe('the notice by the balance', () => {
   it('names the way out, in daira\'s terms, in both languages', async () => {
     await protectedVault()
     // out now, by a normal payment, to an ordinary single-signature shielded wallet: not another vault
-    expect(en['testAmounts.notice']).toMatch(/move the rest out now with a normal payment to an ordinary single-signature shielded wallet\.$/)
-    expect(ptBR['testAmounts.notice']).toMatch(/tire o resto agora com um pagamento normal para uma carteira blindada comum, de uma só assinatura\.$/)
+    expect(en['testAmounts.notice']).toMatch(/Move everything out with a normal payment to an ordinary single-signature shielded wallet\.$/)
+    expect(ptBR['testAmounts.notice']).toMatch(/Retire tudo com um pagamento normal para uma carteira blindada comum, de uma só assinatura\.$/)
     const { container } = wrap(<TestAmountsNotice vaultId="v1" />)
     await vi.waitFor(() => expect(container.textContent).toContain('to an ordinary single-signature shielded wallet'))
     for (const k of [en, ptBR]) expect(k['testAmounts.notice']).not.toMatch(/Konclave|cofre Konclave/)
@@ -178,13 +185,13 @@ describe('the notice by the balance', () => {
     const { readVaults } = await import('./storage')
     const mock = vi.mocked(readVaults)
     for (const k of [en, ptBR]) {
-      expect(k['testAmounts.notice']!.startsWith(`${k['testAmounts.noticeUnread']} `)).toBe(true)
+      expect(k['testAmounts.notice']).toContain(` ${k['testAmounts.noticeUnread']} `)
       expect(k['testAmounts.noticeOpen']!.startsWith(`${k['testAmounts.noticeUnread']} `)).toBe(true)
     }
     const limitOnly = () => {
       const text = screen.getByRole('note').textContent!
       expect(text).toContain(en['testAmounts.noticeUnread']!)
-      expect(text).not.toMatch(/move the rest out|marked Open/)
+      expect(text).not.toMatch(/Move everything out|marked Open/)
     }
     mock.mockReturnValueOnce(new Promise(() => {}) as never)
     wrap(<TestAmountsNotice vaultId="v1" />)
@@ -213,7 +220,7 @@ describe('the notice by the balance', () => {
       await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
       expect(open).toHaveBeenCalled()
       expect(screen.getByRole('note').textContent).toContain(en['testAmounts.noticeUnread']!)
-      expect(screen.getByRole('note').textContent).not.toMatch(/move the rest out|marked Open/)
+      expect(screen.getByRole('note').textContent).not.toMatch(/Move everything out|marked Open/)
     } finally { open.mockRestore() }
   })
 
@@ -243,7 +250,7 @@ describe('the notice by the balance', () => {
     await vi.waitFor(() => expect(screen.getByRole('note').textContent).toMatch(/marked Open/))
     await act(async () => { late(list); await new Promise((r) => setTimeout(r, 0)) })
     expect(screen.getByRole('note').textContent).toMatch(/marked Open/)
-    expect(screen.getByRole('note').textContent).not.toMatch(/move the rest out/)
+    expect(screen.getByRole('note').textContent).not.toMatch(/Move everything out/)
   })
 
   it('drops the last vault\u2019s words the moment the vault changes, before the new one is read', async () => {
@@ -252,7 +259,7 @@ describe('the notice by the balance', () => {
     const list = [{ id: 'open', secured: false }, { id: 'private', secured: true }]
     const ui = (id: string) => <MemoryRouter><I18nProvider><TestAmountsNotice vaultId={id} /></I18nProvider></MemoryRouter>
     const text = () => screen.getByRole('note').textContent!
-    for (const [from, to, words] of [['open', 'private', /marked Open/], ['private', 'open', /move the rest out/]] as const) {
+    for (const [from, to, words] of [['open', 'private', /marked Open/], ['private', 'open', /Move everything out/]] as const) {
       mock.mockResolvedValueOnce(list as never)
       const { rerender } = render(ui(from))
       await vi.waitFor(() => expect(text()).toMatch(words))
@@ -270,6 +277,10 @@ describe('the notice by the balance', () => {
     expect(text).toContain('**Só valores de teste.**')
     expect(text).toContain('pqzcash/issues/49#issuecomment-7879162707')
     expect(text).toMatch(/frozen in an emergency/)
+    // the Foundation's own words, with the link to its post, in both languages
+    expect(text).toContain('recommends against building anything new for Zcash on FROST, and asks anyone who holds ZEC in a FROST multisig to move it out now')
+    expect(text).toContain('recomenda não construir nada novo para o Zcash com FROST')
+    expect(text.split('move-funds-out-of-frost-multisigs/60479')).toHaveLength(3)
     // as strong as the source, and no hint that these vaults will be supported later
     expect(text).toContain('strongly recommends against any further deployment')
     expect(text).toContain('recomenda fortemente')

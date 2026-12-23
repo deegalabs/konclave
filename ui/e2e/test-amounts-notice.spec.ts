@@ -30,8 +30,8 @@ async function open(page: Page, route: string, locale: string, network?: string)
 
 for (const route of ['/dashboard', '/receive']) {
   for (const [locale, text] of [
-    ['en', 'move the rest out now with a normal payment to an ordinary single-signature shielded wallet'],
-    ['pt-BR', 'tire o resto agora com um pagamento normal para uma carteira blindada comum'],
+    ['en', 'Move everything out with a normal payment to an ordinary single-signature shielded wallet'],
+    ['pt-BR', 'Retire tudo com um pagamento normal para uma carteira blindada comum'],
   ] as const) {
     test(`${route} shows the notice in ${locale}`, async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 800 })
