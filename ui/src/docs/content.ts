@@ -113,8 +113,8 @@ export const SECTIONS: Section[] = [
             en: '[Proof on the blockchain](#/proof) - check for yourself, on the public explorer, Konclave’s real mainnet transactions.',
           },
           {
-            'pt-BR': '[Seus cofres](#/vaults) - crie um cofre com outras pessoas, ou entre por convite, no celular ou no computador. Nenhum servidor guarda o seu pedaço da chave.',
-            en: '[Your vaults](#/vaults) - create a vault with other people, or join one by invite, from a phone or a computer. No server ever holds your part of the key.',
+            'pt-BR': '[Seus cofres](#/vaults) - abra os cofres deste aparelho, ou importe um a partir de um backup, no celular ou no computador. A criação de cofres está fechada ([por quê](#/docs/security)). Nenhum servidor guarda o seu pedaço da chave.',
+            en: '[Your vaults](#/vaults) - open the vaults on this device, or import one from a backup, from a phone or a computer. Creating new vaults is closed ([why](#/docs/security)). No server ever holds your part of the key.',
           },
           {
             'pt-BR': '[Laboratório](#/lab) - veja a criptografia acontecer: assinatura no navegador, e demonstrações de recuperação e herança num cofre descartável.',
@@ -187,8 +187,8 @@ export const SECTIONS: Section[] = [
         k: 'ul',
         items: [
           {
-            'pt-BR': '**1. Crie ou entre num cofre** (Seus cofres → Criar cofre, ou Entrar por convite). Escolha quantos membros e quantos precisam aprovar (2 de 3 por padrão) e um PIN, que vai separado do convite. Quando todos entram, cada aparelho mostra o mesmo código curto: leia-o com cada pessoa da lista e confirme só se todas lerem o mesmo. O aparelho de cada membro gera o seu pedaço da chave; a chave inteira nunca existe em lugar nenhum.',
-            en: '**1. Create or join a vault** (Your vaults → Create a vault, or Join by invite). Pick how many members and how many must approve (2 of 3 by default), and a PIN that travels apart from the invite. Once everyone joins, each device shows the same short code: read it with every person on the list and confirm only if they all read the same. Each member’s device makes its own part of the key; the whole key never exists anywhere.',
+            'pt-BR': '**1. Abra um cofre** (Seus cofres). A criação de cofres está fechada ([por quê](#/docs/security)); os que já existem continuam funcionando. Num cofre criado antes, o grupo escolheu quantos membros e quantos precisam aprovar, e o aparelho de cada membro gerou o seu pedaço da chave; a chave inteira nunca existe em lugar nenhum.',
+            en: '**1. Open a vault** (Your vaults). Creating new vaults is closed ([why](#/docs/security)); the ones that exist keep working. When a vault was created, the group chose how many members and how many must approve, and each member’s device made its own part of the key; the whole key never exists anywhere.',
           },
           {
             'pt-BR': '**2. Financie o cofre** (`/receive`). Compartilhe o **endereço blindado** do cofre (u1…, com QR e link de cobrança ZIP-321) e receba ZEC.',
@@ -219,8 +219,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'note',
         t: {
-          'pt-BR': 'Não há dados de exemplo: para experimentar o fluxo, crie um cofre de verdade (na web ou localmente, veja **Rodar localmente**).',
-          en: 'There is no sample data: to try the flow, create a real vault (on the web or locally, see **Run it locally**).',
+          'pt-BR': 'Não há dados de exemplo, e a criação de cofres está fechada: o fluxo só pode ser usado num cofre que já existe. As demonstrações do [Laboratório](#/lab) usam um cofre descartável.',
+          en: 'There is no sample data, and creating new vaults is closed: the flow can only be used on a vault that already exists. The demos in the [Lab](#/lab) use a throwaway vault.',
         },
       },
     ],
@@ -297,9 +297,9 @@ export const SECTIONS: Section[] = [
         k: 'p',
         t: {
           'pt-BR':
-            '**Sobre o número de aprovações.** Um cofre novo pede 2 aprovações de 3 membros por padrão. Se o seu grupo escolheu tantas aprovações quanto membros (por exemplo 2 de 2), todo pagamento precisa de todos, e um membro que perde o aparelho sem backup trava o dinheiro para sempre. O app avisa disso na criação do cofre. Hoje não há como substituir um assento perdido nem mudar os membros de um cofre que já existe (#154).',
+            '**Sobre o número de aprovações.** Ao criar um cofre, o app sugeria 2 aprovações de 3 membros. Se o seu grupo escolheu tantas aprovações quanto membros (por exemplo 2 de 2), todo pagamento precisa de todos, e um membro que perde o aparelho sem backup trava o dinheiro para sempre. O app avisava disso na criação do cofre. Hoje não há como substituir um assento perdido nem mudar os membros de um cofre que já existe (#154).',
           en:
-            '**About the number of approvals.** A new vault asks for 2 approvals out of 3 members by default. If your group chose as many approvals as members (for example 2 of 2), every payment needs every member, so one member who loses their device and has no backup locks the funds for good. The app warns about it when the vault is created. Today there is no way to replace a lost seat or change the members of an existing vault (#154).',
+            '**About the number of approvals.** When a vault was created, the app suggested 2 approvals out of 3 members. If your group chose as many approvals as members (for example 2 of 2), every payment needs every member, so one member who loses their device and has no backup locks the funds for good. The app warned about it when the vault was created. Today there is no way to replace a lost seat or change the members of an existing vault (#154).',
         },
       },
       { k: 'h', t: { 'pt-BR': '2. Colocando ZEC', en: '2. Putting ZEC in' } },
@@ -442,7 +442,7 @@ export const SECTIONS: Section[] = [
       {
         k: 'ul',
         items: [
-          { 'pt-BR': '**Criar um cofre** (Seus cofres → Criar cofre) - membros + quórum; a chave nasce por DKG, nunca inteira.', en: '**Create a vault** (Your vaults → Create a vault) - members + quorum; the key is born by DKG, never whole.' },
+          { 'pt-BR': '**Abrir um cofre** (Seus cofres) - membros + quórum; a chave nasceu por DKG, nunca inteira. A criação de cofres está fechada.', en: '**Open a vault** (Your vaults) - members + quorum; the key was born by DKG, never whole. Creating new vaults is closed.' },
           { 'pt-BR': '**Receber** (`/receive`) - endereço blindado (u1…) + QR + link ZIP-321; receber não precisa de chave.', en: '**Receive** (`/receive`) - shielded address (u1…) + QR + a ZIP-321 link; receiving needs no key.' },
           { 'pt-BR': '**Propor pagamento** (`/pay`) - valor + destino; endereço e saldo validados antes de criar.', en: '**Propose a payment** (`/pay`) - amount + recipient; address and balance validated up front.' },
           { 'pt-BR': '**Aprovar/recusar** (`/proposals`) - quórum real; nada move sem as aprovações, e as propostas expiram. A aprovação ainda não fica presa ao conteúdo exato da proposta (#567).', en: '**Approve/refuse** (`/proposals`) - real quorum; nothing moves without the approvals, and proposals expire. An approval is not yet tied to the exact content of the proposal (#567).' },
@@ -455,7 +455,7 @@ export const SECTIONS: Section[] = [
       {
         k: 'ul',
         items: [
-          { 'pt-BR': '**Cofre entre dispositivos** (Seus cofres) - criar e assinar com o celular e o computador por um relay cego; nenhum servidor guarda o seu pedaço da chave.', en: '**Vault across devices** (Your vaults) - create and sign with phone and computer over a blind relay; no server holds your part of the key.' },
+          { 'pt-BR': '**Cofre entre dispositivos** (Seus cofres) - assinar com o celular e o computador por um relay cego; nenhum servidor guarda o seu pedaço da chave.', en: '**Vault across devices** (Your vaults) - sign with phone and computer over a blind relay; no server holds your part of the key.' },
           { 'pt-BR': '**Recuperação de membro, só demonstração** (`/recovery`) - mostra como um quórum poderia reconstruir o pedaço da chave de quem perdeu o aparelho, num cofre descartável criado no seu navegador. Ainda não dá para rodar no seu cofre (#58).', en: "**Member recovery, demo only** (`/recovery`) - shows how a quorum could rebuild a lost member's part of the key, on a throwaway vault made in your browser. It cannot be run on your own vault yet (#58)." },
           { 'pt-BR': '**Herança, só demonstração** (`/inheritance`) - uma simulação da regra que liberaria um cofre para um herdeiro. Não está ligada a cofres reais (#58).', en: '**Inheritance, demo only** (`/inheritance`) - a simulation of the rule that would release a vault to an heir. Not connected to real vaults (#58).' },
           { 'pt-BR': '**Assinar no navegador** (`/signer`) - uma cerimônia FROST 2-de-3 inteira em WebAssembly.', en: '**Sign in the browser** (`/signer`) - a full 2-of-3 FROST ceremony entirely in WebAssembly.' },
@@ -517,8 +517,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'note',
         t: {
-          'pt-BR': '**Experimente ao vivo:** [crie um cofre](#/vaults) e entre nele de um segundo aparelho, a [assinatura FROST no navegador](#/signer), as demonstrações de [recuperação social](#/recovery) e de [herança](#/inheritance) num cofre descartável, e [confira nossos txids na mainnet](#/proof).',
-          en: '**Try it live:** [create a vault](#/vaults) and join it from a second device, the [browser FROST signer](#/signer), the [social recovery](#/recovery) and [inheritance](#/inheritance) demos on a throwaway vault, and [verify our mainnet txids](#/proof).',
+          'pt-BR': '**Experimente ao vivo:** a [assinatura FROST no navegador](#/signer), as demonstrações de [recuperação social](#/recovery) e de [herança](#/inheritance) num cofre descartável, e [confira nossos txids na mainnet](#/proof).',
+          en: '**Try it live:** the [browser FROST signer](#/signer), the [social recovery](#/recovery) and [inheritance](#/inheritance) demos on a throwaway vault, and [verify our mainnet txids](#/proof).',
         },
       },
       {
@@ -534,9 +534,9 @@ export const SECTIONS: Section[] = [
         k: 'p',
         t: {
           'pt-BR':
-            'O único pedaço secreto do DKG (os pacotes da rodada 2) é **lacrado ponta a ponta** (X25519, HKDF-SHA256, XChaCha20-Poly1305), então o relay não consegue lê-lo. Em [Seus cofres](#/vaults), um aparelho cria o cofre e mostra um convite (link ou código), o outro entra com ele e com o PIN, todos conferem o mesmo código curto, e juntos rodam um DKG real e depois assinam como quórum.',
+            'O único pedaço secreto do DKG (os pacotes da rodada 2) é **lacrado ponta a ponta** (X25519, HKDF-SHA256, XChaCha20-Poly1305), então o relay não consegue lê-lo. A criação de cofres está fechada; quando estava aberta, um aparelho criava o cofre e mostrava um convite (link ou código), o outro entrava com ele e com o PIN, todos conferiam o mesmo código curto, e juntos rodavam um DKG real. Os cofres que já existem seguem assinando como quórum.',
           en:
-            'The one secret piece of the DKG (the round-2 packages) is **sealed end-to-end** (X25519, HKDF-SHA256, XChaCha20-Poly1305), so the relay cannot read it. In [Your vaults](#/vaults), one device creates the vault and shows an invite (a link or a code), the other joins with it and the PIN, everyone checks the same short code, and together they run a real DKG and then sign as a quorum.',
+            'The one secret piece of the DKG (the round-2 packages) is **sealed end-to-end** (X25519, HKDF-SHA256, XChaCha20-Poly1305), so the relay cannot read it. Creating new vaults is closed; while it was open, one device created the vault and showed an invite (a link or a code), the other joined with it and the PIN, everyone checked the same short code, and together they ran a real DKG. Vaults that already exist still sign as a quorum.',
         },
       },
       { k: 'h', t: { 'pt-BR': 'Recuperação e herança: o que é provado, o que não está ligado', en: 'Recovery and inheritance: what is proven, what is not wired' } },
@@ -556,8 +556,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'note',
         t: {
-          'pt-BR': 'Dois caminhos, não confundir. Uma proposta é assinada no painel de assinatura dela, no app, sob o alpha da transação. A página avulsa **`/net`** cria cofres e, com um coordenador, lista as propostas prontas para assinar, que ela abre no app; não as assina. O primeiro broadcast assinado no navegador foi o txid `3022420a…`, com **duas abas numa máquina só**. O broadcast entre **dispositivos separados** deixou de ser marco em aberto: aconteceu em 25/08 entre máquinas físicas diferentes, pela internet (`aec83baf…`, bloco 3.460.285). O **multi-nota ao vivo** continua só testado em unidade. O **`/signer`** é uma **demonstração**: assina o sighash real de uma tx de exemplo (`aab00f90…`) para mostrar a mecânica, mas essa PCZT é de outro cofre, então **não é transmitível**.',
-          en: 'Two paths, not to be conflated. A proposal is signed from its own signing panel in the app, under the transaction’s alpha. The standalone **`/net`** page creates vaults and, with a coordinator, lists the proposals ready to sign, which it opens in the app; it does not sign them. The first browser-signed broadcast was txid `3022420a…`, with **two tabs on one machine**. A broadcast across **separate devices** is no longer the open milestone: it happened on 2026-08-25 between different physical machines over the internet (`aec83baf…`, block 3,460,285). **Live multi-note** is still only unit-tested. **`/signer`** is a **demo**: it signs the real sighash of a sample tx (`aab00f90…`) to show the mechanics, but that PCZT belongs to another vault, so it is **not broadcastable**.',
+          'pt-BR': 'Dois caminhos, não confundir. Uma proposta é assinada no painel de assinatura dela, no app, sob o alpha da transação. A página avulsa **`/net`**, com um coordenador, lista as propostas prontas para assinar, que ela abre no app; não as assina. O primeiro broadcast assinado no navegador foi o txid `3022420a…`, com **duas abas numa máquina só**. O broadcast entre **dispositivos separados** deixou de ser marco em aberto: aconteceu em 25/08 entre máquinas físicas diferentes, pela internet (`aec83baf…`, bloco 3.460.285). O **multi-nota ao vivo** continua só testado em unidade. O **`/signer`** é uma **demonstração**: assina o sighash real de uma tx de exemplo (`aab00f90…`) para mostrar a mecânica, mas essa PCZT é de outro cofre, então **não é transmitível**.',
+          en: 'Two paths, not to be conflated. A proposal is signed from its own signing panel in the app, under the transaction’s alpha. The standalone **`/net`** page, with a coordinator, lists the proposals ready to sign, which it opens in the app; it does not sign them. The first browser-signed broadcast was txid `3022420a…`, with **two tabs on one machine**. A broadcast across **separate devices** is no longer the open milestone: it happened on 2026-08-25 between different physical machines over the internet (`aec83baf…`, block 3,460,285). **Live multi-note** is still only unit-tested. **`/signer`** is a **demo**: it signs the real sighash of a sample tx (`aab00f90…`) to show the mechanics, but that PCZT belongs to another vault, so it is **not broadcastable**.',
         },
       },
       { k: 'img', src: 'diagrams/multi-device.svg', alt: { 'pt-BR': 'Fluxo multi-dispositivo pelo relay cego: DKG e assinatura entre abas', en: 'Multi-device flow over the blind relay: DKG and signing across tabs' } },
@@ -594,8 +594,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'note',
         t: {
-          'pt-BR': 'No app de mesa você escolhe o modo antes de criar um cofre, e troca quando quiser nos Ajustes. Só **os aparelhos que assinam** conseguem gastar, mas, até a #567 ser resolvida, o que eles comparam com a transação vem do coordenador. E quem monta a transação sempre vê o que ela paga.',
-          en: 'On desktop you pick the mode before creating a vault, and switch it any time in Settings. Only **the devices that sign** can spend, but until #567 is fixed, what they compare the transaction with comes from the coordinator. And whoever assembles the transaction always sees what it pays.',
+          'pt-BR': 'No app de mesa você troca o modo quando quiser nos Ajustes. Só **os aparelhos que assinam** conseguem gastar, mas, até a #567 ser resolvida, o que eles comparam com a transação vem do coordenador. E quem monta a transação sempre vê o que ela paga.',
+          en: 'On desktop you switch the mode any time in Settings. Only **the devices that sign** can spend, but until #567 is fixed, what they compare the transaction with comes from the coordinator. And whoever assembles the transaction always sees what it pays.',
         },
       },
     ],
@@ -613,8 +613,8 @@ export const SECTIONS: Section[] = [
         k: 'ul',
         items: [
           {
-            'pt-BR': '**Só valores de teste.** Daira-Emma Hopwood, uma das pessoas que escreveram a especificação do protocolo Zcash, recomenda fortemente não implantar mais cofres deste tipo. Os fundos que ainda estiverem num deles quando o Zcash implantar seu protocolo pós-quântico provisório (uma mudança proposta para lidar com computadores quânticos que quebrem a criptografia de hoje), ou quando o pool Ironwood for congelado numa emergência, provavelmente serão congelados ([pqzcash#49 (em inglês)](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). Por isso cada cofre de mainnet mostra esse aviso, e esta versão do app pede que você confirme que ele é para valores de teste antes de criar um cofre ou entrar num. Para manter os fundos, Daira-Emma Hopwood recomenda tirá-los agora, com um pagamento normal, para uma carteira blindada comum, de uma só assinatura. Mandá-los para outro cofre Konclave não adianta. Um cofre marcado **Aberto** é a exceção: esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com. Guarde só valores que os membros possam perder.',
-            en: '**Test amounts only.** Daira-Emma Hopwood, one of the authors of the Zcash protocol specification, strongly recommends against any further deployment of this kind of vault. Funds still in one when Zcash deploys its interim post-quantum protocol (a proposed change to deal with quantum computers breaking today\u2019s cryptography), or when the Ironwood pool is frozen in an emergency, will likely be frozen ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). So every mainnet vault shows this notice, and this version of the app asks you to confirm it is for test amounts before you create or join one. To keep funds, Daira-Emma Hopwood advises moving them out now, with a normal payment, to an ordinary single-signature shielded wallet. Moving them to another Konclave vault does not help. A vault marked **Open** is the exception: this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com. Keep only amounts the members can afford to lose.',
+            'pt-BR': '**Só valores de teste.** Daira-Emma Hopwood, uma das pessoas que escreveram a especificação do protocolo Zcash, recomenda fortemente não implantar mais cofres deste tipo. Os fundos que ainda estiverem num deles quando o Zcash implantar seu protocolo pós-quântico provisório (uma mudança proposta para lidar com computadores quânticos que quebrem a criptografia de hoje), ou quando o pool Ironwood for congelado numa emergência, provavelmente serão congelados ([pqzcash#49 (em inglês)](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). Por isso a criação de cofres está fechada, e cada cofre de mainnet que já existe mostra esse aviso. Os cofres que já existem continuam funcionando. Para manter os fundos, Daira-Emma Hopwood recomenda tirá-los agora, com um pagamento normal, para uma carteira blindada comum, de uma só assinatura. Mandá-los para outro cofre Konclave não adianta. Um cofre marcado **Aberto** é a exceção: esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com. Guarde só valores que os membros possam perder.',
+            en: '**Test amounts only.** Daira-Emma Hopwood, one of the authors of the Zcash protocol specification, strongly recommends against any further deployment of this kind of vault. Funds still in one when Zcash deploys its interim post-quantum protocol (a proposed change to deal with quantum computers breaking today\u2019s cryptography), or when the Ironwood pool is frozen in an emergency, will likely be frozen ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). So creating new vaults is closed, and every mainnet vault that exists shows this notice. Vaults that already exist keep working. To keep funds, Daira-Emma Hopwood advises moving them out now, with a normal payment, to an ordinary single-signature shielded wallet. Moving them to another Konclave vault does not help. A vault marked **Open** is the exception: this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com. Keep only amounts the members can afford to lose.',
           },
           {
             'pt-BR': '**Garantido pela criptografia:** gastar exige a assinatura de um quórum: menos de `t` partes não conseguem assinar nem reconstruir a chave, e criar um cofre por DKG nunca calcula a chave inteira em lugar nenhum. **Garantido pela forma como o app é feito (produto, não protocolo):** o seu pedaço da chave fica selado no seu aparelho e só sai dentro do backup cifrado que você exporta, enquanto o app que você carrega for o que publicamos. Cada versão publica uma lista dos arquivos do app web, e quem tem o Node 22 ou mais novo e uma cópia do repositório consegue conferir, de fora do app, que o app web servido pelo site é uma versão publicada, arquivo por arquivo (`node scripts/verify-web.mjs`, [como conferir](https://github.com/deegalabs/konclave/blob/main/docs/VERIFY-WEB.md)). Isso é detecção, para quem roda a verificação, naquele momento: não impede um servidor comprometido, não prova o que outro membro recebeu, e um app instalado ainda não recusa uma atualização que não seja uma versão publicada (#605). **Garantido pela forma como os serviços são feitos (produto, não protocolo):** o relay carrega mensagens da cerimônia seladas ou públicas; depois que todos os membros destravam o cofre no próprio aparelho, o que registra uma chave pública desse aparelho, o relay não fica sabendo para quem vai um pagamento, embora veja os nomes dos membros e o quórum enquanto um cofre é criado; o coordenador nunca recebe o pedaço da chave de ninguém e não consegue mover fundos sozinho, mas guarda a chave de visualização do cofre, então vê o saldo, os pagamentos, os valores, os memos e os nomes dos membros.',
@@ -775,8 +775,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'p',
         t: {
-          'pt-BR': 'O que fazer no lugar: o cofre antigo continua funcionando enquanto os membros que restam alcançam o quórum dele. Enquanto alcançam, tirem o dinheiro com um pagamento comum, aprovado e assinado pelo quórum, para uma carteira blindada comum, de uma só assinatura. Um cofre marcado **Aberto** é a exceção: esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com. Se os membros que restam não alcançam mais o quórum, o dinheiro daquele cofre não se move mais. É por isso que cada membro guarda a própria exportação.',
-          en: 'What to do instead: the old vault keeps working while the members who remain can still reach its quorum. While they can, move the money out with an ordinary payment that the quorum approves and signs, to an ordinary single-signature shielded wallet. A vault marked **Open** is the exception: this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com. If the members who remain can no longer reach the quorum, the money in that vault cannot be moved again. This is why every member keeps their own export.',
+          'pt-BR': 'O que fazer no lugar: o cofre antigo continua funcionando enquanto os membros que restam alcançam o quórum dele. Enquanto alcançam, tirem o dinheiro com um pagamento comum, aprovado e assinado pelo quórum, para uma carteira blindada comum, de uma só assinatura. A criação de cofres está fechada, então não há cofre novo para onde levá-lo. Um cofre marcado **Aberto** é a exceção: esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com. Se os membros que restam não alcançam mais o quórum, o dinheiro daquele cofre não se move mais. É por isso que cada membro guarda a própria exportação.',
+          en: 'What to do instead: the old vault keeps working while the members who remain can still reach its quorum. While they can, move the money out with an ordinary payment that the quorum approves and signs, to an ordinary single-signature shielded wallet. Creating new vaults is closed, so there is no new vault to move it to. A vault marked **Open** is the exception: this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com. If the members who remain can no longer reach the quorum, the money in that vault cannot be moved again. This is why every member keeps their own export.',
         },
       },
     ],
@@ -826,8 +826,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'note',
         t: {
-          'pt-BR': 'A primeira cópia vem na criação: o último passo de um cofre novo, **Guarde uma cópia do cofre**, oferece o mesmo arquivo. Se ele disser que a cópia saiu incompleta, faça outra por Ajustes quando o cofre estiver aberto.',
-          en: 'The first copy comes at creation: the last step of a new vault, **Save a copy of the vault**, offers the same file. If it says the copy came out incomplete, make another from Settings once the vault is open.',
+          'pt-BR': 'A primeira cópia vinha na criação: o último passo, **Guarde uma cópia do cofre**, oferecia o mesmo arquivo. Se ele disse que a cópia saiu incompleta, faça outra por Ajustes quando o cofre estiver aberto.',
+          en: 'The first copy came at creation: the last step, **Save a copy of the vault**, offered the same file. If it said the copy came out incomplete, make another from Settings once the vault is open.',
         },
       },
       { k: 'h', t: { 'pt-BR': 'O que protege o arquivo', en: 'What protects the file' } },
@@ -878,12 +878,12 @@ export const SECTIONS: Section[] = [
         k: 'ul',
         items: [
           {
-            'pt-BR': '**1.** No aparelho novo, abra o Konclave no navegador e vá em **Seus cofres** (na página inicial, **Criar um cofre** abre a mesma tela).',
-            en: '**1.** On the new device, open Konclave in the browser and go to **Your vaults** (on the home page, **Create a vault** opens the same screen).',
+            'pt-BR': '**1.** No aparelho novo, abra o Konclave no navegador e vá em **Seus cofres** (na página inicial, **Meus cofres** abre a mesma tela).',
+            en: '**1.** On the new device, open Konclave in the browser and go to **Your vaults** (on the home page, **My vaults** opens the same screen).',
           },
           {
-            'pt-BR': '**2.** Toque em **Importar cofre** (Traga um cofre de outro aparelho (arquivo)). Não em **Entrar por convite**: esse é só para entrar num cofre enquanto ele está sendo criado.',
-            en: '**2.** Press **Import a vault** (Bring a vault from another device (a file)). Not **Join by invite**: that is only for joining a vault while it is being created.',
+            'pt-BR': '**2.** Toque em **Importar cofre** (Traga um cofre de outro aparelho (arquivo)).',
+            en: '**2.** Press **Import a vault** (Bring a vault from another device (a file)).',
           },
           {
             'pt-BR': '**3.** Solte o arquivo `.konclave.json` na caixa, toque em **ou escolher um arquivo…**, ou cole o texto da exportação.',
@@ -1004,8 +1004,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'p',
         t: {
-          'pt-BR': 'Ainda não: os membros e o quórum de um cofre ficam fixos na criação, e mudá-los está planejado mas não foi construído. O que fazer hoje: enquanto vocês ainda alcançam o quórum, tirem os fundos com um pagamento aprovado comum para uma carteira blindada comum, de uma só assinatura. Um cofre marcado **Aberto** é a exceção: esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com.',
-          en: 'Not yet: a vault’s members and quorum are fixed when it is created, and changing them is planned but not built. What to do today: while you still reach the quorum, move the funds out with an ordinary approved payment to an ordinary single-signature shielded wallet. A vault marked **Open** is the exception: this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com.',
+          'pt-BR': 'Ainda não: os membros e o quórum de um cofre ficam fixos na criação, e mudá-los está planejado mas não foi construído. O que fazer hoje: enquanto vocês ainda alcançam o quórum, tirem os fundos com um pagamento aprovado comum para uma carteira blindada comum, de uma só assinatura. A criação de cofres está fechada. Um cofre marcado **Aberto** é a exceção: esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com.',
+          en: 'Not yet: a vault’s members and quorum are fixed when it is created, and changing them is planned but not built. What to do today: while you still reach the quorum, move the funds out with an ordinary approved payment to an ordinary single-signature shielded wallet. Creating new vaults is closed. A vault marked **Open** is the exception: this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com.',
         },
       },
       { k: 'h', t: { 'pt-BR': 'O que os servidores do Konclave veem?', en: 'What can Konclave’s servers see?' } },
@@ -1076,8 +1076,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'p',
         t: {
-          'pt-BR': 'O Konclave na web só fica em **www.konclave.xyz**. Confira o endereço na barra do navegador antes de abrir um convite, digitar a frase-senha ou importar um backup: uma cópia do app em outro endereço parece igual e pode guardar o seu assento. As telas de criar, entrar, importar e destravar também mostram o endereço em que o app está rodando, e avisam quando não é o oficial. Mas uma cópia pode apagar esse aviso ou mostrar um endereço falso, então o que vale é a barra do navegador, não a página. Todo convite que o Konclave cria aponta para www.konclave.xyz, de onde quer que tenha sido criado; se um convite abrir em outro endereço, não continue e avise quem o enviou. O app de mesa, baixado dos lançamentos do projeto no GitHub, não tem barra de endereço: o que vale para ele é de onde você o baixou, então baixe só dessa página.',
-          en: 'On the web, Konclave only lives at **www.konclave.xyz**. Check the address in your browser’s bar before you open an invite, type your passphrase or import a backup: a copy of the app at another address looks the same and can hold your seat. The create, join, import and unlock screens also show the address the app is running on, and warn you when it is not the official one. But a copy can remove that warning or fake the address it shows, so the address bar is what counts, not the page. Every invite Konclave makes points to www.konclave.xyz, wherever it was made; if an invite opens at another address, do not go on and tell whoever sent it. The desktop app, downloaded from the project’s releases on GitHub, has no address bar: what counts for it is where you downloaded it from, so download it only from that page.',
+          'pt-BR': 'O Konclave na web só fica em **www.konclave.xyz**. Confira o endereço na barra do navegador antes de abrir um convite, digitar a frase-senha ou importar um backup: uma cópia do app em outro endereço parece igual e pode guardar o seu assento. As telas de importar e destravar também mostram o endereço em que o app está rodando, e avisam quando não é o oficial. Mas uma cópia pode apagar esse aviso ou mostrar um endereço falso, então o que vale é a barra do navegador, não a página. Todo convite que o Konclave cria aponta para www.konclave.xyz, de onde quer que tenha sido criado; se um convite abrir em outro endereço, não continue e avise quem o enviou. O app de mesa, baixado dos lançamentos do projeto no GitHub, não tem barra de endereço: o que vale para ele é de onde você o baixou, então baixe só dessa página.',
+          en: 'On the web, Konclave only lives at **www.konclave.xyz**. Check the address in your browser’s bar before you open an invite, type your passphrase or import a backup: a copy of the app at another address looks the same and can hold your seat. The import and unlock screens also show the address the app is running on, and warn you when it is not the official one. But a copy can remove that warning or fake the address it shows, so the address bar is what counts, not the page. Every invite Konclave makes points to www.konclave.xyz, wherever it was made; if an invite opens at another address, do not go on and tell whoever sent it. The desktop app, downloaded from the project’s releases on GitHub, has no address bar: what counts for it is where you downloaded it from, so download it only from that page.',
         },
       },
       { k: 'h', t: { 'pt-BR': 'O Konclave é auditado? O que ainda não está pronto?', en: 'Is Konclave audited? What is not done yet?' } },
@@ -1213,8 +1213,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'note',
         t: {
-          'pt-BR': 'A rede multi-dispositivo (duas abas fazem um cofre) roda contra o servidor local em `http://127.0.0.1:4762/#/net`, ou ao vivo no app hospedado. As propostas são aprovadas e assinadas no app, no painel de assinatura da proposta.',
-          en: 'The multi-device network (two tabs make one vault) works against the local server at `http://127.0.0.1:4762/#/net`, or live on the hosted app. Proposals are approved and signed in the app, from the proposal’s signing panel.',
+          'pt-BR': 'A página `/net` roda contra o servidor local em `http://127.0.0.1:4762/#/net`, ou ao vivo no app hospedado; a criação de cofres está fechada nos dois. As propostas são aprovadas e assinadas no app, no painel de assinatura da proposta.',
+          en: 'The `/net` page works against the local server at `http://127.0.0.1:4762/#/net`, or live on the hosted app; creating new vaults is closed on both. Proposals are approved and signed in the app, from the proposal’s signing panel.',
         },
       },
     ],

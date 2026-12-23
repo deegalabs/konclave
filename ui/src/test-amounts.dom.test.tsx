@@ -11,6 +11,9 @@ import { TestAmountsNotice, TEST_AMOUNTS_WHY, isTestnetVault, vaultNetwork } fro
 import { SECTIONS } from './docs/content'
 
 vi.setConfig({ testTimeout: 30_000 })
+// New vaults are closed in this build (creation-closed.dom.test.tsx). These tests stand below that rule:
+// they check the creation screens the app still carries.
+vi.mock('./create-rule', async (orig) => ({ ...(await orig<typeof import('./create-rule')>()), creationClosed: () => false }))
 vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 const createVaultDkg = vi.fn(async () => ({ ok: false, error: 'x' }))
 // the notice asks which mode the app runs in: the web (records on this device) or the local bridge
@@ -285,8 +288,8 @@ describe('the notice by the balance', () => {
     const item = (text.match(/\*\*Test amounts only\.\*\*[^"]*/) ?? [''])[0] + (text.match(/\*\*Só valores de teste\.\*\*[^"]*/) ?? [''])[0]
     expect(item).toContain('Daira-Emma Hopwood')
     // the notice is on mainnet vaults only, and the pt names no gender
-    expect(item).toContain('So every mainnet vault shows this notice')
-    expect(item).toContain('Por isso cada cofre de mainnet mostra esse aviso')
+    expect(item).toContain('every mainnet vault that exists shows this notice')
+    expect(item).toContain('cada cofre de mainnet que já existe mostra esse aviso')
     expect(item).toContain('uma das pessoas que escreveram a especificação')
     expect(item).not.toMatch(/autoras|autora\b/)
     expect(item).not.toMatch(/\b(she|her|hers)\b/i)

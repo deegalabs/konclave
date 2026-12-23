@@ -154,9 +154,9 @@ export const ROADMAP_STEPS: Stage[] = [
     title: { 'pt-BR': 'Trocar membros e o quórum', en: 'Change members and the quorum' },
     body: {
       'pt-BR':
-        'Trocar quem está no cofre, ou o quórum. O caminho previsto era guiado: um cofre novo, com as pessoas certas, que recebe os fundos. Os fundos num cofre novo deste tipo provavelmente também serão congelados, então esse caminho não serve hoje. Mudar o próprio cofre, sem mover os fundos, fica para depois: a biblioteca da Foundation não oferece mudar o quórum de uma chave existente, e avisa que tirar um membro desse jeito deixa o cofre só tão seguro quanto cada grupo anterior de membros.',
+        'Trocar quem está no cofre, ou o quórum. O caminho previsto era guiado: um cofre novo, com as pessoas certas, que recebe os fundos. A criação de cofres está fechada, então esse caminho não existe hoje. Mudar o próprio cofre, sem mover os fundos, fica para depois: a biblioteca da Foundation não oferece mudar o quórum de uma chave existente, e avisa que tirar um membro desse jeito deixa o cofre só tão seguro quanto cada grupo anterior de membros.',
       en:
-        'Change who is in a vault, or its quorum. The planned way was guided: a new vault, with the right people, that receives the funds. Funds in a new vault of this kind will likely be frozen too, so that way does not serve today. Changing the vault itself, without moving funds, comes later: the Foundation’s library does not offer changing the quorum of an existing key, and it warns that removing a member that way leaves the vault only as safe as every earlier group of its members.',
+        'Change who is in a vault, or its quorum. The planned way was guided: a new vault, with the right people, that receives the funds. Creating new vaults is closed, so that way does not exist today. Changing the vault itself, without moving funds, comes later: the Foundation’s library does not offer changing the quorum of an existing key, and it warns that removing a member that way leaves the vault only as safe as every earlier group of its members.',
     },
     refs: [issue(154), issue(251)],
   },

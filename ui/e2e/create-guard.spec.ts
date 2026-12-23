@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test'
 
+// New vaults are closed in this build (src/create-rule.ts), and nothing outside the code reopens them, so no browser can
+// reach the forms these tests drive. They are kept, skipped, for a build that creates vaults again.
+// creation-closed.spec.ts holds what a browser meets now; the leave rule and the forms stay under
+// unit and jsdom tests (creation-guard.test.ts, room-pin.dom.test.tsx, test-amounts.dom.test.tsx).
+test.skip(true, 'new vaults are closed: the creation forms cannot be reached in this build')
+
 // A vault creation in progress loses this device's part of the key if the dialog closes: nothing is
 // saved before the passphrase step. Driven through the real screen, so the whole path is covered -
 // the rule, the dialog's Esc and backdrop, the host that asks instead of closing - not one line of it.

@@ -39,6 +39,8 @@ import ReadState from '../ReadState'
 import { lastReadFailure, type ReadFailureInfo } from '../read-failure'
 import { holdsPlainViewingKey } from '../plain-key'
 import NetVault from './NetVault'
+import { creationClosed } from '../create-rule'
+import { CreationClosed, INVITED_ID } from '../CreationClosed'
 import { useT, useTr, useI18n } from '../i18n'
 import '../redesign.css'
 
@@ -237,6 +239,13 @@ export default function Vaults() {
     window.setTimeout(() => document.getElementById('vaults-shell')?.focus(), 0)
   }
 
+  function leftCreate() {
+    setCreating(false)
+    setReload((r) => r + 1)
+    // Opened by an invite link, the dialog has no opener to give focus back to.
+    window.setTimeout(() => { if (document.activeElement === document.body) document.getElementById('vaults-shell')?.focus() }, 0)
+  }
+
   // An invite link (#/vaults?join=…) opens the dialog straight into the join form.
   const [creating, setCreating] = useState(() => joinParam(window.location.hash) !== null)
   // Also when the link arrives in a tab already showing this screen (only the fragment changes).
@@ -307,7 +316,8 @@ export default function Vaults() {
 
   // Route the create card: on desktop, ask the coordination mode first; on the web the helper is
   // fixed, so go straight (helper -> browser DKG dialog, else the local /create ceremony).
-  const startCreate = () => (isDesktop ? setChoosing(true) : netMode ? setCreating(true) : nav('/create'))
+  const closed = creationClosed()
+  const startCreate = () => (closed ? undefined : isDesktop ? setChoosing(true) : netMode ? setCreating(true) : nav('/create'))
   // One rule for the address (#1067). The vault is created only once the setter took it: a refused
   // Enter or click stores nothing and stays on the field, which says why.
   const chooseCheck = parseServiceUrl(chooseUrl)
@@ -419,11 +429,13 @@ export default function Vaults() {
         <div className="rd-hero">
           <span className="rd-eyebrow">{t('vaults.eyebrow')}</span>
           <h1>{t('vaults.heading')}</h1>
-          <p>{tr('vaults.lead')}</p>
+          <p>{tr(closed ? 'vaults.leadClosed' : 'vaults.lead')}</p>
         </div>
 
         {/* Three equal doors: Create / Join / Import — the two cold-start doors are no longer hidden. */}
-        <div className="rd-doors">
+        {closed && <CreationClosed as="h2" />}
+        <div className={'rd-doors' + (closed ? ' one' : '')}>
+          {!closed && <>
           <button type="button" className="rd-door primary" onClick={() => { setJoinMode(false); startCreate() }}>
             <span className="rd-door-ic" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 34 34" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="13.5" cy="17" r="7.5" /><circle cx="20.5" cy="17" r="7.5" /></svg>
@@ -436,6 +448,7 @@ export default function Vaults() {
             <span className="rd-door-t">{t('vaults.doorJoin')}</span>
             <span className="rd-door-d">{t('vaults.doorJoinSub')}</span>
           </button>
+          </>}
           <button type="button" className="rd-door" onClick={() => { setImpText(''); resetExport(); setImpPass(''); setImpErr(null); setImporting(true) }}>
             <span className="rd-door-ic" aria-hidden="true">↑</span>
             <span className="rd-door-t">{t('vaults.doorImport')}</span>
@@ -704,7 +717,7 @@ export default function Vaults() {
         </TipGroup>
 
         {loaded && rows.length === 0 && !deviceUnread && !bridgeUnread && (
-          <div className="rd-empty">{t('vaults.empty')}</div>
+          <div className="rd-empty">{t(closed ? 'vaults.emptyClosed' : 'vaults.empty')}</div>
         )}
 
         {/* Only after the vault list resolves, so the local-first note does not flash above the
@@ -837,7 +850,7 @@ export default function Vaults() {
         </Dialog>
       )}
 
-      {choosing && (
+      {choosing && !closed && (
         <Dialog className="unlock-overlay" cardClassName="unlock-card" labelledBy="choose-title" onClose={() => { setChoosing(false); setCustomStep(false) }}>
           <div className="rd-eyebrow">{t('vaults.chooseEyebrow')}</div>
           <h2 id="choose-title">{t('vaults.chooseTitle')}</h2>
@@ -872,9 +885,9 @@ export default function Vaults() {
       )}
 
       {creating && (
-        <Dialog className="create-overlay" cardClassName="create-card" labelledBy="create-title" describedBy={HOST_NOTICE_ID} onClose={() => setCreating(false)}
+        <Dialog className="create-overlay" cardClassName="create-card" labelledBy="create-title" describedBy={closed ? `${INVITED_ID} ${HOST_NOTICE_ID}` : HOST_NOTICE_ID} focusCard={closed} onClose={() => setCreating(false)}
           onDismiss={() => setLeaveAsk((n) => n + 1)}>
-          <NetVault embedded initialJoin={joinMode} leaveAsk={leaveAsk} onLeave={() => { setCreating(false); setReload((r) => r + 1) }} />
+          <NetVault embedded initialJoin={joinMode} leaveAsk={leaveAsk} onLeave={leftCreate} />
         </Dialog>
       )}
     </div>
