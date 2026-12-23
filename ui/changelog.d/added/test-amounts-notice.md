@@ -6,6 +6,7 @@
   and the Receive page of a mainnet vault now carry a notice that cannot be closed, which also says how
   to keep funds: move them out now with a normal payment to an ordinary single-signature shielded
   wallet. It links to the reason in the help, and another Konclave vault does not help. The warning on
-  an open vault no longer tells you to re-create it. Creating a vault (on the web and on the desktop) and joining one each ask
+  an open vault, and the help on open vaults, incomplete backups and members who leave, no longer
+  tell you to make a new vault and move the funds to it. Creating a vault (on the web and on the desktop) and joining one each ask
   the member to tick a box that says the vault is for test amounts only, and the button stays off
   until it is ticked; the web path checks it again where the ceremony starts, so no button skips it.

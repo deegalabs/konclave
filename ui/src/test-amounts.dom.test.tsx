@@ -101,6 +101,13 @@ describe('the notice by the balance', () => {
     for (const k of [en, ptBR]) expect(k['testAmounts.notice']).not.toMatch(/Konclave|cofre Konclave/)
   })
 
+  // The notice says to move the funds out to an ordinary wallet. No other text may send them to a new
+  // Konclave vault: it would be frozen with the rest.
+  // (The roadmap is left out: it says what is planned, not what to do.)
+  it.each([['the help', JSON.stringify(SECTIONS.filter((d) => d.id !== 'roadmap'))], ['en', JSON.stringify(en)], ['pt-BR', JSON.stringify(ptBR)]])('%s never sends a vault\u2019s funds to a new vault', (_n, text) => {
+    expect(text.match(/.{0,80}(new (vault|one)[^.]{0,80}\bmov(e|ing) the (funds|money)|(cofre novo|um novo)[^.]{0,80}\bmov(er|am) (os fundos|o dinheiro)|re-?creat|recriad).{0,40}/gi) ?? []).toEqual([])
+  })
+
   it('the help page it links to holds the reason, with the source', () => {
     const sec = SECTIONS.find((d) => d.id === 'security')!
     const text = JSON.stringify(sec)
@@ -119,6 +126,8 @@ describe('the notice by the balance', () => {
     expect(text).toContain('Para manter os fundos, Daira-Emma Hopwood recomenda tirá-los agora, com um pagamento normal, para uma carteira blindada comum, de uma só assinatura.')
     expect(text).toContain('para uma carteira blindada comum, de uma só assinatura')
     expect(text).toContain('Moving them to another Konclave vault does not help.')
+    // An older copy of the app asks nothing, so the help speaks for this version only.
+    expect(text).not.toMatch(/nobody creates or joins/)
     expect(text).toContain('Mandá-los para outro cofre Konclave não adianta.')
     // daira's pronoun is ze (ZIP 0): the text names hir and uses no pronoun
     const item = (text.match(/\*\*Test amounts only\.\*\*[^"]*/) ?? [''])[0] + (text.match(/\*\*Só valores de teste\.\*\*[^"]*/) ?? [''])[0]
