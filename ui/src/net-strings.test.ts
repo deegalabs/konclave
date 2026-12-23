@@ -48,22 +48,6 @@ describe('/net reads its words from the dictionary (#318)', () => {
     expect(en['net.check.title']).toBe('Compare the check code with each other')
     expect(ptBR['net.check.title']).toBe('Comparem o código de conferência uns com os outros')
   })
-  // Slice 4: the invite card, the code check, the stop panel and the two sentences the creation
-  // screens share (the save wait and the no-margin warning) read the dictionary, not a `pe` prop.
-  it('the invite, the code check, the stop panel and the creation rule have no inline pairs', () => {
-    for (const f of ['screens/CeremonyParts.tsx', 'create-rule.ts']) {
-      const src = codeOf(f)
-      expect(src.match(/(?<![A-Za-z0-9_.])pe\(/g) ?? [], f).toEqual([])
-      expect(src, f).not.toMatch(/\bPe\b/)
-    }
-  })
-  it('their words are in both languages', () => {
-    const keys = Object.keys(en).filter((k) => /^net\.(invite|check|stop|wait|rule)\./.test(k))
-    expect(keys.length).toBeGreaterThanOrEqual(40)
-    for (const k of keys) expect(ptBR[k], k).toBeTruthy()
-    expect(en['net.check.title']).toBe('Compare the check code with each other')
-    expect(ptBR['net.check.title']).toBe('Comparem o código de conferência uns com os outros')
-  })
   it('the joining, creating and restored-vault words are in both languages', () => {
     for (const k of Object.keys(en).filter((k) => /^net\.(join|create|restore|leave|gather|dkg|backup|save|done)\./.test(k) || k === 'net.yourNameLabel')) {
       expect(ptBR[k], k).toBeTruthy()

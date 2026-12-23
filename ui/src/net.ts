@@ -10,6 +10,7 @@
 
 import { CROCKFORD } from './format'
 import { CREATION_PROTOCOL } from './creation-protocol'
+import { en } from './i18n/en'
 import { forgetRefusedServiceUrl, readServiceUrl, storeServiceUrl, type ServiceUrlRefusal } from './service-url'
 
 // One key at a time, never the env object (#605, src/env-reads.test.ts).
@@ -428,7 +429,7 @@ export async function deriveRoom(code: string, pin: string): Promise<string> {
   const p = canonicalPin(pin)
   if (!pinIsLongEnough(p)) throw new Error(`a PIN of at least ${MIN_PIN_LENGTH} characters is required`)
   const problem = pinProblem(p, false)
-  if (problem) throw new Error(`the PIN is refused (${problem})`)
+  if (problem) throw new Error(en[problem])
   const data = new TextEncoder().encode(`konclave-room-v${CREATION_PROTOCOL}\u0000${code}\u0000${p}`)
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data))
   return Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('') // 128-bit hex room id
