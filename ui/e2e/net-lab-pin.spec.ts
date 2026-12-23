@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test'
 
+// New vaults are closed in this build (src/create-rule.ts), and nothing outside the code reopens them, so no browser can
+// reach the forms these tests drive. They are kept, skipped, for a build that creates vaults again.
+// creation-closed.spec.ts holds what a browser meets now; the PIN fields stay under room-pin.dom.test.tsx.
+test.skip(true, 'new vaults are closed: the creation forms cannot be reached in this build')
+
 // The standalone /net cards open a creation room too, so they say the PIN minimum the same way the
 // main forms do: on the field, as its description, and on the button the field holds closed.
 

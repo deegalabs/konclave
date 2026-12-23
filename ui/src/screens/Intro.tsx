@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Letterhead, Dialog, Soon } from '../components'
 import { useT, useTr } from '../i18n'
+import { creationClosed } from '../create-rule'
 import { getTheme, setTheme, type Theme } from '../theme'
 import '../redesign.css'
 import '../landing-vault.css'
@@ -103,7 +104,7 @@ export default function Intro() {
 
           <div className="lv-ctas">
             <Link className="lv-btn pri" to="/vaults">
-              {t('lv.create')}
+              {t(creationClosed() ? 'landing.ctaVaults' : 'lv.create')}
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
             </Link>
             <button className="lv-btn dl" onClick={() => setInstall(true)}>

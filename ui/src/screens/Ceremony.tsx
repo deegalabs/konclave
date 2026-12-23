@@ -8,6 +8,8 @@ import { createVaultDkg, setSelectedVault, markVaultUnlocked, shortAddr, humanEr
 import { TestAmountsConfirm, useTestAmountsGate } from '../TestAmounts'
 import { vaultFingerprint } from '../format'
 import { quorumIsPossible } from '../dkg-ceremony'
+import { creationClosed } from '../create-rule'
+import { CreationClosed } from '../CreationClosed'
 
 export default function Ceremony() {
   const t = useT()
@@ -61,6 +63,7 @@ export default function Ceremony() {
 
 
   async function create() {
+    if (creationClosed()) { setStep(1); return } // asked again where the vault starts
     setError(null)
     if (names.length < 2) { setError(t('ceremony.errMinMembers')); setStep(1); return }
     if (!testOk) return
@@ -168,6 +171,15 @@ export default function Ceremony() {
           <div className="vmeta">{t('ceremony.generatingSubtitle')}</div>
           <div className="progress-bar"><span /></div>
         </main>
+      </>
+    )
+  }
+
+  if (creationClosed()) {
+    return (
+      <>
+        <Letterhead right={<Link className="klab back" to="/">{t('common.backVaults')}</Link>} />
+        <main className="page narrow"><CreationClosed as="h1" /></main>
       </>
     )
   }

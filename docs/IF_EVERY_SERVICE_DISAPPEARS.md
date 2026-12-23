@@ -112,8 +112,8 @@ that reads the chain. From that backup alone, with every service gone:
   for an Open vault only the operator's backup (procedure D) brings the vault back.
 
 Only the operator's backup of the coordinator's files (procedure D) carries an Open vault's viewing
-key. The honest advice is in section 5: make the vault Private, which means re-creating it (#406),
-while the services are up.
+key. An Open vault cannot be made Private in place (#406, not built), and the app refuses to sign a
+payment out of one. What to do while the services are up is in section 5.
 
 **Checked:** read in `docs/RECOVERY.md` ("The complete recovery kit": the viewing key and the scan
 floor ride only on a Private vault) and in `scripts/open-export.mjs` (what it says of a backup with
@@ -193,8 +193,9 @@ purpose, and the small tool was not built, so a send from a member's backup is *
    member joins.
 2. Check the file once with `scripts/open-export.mjs`: it tells you whether it carries the viewing
    key and the scan height, or only your seat.
-3. If the vault is **Open**, know that its backups restore seats and not the vault; making it Private
-   means re-creating it (#406).
+3. If the vault is **Open**, know that its backups restore seats and not the vault, that it cannot be
+   made Private in place (#406, not built), and that the app refuses to sign a payment out of it. Do
+   not add funds to it. If it holds funds, write to security@deegalabs.com.
 4. Ask whoever runs your coordinator whether they keep the backup of procedure D, and where. It is
    what brings the vault back on a new coordinator, and for an **Open** vault the only route at all.
    A Private vault has the other route in section 4, once its tool exists.

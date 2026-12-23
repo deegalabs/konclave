@@ -45,14 +45,14 @@ describe('the Vaults screen when this browser could not read its vaults (#320)',
     expect(await screen.findByText(en('vaults.unreadTitle'))).toBeTruthy()
     expect(said()!.textContent).toContain(en('vaults.unreadHolds'))
     expect(said()!.textContent).toContain(en('read.unavailable').replace('{who}', en('read.who.device')))
-    expect(screen.queryByText(en('vaults.empty'))).toBeNull()
+    expect(screen.queryByText(en('vaults.emptyClosed'))).toBeNull()
   })
 
   it('a browser with no IndexedDB is said the same way, not as an empty list', async () => {
     vi.stubGlobal('indexedDB', undefined)
     mount()
     expect(await screen.findByText(en('vaults.unreadTitle'))).toBeTruthy()
-    expect(screen.queryByText(en('vaults.empty'))).toBeNull()
+    expect(screen.queryByText(en('vaults.emptyClosed'))).toBeNull()
   })
 
   it('reads again on "Try again", and the list replaces the message', async () => {
@@ -73,9 +73,9 @@ describe('the Vaults screen when this browser could not read its vaults (#320)',
     await waitFor(() => expect(document.activeElement?.classList.contains('read-state')).toBe(true))
   })
 
-  it('an empty storage still says "No vaults yet"', async () => {
+  it('an empty storage still says there are no vaults on this device', async () => {
     mount()
-    expect(await screen.findByText(en('vaults.empty'))).toBeTruthy()
+    expect(await screen.findByText(en('vaults.emptyClosed'))).toBeTruthy()
     expect(screen.queryByText(en('vaults.unreadTitle'))).toBeNull()
   })
 
@@ -89,7 +89,7 @@ describe('the Vaults screen when this browser could not read its vaults (#320)',
     expect(text).toContain(en('vaults.unreadBridgeHolds'))
     // the rows on screen were read just now: never "showing the last read"
     expect(text).not.toContain(en('read.stale'))
-    expect(screen.queryByText(en('vaults.empty'))).toBeNull()
+    expect(screen.queryByText(en('vaults.emptyClosed'))).toBeNull()
   })
 
   it('on the web, where there is no local Konclave to list, nothing is said to have failed', async () => {
