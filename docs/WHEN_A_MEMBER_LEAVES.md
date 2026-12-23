@@ -34,17 +34,20 @@ Konclave has nothing to replace it today. If that person loses the wallet and it
 or someone else gets them, the group cannot get the money back. So the members who stay agree first
 on who receives it and what they do with it, and that person checks that the recovery phrase is
 saved before any money is sent. The group can also split the money between the wallets of several
-members: one payroll can pay them all with a single approval.
+members: one payroll can pay them all with a single approval. Then do steps 1 and 3 for each of
+those wallets.
 
 1. **Get the receiving address.** In the wallet that will receive the money, copy its shielded
    address (it starts with `u1`). It must not be another vault's address. Whoever holds that wallet
    sends the address in writing to the members who stay, outside the app and by two different routes
    (for example a message and an email). Each approver checks that the two copies are the same, and
    keeps one to compare with the payment's recipient.
-2. **Clear the open proposals on the vault.** One still waiting for approvals can be refused. One
-   that already has enough approvals has no refuse button: send it if the group still wants it, or
-   do not sign it, and it expires 72 hours after it was made. Until then, the money it holds is left
-   out of what the vault can send. If the leaver cannot be trusted, read the last section first.
+2. **Clear the open proposals on the vault.** One still waiting for approvals can be refused by
+   members who have not approved it. It lets go of the money once so many have refused that it can
+   no longer reach the vault's rule. One that already has enough approvals has no refuse button:
+   send it if the group still wants it, or do not sign it, and it expires 72 hours after it was
+   made. Until then, the money it holds is left out of what the vault can send. If the leaver cannot
+   be trusted, read the last section first.
 3. **Send a small test first.** Propose a small payment from the vault to that address, approve it,
    sign it, and check in the receiving wallet that it arrived. Move the rest only after that, and
    once the vault's balance is available again.
@@ -52,12 +55,14 @@ members: one payroll can pay them all with a single approval.
    now, less an estimated network fee. If the app asks for a smaller amount or for two payments, do
    that, and send what remains in another payment. If a send fails because the vault does not hold
    enough for the payment plus the real fee, nothing was broadcast, but that proposal keeps holding
-   its amount until it expires. To avoid that wait, propose a little less than the maximum the first
-   time.
+   its amount until it expires. To make that less likely, propose a little less than the maximum the
+   first time.
 5. **Approve it by the vault's rule**, then sign and send it, as with any payment. Before approving,
    each approver compares the whole recipient address, not only its first and last characters, with
    the copy from step 1, and the amount with what they expect. The app shows the recipient again
-   before each signature, so compare it there too.
+   before each signature, so compare it there too. In a payroll, the proposal page shows each
+   address shortened: the whole addresses appear in the signing confirmation, so compare every line
+   there before you confirm.
 6. **Check that it arrived** in the receiving wallet, and look at the vault's balance. A small
    amount can be left there, because the fee shown is an estimate, and money still waiting for
    confirmations is not included in what could be sent. If some remains, move it the same way. A
@@ -107,10 +112,11 @@ hidden from them. As a member of the vault, the leaver sees the proposal as soon
 can refuse it, but that refusal alone does not stop it while the members who stay reach the vault's
 rule. So agree on a time first, then propose, approve and sign in one sitting.
 
-Before you propose the move, refuse any proposal still waiting for approvals, including any the
-leaver made. Do not sign one that already has enough approvals: signing it would pay it out of the
-money you are trying to protect. An open proposal also holds part of the balance back from the move
-until it is refused or expires, so move what is free first and the rest after.
+Before you propose the move, everyone who stays and has not approved a proposal still waiting for
+approvals refuses it, including any the leaver made. Do not sign one that already has enough
+approvals: signing it would pay it out of the money you are trying to protect. An open proposal also
+holds part of the balance back from the move until it is refused or expires, so move what is free
+first and the rest after.
 
 The leaver can still read the vault's books, and will see the move in them. They know the receiving
 address and the amount moved. The vault's books show nothing of what that wallet does afterwards.
