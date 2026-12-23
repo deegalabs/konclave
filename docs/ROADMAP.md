@@ -83,8 +83,11 @@ production (`konclave-demo.vercel.app` / `www.konclave.xyz`) and validated on ma
   compute nor observe it. A 2-of-2 S-vault swept its funds this way, SignRequest sealed (#63), nothing
   in cleartext (txid `34e2a51c…`). A CORS fix (allow `X-Konclave-Read`) rode along.
 - **Security-state UI (PR #404) - DONE.** A Private/Open badge on the vault list (from the sealed-`S`
-  presence, never the secret) and an honest warning banner on an open/legacy vault; the copy is honest
-  that protecting an open vault means re-creating it, not an auto-migration.
+  presence, never the secret) and an honest warning banner on an open/legacy vault; the copy said
+  that protecting an open vault meant re-creating it, not an auto-migration. Do not follow that to
+  keep funds: funds still in a new vault of this kind at the post-quantum switch, or in an emergency
+  freeze of the Ironwood pool, will likely be frozen too
+  ([README](../README.md#trust-model-and-honest-limits), ZIP 2005).
 - **Encrypted export v2 (PR #405 / #214) - DONE.** A vault export is a single opaque blob (metadata +
   share + `S` + beneficiaries under the passphrase); the contents of a leaked backup, the id included, stay unreadable.
   Import reads v1 + v2. `docs/RECOVERY.md` is the runbook - the export restores the share, not the
