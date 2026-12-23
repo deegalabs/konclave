@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en } from './i18n/en'
@@ -13,7 +13,11 @@ import { SECTIONS } from './docs/content'
 vi.setConfig({ testTimeout: 30_000 })
 vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 const createVaultDkg = vi.fn(async () => ({ ok: false, error: 'x' }))
-vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), createVaultDkg: (...a: unknown[]) => createVaultDkg(...(a as [])) }))
+// the notice asks which mode the app runs in: the web (records on this device) or the local bridge
+const mode = { net: false }
+vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), get IS_NET() { return mode.net }, createVaultDkg: (...a: unknown[]) => createVaultDkg(...(a as [])) }))
+
+vi.mock('./storage', async (orig) => { const m = await orig<typeof import('./storage')>(); return { ...m, readVaults: vi.fn(m.readVaults) } })
 
 const { default: NetVault } = await import('./screens/NetVault')
 const { default: Ceremony } = await import('./screens/Ceremony')
@@ -38,23 +42,40 @@ describe('which vaults are testnet', () => {
   it('Settings and the Dashboard ask the one reader', () => {
     expect(codeOf('screens/Settings.tsx')).toMatch(/const network = vaultNetwork\(vault\)/)
     expect(codeOf('screens/Settings.tsx')).not.toMatch(/\{ network\?: string \}/)
-    expect(codeOf('screens/Dashboard.tsx')).toMatch(/\{!isTestnetVault\(vault\) && <TestAmountsNotice \/>\}/)
+    // the coordinator's answer, or the selected vault until it answers: Layout mounts this screen for an
+    // Open vault without waiting for it
+    expect(codeOf('screens/Dashboard.tsx')).toMatch(/\{!isTestnetVault\(vault\) && <TestAmountsNotice vaultId=\{vault\?\.id \?\? getSelectedVault\(\) \?\? undefined\} \/>\}/)
   })
 
   it('the Dashboard shows it first, above the open-vault warning, and the Receive page shows it too', () => {
     const dash = codeOf('screens/Dashboard.tsx')
-    const notice = dash.indexOf('<TestAmountsNotice />')
+    const notice = dash.indexOf('<TestAmountsNotice ')
     expect(notice).toBeGreaterThan(dash.indexOf('<PageHeader'))
     expect(notice).toBeLessThan(dash.indexOf("t('dashboard.openBanner')"))
     // whoever funds the vault may never have ticked the box
-    expect(codeOf('screens/Receive.tsx')).toMatch(/\{!isTestnetVault\(vault\) && <TestAmountsNotice \/>\}/)
+    expect(codeOf('screens/Receive.tsx')).toMatch(/\{!isTestnetVault\(vault\) && <TestAmountsNotice vaultId=\{vault\??\.id\} \/>\}/)
   })
 })
 
 describe('the notice by the balance', () => {
-  it('carries its own tag, links to the reason in this build, and cannot be closed', () => {
-    const { container } = wrap(<TestAmountsNotice />)
+  beforeEach(() => { mode.net = true })
+  afterEach(() => { mode.net = false })
+  /** The next read answers a protected vault, the ordinary case. */
+  const protectedVault = async () => vi.mocked((await import('./storage')).readVaults).mockResolvedValueOnce([{ id: 'v1', secured: true }] as never)
+
+  it('is not contradicted by the open-vault banner under it, which used to say to re-create the vault', () => {
+    expect(en['dashboard.openBanner']).not.toMatch(/re-?creat|new vault/i)
+    expect(ptBR['dashboard.openBanner']).not.toMatch(/re-?cri|cofre novo|novo cofre/i)
+    // the warning itself stays
+    expect(en['dashboard.openBanner']).toMatch(/anyone with the link can read this vault/)
+    expect(ptBR['dashboard.openBanner']).toMatch(/quem tiver o link lê este cofre/)
+  })
+
+  it('carries its own tag, links to the reason in this build, and cannot be closed', async () => {
+    await protectedVault()
+    const { container } = wrap(<TestAmountsNotice vaultId="v1" />)
     const note = screen.getByRole('note')
+    await vi.waitFor(() => expect(note.textContent).toContain(en['testAmounts.notice']!))
     expect(note.textContent).toContain(en['testAmounts.tag']!)
     expect(note.textContent).toContain(en['testAmounts.notice']!)
     expect(note.querySelector('.testonly-tag')?.textContent).toBe(en['testAmounts.tag'])
@@ -84,13 +105,159 @@ describe('the notice by the balance', () => {
     }
   })
 
-  it('names the way out, in daira\'s terms, in both languages', () => {
+  it('names the way out, in daira\'s terms, in both languages', async () => {
+    await protectedVault()
     // out now, by a normal payment, to an ordinary single-signature shielded wallet: not another vault
     expect(en['testAmounts.notice']).toMatch(/move the rest out now with a normal payment to an ordinary single-signature shielded wallet\.$/)
     expect(ptBR['testAmounts.notice']).toMatch(/tire o resto agora com um pagamento normal para uma carteira blindada comum, de uma só assinatura\.$/)
-    const { container } = wrap(<TestAmountsNotice />)
-    expect(container.textContent).toContain('to an ordinary single-signature shielded wallet')
+    const { container } = wrap(<TestAmountsNotice vaultId="v1" />)
+    await vi.waitFor(() => expect(container.textContent).toContain('to an ordinary single-signature shielded wallet'))
     for (const k of [en, ptBR]) expect(k['testAmounts.notice']).not.toMatch(/Konclave|cofre Konclave/)
+  })
+
+  // The notice says to move the funds out to an ordinary wallet. No other text may send them to a new
+  // Konclave vault: it would be frozen with the rest.
+  it.each([['the help', JSON.stringify(SECTIONS)], ['en', JSON.stringify(en)], ['pt-BR', JSON.stringify(ptBR)]])('%s never sends a vault\u2019s funds to a new vault', (_n, text) => {
+    expect(text.match(/.{0,80}(new (vault|one)[^.]{0,80}\bmov(e|ing) the (funds|money)|(cofre novo|um novo)[^.]{0,80}\bmov(er|am) (os fundos|o dinheiro)|\bmov(e|ing) the (funds|money)[^.]{0,80}new (vault|one)|\bmov(er|am) (os fundos|o dinheiro)[^.]{0,80}(cofre novo|novo cofre|um novo)|re-?creat|recriad).{0,40}/gi) ?? []).toEqual([])
+  })
+
+  // The signer refuses an Open vault (OpenVaultError, vault-receivers.ts), so no text may send its
+  // members to a payment: every device would refuse it after the quorum approved. One wording everywhere.
+  const OPEN = {
+    en: 'this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com.',
+    pt: 'esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com.',
+  }
+  it('every text for an Open vault says it cannot sign, in the same words, and none sends its funds to a payment', () => {
+    for (const k of ['registration.readKeyNeedsProof', 'net.err.viewingKeyOpenVault', 'testAmounts.noticeOpen']) {
+      expect(en[k], k).toContain(OPEN.en)
+      expect(ptBR[k], k).toContain(OPEN.pt)
+    }
+    const wayOut = /normal payment|ordinary (approved )?payment|pagamento (normal|comum)|protected first|protegido primeiro/
+    for (const k of ['registration.readKeyNeedsProof', 'net.err.viewingKeyOpenVault', 'testAmounts.noticeOpen', 'dashboard.openBanner']) {
+      expect(`${en[k]} ${ptBR[k]}`, k).not.toMatch(wayOut)
+    }
+    const texts: string[] = []
+    JSON.stringify(SECTIONS, (_k, v) => { if (typeof v === 'string') texts.push(v); return v })
+    // the help entries that speak of an Open vault's funds, or of what to do with one
+    const enOpen = texts.filter((s) => /(marked \*{0,2}Open|says Open)/.test(s) && /funds|the money/.test(s) && !/The viewing key comes only/.test(s))
+    const ptOpen = texts.filter((s) => /(marcado \*{0,2}Aberto|diz Aberto)/.test(s) && /fundos|o dinheiro/.test(s) && !/só vem num/.test(s))
+    expect(enOpen.length).toBe(7)
+    expect(ptOpen.length).toBe(7)
+    // and every entry that tells a vault to pay its funds out says so too
+    const enOut = texts.filter((s) => /(move|moving) (the (money|funds)|them) out/.test(s))
+    const ptOut = texts.filter((s) => /(tirem (o dinheiro|os fundos)|tirá-los agora)/.test(s))
+    expect(enOut.length).toBeGreaterThanOrEqual(3)
+    expect(ptOut.length).toBe(enOut.length)
+    for (const s of enOut) expect(s).toContain(OPEN.en)
+    for (const s of ptOut) expect(s).toContain(OPEN.pt)
+    for (const s of enOpen) expect(s).toContain(OPEN.en)
+    for (const s of ptOpen) expect(s).toContain(OPEN.pt)
+  })
+
+  it('an Open vault gets its own words; every other vault keeps the notice', async () => {
+    const { readVaults } = await import('./storage')
+    const mock = vi.mocked(readVaults)
+    for (const [secured, key] of [[false, 'testAmounts.noticeOpen'], [true, 'testAmounts.notice'], [undefined, 'testAmounts.notice']] as const) {
+      mock.mockResolvedValueOnce([{ id: 'other', secured: !secured }, { id: 'v1', secured }] as never)
+      wrap(<TestAmountsNotice vaultId="v1" />)
+      await vi.waitFor(() => expect(mock).toHaveBeenCalled())
+      await act(async () => { await mock.mock.results[0]!.value })
+      await vi.waitFor(() => expect(screen.getByRole('note').textContent).toContain(en[key]!))
+      const other = key === 'testAmounts.notice' ? 'testAmounts.noticeOpen' : 'testAmounts.notice'
+      expect(screen.getByRole('note').textContent).not.toContain(en[other]!)
+      cleanup()
+      mock.mockClear()
+    }
+  })
+
+  // While the app does not know whether the vault is Open, it says the limit and no way out.
+  it('says only the limit until it has read the vault, when it cannot read it, and with no vault', async () => {
+    const { readVaults } = await import('./storage')
+    const mock = vi.mocked(readVaults)
+    for (const k of [en, ptBR]) {
+      expect(k['testAmounts.notice']!.startsWith(`${k['testAmounts.noticeUnread']} `)).toBe(true)
+      expect(k['testAmounts.noticeOpen']!.startsWith(`${k['testAmounts.noticeUnread']} `)).toBe(true)
+    }
+    const limitOnly = () => {
+      const text = screen.getByRole('note').textContent!
+      expect(text).toContain(en['testAmounts.noticeUnread']!)
+      expect(text).not.toMatch(/move the rest out|marked Open/)
+    }
+    mock.mockReturnValueOnce(new Promise(() => {}) as never)
+    wrap(<TestAmountsNotice vaultId="v1" />)
+    limitOnly()
+    cleanup()
+    mock.mockRejectedValueOnce(new Error('storage'))
+    wrap(<TestAmountsNotice vaultId="v1" />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    limitOnly()
+    cleanup()
+    wrap(<TestAmountsNotice vaultId={undefined} />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    limitOnly()
+    cleanup()
+    // the database opened, and holds no record of this vault
+    mock.mockResolvedValueOnce([{ id: 'other', secured: true }] as never)
+    wrap(<TestAmountsNotice vaultId="v1" />)
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    limitOnly()
+  })
+
+  it('says only the limit when the real database will not open', async () => {
+    const open = vi.spyOn(indexedDB, 'open').mockImplementation(() => { throw new Error('storage') })
+    try {
+      wrap(<TestAmountsNotice vaultId="v1" />)
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+      expect(open).toHaveBeenCalled()
+      expect(screen.getByRole('note').textContent).toContain(en['testAmounts.noticeUnread']!)
+      expect(screen.getByRole('note').textContent).not.toMatch(/move the rest out|marked Open/)
+    } finally { open.mockRestore() }
+  })
+
+  // The local bridge keeps its vaults outside this browser, so no record here is the ordinary case.
+  it('on the local bridge, a vault with no record in this browser keeps the notice', async () => {
+    mode.net = false
+    wrap(<TestAmountsNotice vaultId="v1" />)
+    await vi.waitFor(() => expect(screen.getByRole('note').textContent).toContain(en['testAmounts.notice']!))
+    cleanup()
+    // and so when this browser's database will not open: the bridge's vaults were never in it
+    const { readVaults } = await import('./storage')
+    vi.mocked(readVaults).mockRejectedValueOnce(new Error('storage'))
+    wrap(<TestAmountsNotice vaultId="v1" />)
+    await vi.waitFor(() => expect(screen.getByRole('note').textContent).toContain(en['testAmounts.notice']!))
+  })
+
+  it('a read of the last vault that answers late does not change the words of the one on screen', async () => {
+    const { readVaults } = await import('./storage')
+    const mock = vi.mocked(readVaults)
+    const list = [{ id: 'open', secured: false }, { id: 'private', secured: true }]
+    const ui = (id: string) => <MemoryRouter><I18nProvider><TestAmountsNotice vaultId={id} /></I18nProvider></MemoryRouter>
+    let late!: (v: unknown) => void
+    mock.mockReturnValueOnce(new Promise((r) => { late = r }) as never)
+    const { rerender } = render(ui('private'))
+    mock.mockResolvedValueOnce(list as never)
+    rerender(ui('open'))
+    await vi.waitFor(() => expect(screen.getByRole('note').textContent).toMatch(/marked Open/))
+    await act(async () => { late(list); await new Promise((r) => setTimeout(r, 0)) })
+    expect(screen.getByRole('note').textContent).toMatch(/marked Open/)
+    expect(screen.getByRole('note').textContent).not.toMatch(/move the rest out/)
+  })
+
+  it('drops the last vault\u2019s words the moment the vault changes, before the new one is read', async () => {
+    const { readVaults } = await import('./storage')
+    const mock = vi.mocked(readVaults)
+    const list = [{ id: 'open', secured: false }, { id: 'private', secured: true }]
+    const ui = (id: string) => <MemoryRouter><I18nProvider><TestAmountsNotice vaultId={id} /></I18nProvider></MemoryRouter>
+    const text = () => screen.getByRole('note').textContent!
+    for (const [from, to, words] of [['open', 'private', /marked Open/], ['private', 'open', /move the rest out/]] as const) {
+      mock.mockResolvedValueOnce(list as never)
+      const { rerender } = render(ui(from))
+      await vi.waitFor(() => expect(text()).toMatch(words))
+      mock.mockReturnValueOnce(new Promise(() => {}) as never)
+      rerender(ui(to))
+      expect(text()).not.toMatch(words)
+      cleanup()
+    }
   })
 
   it('the help page it links to holds the reason, with the source', () => {
@@ -111,6 +278,8 @@ describe('the notice by the balance', () => {
     expect(text).toContain('Para manter os fundos, Daira-Emma Hopwood recomenda tirá-los agora, com um pagamento normal, para uma carteira blindada comum, de uma só assinatura.')
     expect(text).toContain('para uma carteira blindada comum, de uma só assinatura')
     expect(text).toContain('Moving them to another Konclave vault does not help.')
+    // An older copy of the app asks nothing, so the help speaks for this version only.
+    expect(text).not.toMatch(/nobody creates or joins/)
     expect(text).toContain('Mandá-los para outro cofre Konclave não adianta.')
     // daira's pronoun is ze (ZIP 0): the text names hir and uses no pronoun
     const item = (text.match(/\*\*Test amounts only\.\*\*[^"]*/) ?? [''])[0] + (text.match(/\*\*Só valores de teste\.\*\*[^"]*/) ?? [''])[0]

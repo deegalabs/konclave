@@ -418,7 +418,7 @@ export default function Dashboard() {
 
         {/* Test amounts only (TestAmounts.tsx): on every vault not known to be testnet, first under
             the header, so it is never below the other notices. */}
-        {!isTestnetVault(vault) && <TestAmountsNotice />}
+        {!isTestnetVault(vault) && <TestAmountsNotice vaultId={vault?.id ?? getSelectedVault() ?? undefined} />}
 
         {secured === false && (
           <BannerWarn>{t('dashboard.openBanner')}</BannerWarn>
