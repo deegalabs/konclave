@@ -282,7 +282,7 @@ export const ptBR: Record<string, string> = {
   'dashboard.evictionIos': "No iPhone: Compartilhar e depois Adicionar à Tela de Início. É isso que faz o navegador guardar.",
   'dashboard.evictionBackup': "Guarde o seu backup onde só você alcança, para que uma limpeza custe uma importação e não o seu assento.",
   'dashboard.evictionCta': "Fazer backup deste cofre",
-  'dashboard.openBanner': 'Cofre aberto: quem tiver o link lê este cofre (saldo, histórico, membros) pelo servidor. A blockchain em si continua cifrada. Proteger exige re-criar o cofre e mover os fundos com um envio assinado; não é automático.',
+  'dashboard.openBanner': 'Cofre aberto: quem tiver o link lê este cofre (saldo, histórico, membros) pelo servidor. A blockchain em si continua cifrada.',
   // Só valores de teste (pqzcash#49): o aviso fixo, a confirmação antes de um cofre começar e o motivo na lista do que falta.
   'testAmounts.notice': 'Os fundos que ainda estiverem neste cofre quando o Zcash implantar seu protocolo pós-quântico provisório, ou num congelamento de emergência, provavelmente serão congelados. Guarde só valores que os membros possam perder, e tire o resto agora com um pagamento normal para uma carteira blindada comum, de uma só assinatura.',
   'testAmounts.tag': 'Só valores de teste',

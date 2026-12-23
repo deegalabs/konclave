@@ -52,6 +52,14 @@ describe('which vaults are testnet', () => {
 })
 
 describe('the notice by the balance', () => {
+  it('is not contradicted by the open-vault banner under it, which used to say to re-create the vault', () => {
+    expect(en['dashboard.openBanner']).not.toMatch(/re-?creat|new vault/i)
+    expect(ptBR['dashboard.openBanner']).not.toMatch(/re-?cri|cofre novo|novo cofre/i)
+    // the warning itself stays
+    expect(en['dashboard.openBanner']).toMatch(/anyone with the link can read this vault/)
+    expect(ptBR['dashboard.openBanner']).toMatch(/quem tiver o link lê este cofre/)
+  })
+
   it('carries its own tag, links to the reason in this build, and cannot be closed', () => {
     const { container } = wrap(<TestAmountsNotice />)
     const note = screen.getByRole('note')

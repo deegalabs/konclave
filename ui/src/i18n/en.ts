@@ -282,7 +282,7 @@ export const en: Record<string, string> = {
   'dashboard.evictionIos': "On iPhone: Share, then Add to Home Screen. That makes the browser keep it.",
   'dashboard.evictionBackup': "Keep your backup somewhere only you can reach, so a wipe costs you an import and not your seat.",
   'dashboard.evictionCta': "Back up this vault",
-  'dashboard.openBanner': 'Open vault: anyone with the link can read this vault (balance, history, members) through the server. The blockchain itself stays encrypted. Protecting it means re-creating the vault and moving the funds with a signed send; not automatic.',
+  'dashboard.openBanner': 'Open vault: anyone with the link can read this vault (balance, history, members) through the server. The blockchain itself stays encrypted.',
   // Test amounts only (pqzcash#49): the standing notice, the box before a vault starts, and its reason in the missing list.
   'testAmounts.notice': 'Funds still in this vault when Zcash deploys its interim post-quantum protocol, or in an emergency freeze, will likely be frozen. Keep only amounts the members can afford to lose, and move the rest out now with a normal payment to an ordinary single-signature shielded wallet.',
   'testAmounts.tag': 'Test amounts only',
