@@ -775,8 +775,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'p',
         t: {
-          'pt-BR': 'O que fazer no lugar: o cofre antigo continua funcionando enquanto os membros que restam alcançam o quórum dele. Enquanto alcançam, tirem o dinheiro com um pagamento comum, aprovado e assinado pelo quórum, para uma carteira blindada comum, de uma só assinatura. Se os membros que restam não alcançam mais o quórum, o dinheiro daquele cofre não se move mais. É por isso que cada membro guarda a própria exportação.',
-          en: 'What to do instead: the old vault keeps working while the members who remain can still reach its quorum. While they can, move the money out with an ordinary payment that the quorum approves and signs, to an ordinary single-signature shielded wallet. If the members who remain can no longer reach the quorum, the money in that vault cannot be moved again. This is why every member keeps their own export.',
+          'pt-BR': 'O que fazer no lugar: o cofre antigo continua funcionando enquanto os membros que restam alcançam o quórum dele. Enquanto alcançam, tirem o dinheiro com um pagamento comum, aprovado e assinado pelo quórum, para uma carteira blindada comum, de uma só assinatura. Um cofre marcado **Aberto** é a exceção: esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com. Se os membros que restam não alcançam mais o quórum, o dinheiro daquele cofre não se move mais. É por isso que cada membro guarda a própria exportação.',
+          en: 'What to do instead: the old vault keeps working while the members who remain can still reach its quorum. While they can, move the money out with an ordinary payment that the quorum approves and signs, to an ordinary single-signature shielded wallet. A vault marked **Open** is the exception: this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com. If the members who remain can no longer reach the quorum, the money in that vault cannot be moved again. This is why every member keeps their own export.',
         },
       },
     ],
@@ -1004,8 +1004,8 @@ export const SECTIONS: Section[] = [
       {
         k: 'p',
         t: {
-          'pt-BR': 'Ainda não: os membros e o quórum de um cofre ficam fixos na criação, e mudá-los está planejado mas não foi construído. O que fazer hoje: enquanto vocês ainda alcançam o quórum, tirem os fundos com um pagamento aprovado comum para uma carteira blindada comum, de uma só assinatura.',
-          en: 'Not yet: a vault’s members and quorum are fixed when it is created, and changing them is planned but not built. What to do today: while you still reach the quorum, move the funds out with an ordinary approved payment to an ordinary single-signature shielded wallet.',
+          'pt-BR': 'Ainda não: os membros e o quórum de um cofre ficam fixos na criação, e mudá-los está planejado mas não foi construído. O que fazer hoje: enquanto vocês ainda alcançam o quórum, tirem os fundos com um pagamento aprovado comum para uma carteira blindada comum, de uma só assinatura. Um cofre marcado **Aberto** é a exceção: esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com.',
+          en: 'Not yet: a vault’s members and quorum are fixed when it is created, and changing them is planned but not built. What to do today: while you still reach the quorum, move the funds out with an ordinary approved payment to an ordinary single-signature shielded wallet. A vault marked **Open** is the exception: this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com.',
         },
       },
       { k: 'h', t: { 'pt-BR': 'O que os servidores do Konclave veem?', en: 'What can Konclave’s servers see?' } },

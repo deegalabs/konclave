@@ -287,6 +287,7 @@ export const en: Record<string, string> = {
   'testAmounts.notice': 'Funds still in this vault when Zcash deploys its interim post-quantum protocol, or in an emergency freeze, will likely be frozen. Keep only amounts the members can afford to lose, and move the rest out now with a normal payment to an ordinary single-signature shielded wallet.',
   // A vault marked Open: the signer refuses it (OpenVaultError), so it is not told to pay the funds out.
   'testAmounts.noticeOpen': 'Funds still in this vault when Zcash deploys its interim post-quantum protocol, or in an emergency freeze, will likely be frozen. This vault is marked Open, and this version of the app cannot sign a payment from it. Do not add funds to it. If it holds funds, write to security@deegalabs.com.',
+  'testAmounts.noticeUnread': 'Funds still in this vault when Zcash deploys its interim post-quantum protocol, or in an emergency freeze, will likely be frozen.',
   'testAmounts.tag': 'Test amounts only',
   'testAmounts.why': 'Why this limit',
   'testAmounts.confirm': 'I understand this vault is for test amounts only.',

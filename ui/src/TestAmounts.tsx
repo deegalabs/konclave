@@ -31,12 +31,14 @@ export const TEST_AMOUNTS_WHY = '/docs/security'
 /** The standing notice. Not dismissible: it is a limit of the vault, not news. Its own tag and a
  *  warning edge, so it does not read as one more tip. A vault this device records as Open gets its
  *  own words: every device refuses to sign for it, so "move the rest out" would be false there. Read
- *  here, for the vault the screen shows, so no screen can show the wrong ones. */
+ *  here, for the vault the screen shows, so no screen can show the wrong ones. Until it is read, or
+ *  when it cannot be, the notice says the limit and no way out. */
 export function TestAmountsNotice({ vaultId }: { vaultId: string | undefined }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
+  // null: this device's record of the vault is not read
+  const [open, setOpen] = useState<boolean | null>(null)
   useEffect(() => {
-    setOpen(false)
+    setOpen(null)
     if (!vaultId) return
     let on = true
     void listVaults().then((l) => { if (on) setOpen(l.find((v) => v.id === vaultId)?.secured === false) }).catch(() => {})
@@ -45,7 +47,7 @@ export function TestAmountsNotice({ vaultId }: { vaultId: string | undefined }) 
   return (
     <p className="dash-testonly" role="note">
       <span className="testonly-tag">{t('testAmounts.tag')}</span>{' '}
-      {t(open ? 'testAmounts.noticeOpen' : 'testAmounts.notice')}{' '}
+      {t(open === null ? 'testAmounts.noticeUnread' : open ? 'testAmounts.noticeOpen' : 'testAmounts.notice')}{' '}
       <Link to={TEST_AMOUNTS_WHY}>{t('testAmounts.why')}</Link>
     </p>
   )

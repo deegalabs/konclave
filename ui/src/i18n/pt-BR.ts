@@ -287,6 +287,7 @@ export const ptBR: Record<string, string> = {
   'testAmounts.notice': 'Os fundos que ainda estiverem neste cofre quando o Zcash implantar seu protocolo pós-quântico provisório, ou num congelamento de emergência, provavelmente serão congelados. Guarde só valores que os membros possam perder, e tire o resto agora com um pagamento normal para uma carteira blindada comum, de uma só assinatura.',
   // A vault marked Open: the signer refuses it (OpenVaultError), so it is not told to pay the funds out.
   'testAmounts.noticeOpen': 'Os fundos que ainda estiverem neste cofre quando o Zcash implantar seu protocolo pós-quântico provisório, ou num congelamento de emergência, provavelmente serão congelados. Este cofre está marcado como Aberto, e esta versão do app não consegue assinar um pagamento dele. Não coloque fundos nele. Se ele tiver fundos, escreva para security@deegalabs.com.',
+  'testAmounts.noticeUnread': 'Os fundos que ainda estiverem neste cofre quando o Zcash implantar seu protocolo pós-quântico provisório, ou num congelamento de emergência, provavelmente serão congelados.',
   'testAmounts.tag': 'Só valores de teste',
   'testAmounts.why': 'Por que este limite',
   'testAmounts.confirm': 'Entendo que este cofre é só para valores de teste.',
