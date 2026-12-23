@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useT } from './i18n'
+import { IS_NET } from './api'
+import { readVaults } from './storage'
 
 // This kind of vault is not expected to keep its funds when Zcash deploys its interim post-quantum protocol: a
 // Zcash protocol designer wrote, on pqzcash#49 (2026-12-20), that funds still in one when that
@@ -28,13 +30,28 @@ export function isTestnetVault(vault: unknown): boolean {
 export const TEST_AMOUNTS_WHY = '/docs/security'
 
 /** The standing notice. Not dismissible: it is a limit of the vault, not news. Its own tag and a
- *  warning edge, so it does not read as one more tip. */
-export function TestAmountsNotice() {
+ *  warning edge, so it does not read as one more tip. A vault this device records as Open gets its
+ *  own words: every device refuses to sign for it, so "move the rest out" would be false there. Read
+ *  here, for the vault the screen shows, so no screen can show the wrong ones. Until it is read, or
+ *  when it cannot be, or when this device holds no record of the vault, the notice says the limit and
+ *  no way out. The local bridge keeps its vaults outside this browser, so no record is the ordinary
+ *  case there and the notice stays whole. */
+export function TestAmountsNotice({ vaultId }: { vaultId: string | undefined }) {
   const t = useT()
+  // null: this device's record of the vault is not read
+  const [open, setOpen] = useState<boolean | null>(null)
+  useEffect(() => {
+    setOpen(null)
+    if (!vaultId) return
+    let on = true
+    void readVaults().then((l) => l.find((v) => v.id === vaultId), () => undefined)
+      .then((rec) => { if (on) setOpen(rec ? rec.secured === false : IS_NET ? null : false) })
+    return () => { on = false }
+  }, [vaultId])
   return (
     <p className="dash-testonly" role="note">
       <span className="testonly-tag">{t('testAmounts.tag')}</span>{' '}
-      {t('testAmounts.notice')}{' '}
+      {t(open === null ? 'testAmounts.noticeUnread' : open ? 'testAmounts.noticeOpen' : 'testAmounts.notice')}{' '}
       <Link to={TEST_AMOUNTS_WHY}>{t('testAmounts.why')}</Link>
     </p>
   )
