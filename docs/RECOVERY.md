@@ -114,7 +114,10 @@ Precondition: an out-of-band backup of the vault's `registration.json` (see D).
    neither, stop and ask before running `init-fvk`** - a wrong birthday is not recoverable in place.
 4. Members recover their shares per procedure A if needed.
 
-Without step 1, re-registration would produce a different address and orphan any funds.
+Without step 1, re-registration would produce a different address and orphan any funds. A coordinator
+that creates no vaults (`creation_closed: true` under `client` in `/api/health`) refuses that
+re-registration: to it, a vault with no `registration.json` and no `wallet/` is a new one. Restoring
+the directory is then the only way back, and it works as written above.
 
 ### C. Reversible retirement of a vault (cleanup without deleting)
 
@@ -530,6 +533,11 @@ the vault's `registration.json`: the vault was served from memory and, at the ne
 found. The identity is minted at random and cannot be derived again, so its address was gone from the
 coordinator and its viewing key stayed, on the coordinator, only in the `wallet/` directory, which
 nothing read. A registration whose write fails is now refused, and nothing is served.
+
+**While the coordinator creates no vaults** (`creation_closed: true` under `client` in `/api/health`), a
+first registration is refused before any of this, with `403` and `code: "creation_closed"`, and leaves
+nothing on the volume. Where this section says that a new registration is accepted or can be tried
+again, that holds only on a coordinator that creates vaults.
 
 - **`503 registration_not_persisted`**: the identity was created, its record could not be written, and
   the wallet directory the attempt created was renamed to `<id>/wallet.unpersisted-<unix>`. Nothing was

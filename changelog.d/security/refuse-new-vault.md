@@ -1,0 +1,1 @@
+- **One rule says whether a registration would create a vault.** The coordinator reads it to refuse new vaults: no registration stored for that key and no wallet directory in its place. A record that cannot be read is never taken for a new vault.

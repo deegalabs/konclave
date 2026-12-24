@@ -46,6 +46,14 @@ this section from f063376f at the latest.
 
 ### Security
 
+- **The coordinator no longer creates new vaults.** Version 0.27.3 closed creating and joining a vault in
+  the app only: an older copy of the app, still open in a browser or installed on a computer, could go
+  on creating vaults through the hosted coordinator. The coordinator now refuses to register a vault it
+  does not hold, and leaves nothing behind when it does. An app from 0.13.0 on is stopped before it
+  makes any key. **Vaults that exist are not affected:** they open, receive, pay, take a device again and
+  finish what was left unfinished, whichever version made them. The hosted coordinator does this only
+  once it runs this version.
+
 - **The record of each payment the coordinator sends is kept more durably.** Nothing changes
   for members in ordinary use. The full account follows once the hosted coordinator runs this.
 
@@ -381,6 +389,11 @@ this section from f063376f at the latest.
   2026-10-24.
 
 ### Known limits
+
+- **A vault whose devices made keys but never reached the coordinator cannot be finished while new
+  vaults are closed.** It has no address, so it holds no funds, and each member can delete it from their
+  device. The app says so from the next version on. Version 0.27.3 and earlier tell that member to update
+  the app, and updating does not finish the vault.
 
 - **A copy the browser stored before this change was deployed stays in its cache** until the browser clears it; the change only
   stops new copies from being kept.

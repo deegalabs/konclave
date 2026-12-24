@@ -21,8 +21,14 @@ export function lockDeployCommit(lockText) {
   throw new Error('engine/versions.lock has no [deploy_build] commit')
 }
 
-/** The creation protocol the coordinator ships, from its source. */
+/** The creation protocol the coordinator announces (`client.creation`), from its source. While the
+ *  source closes creation it announces the number no app speaks, not the minimum it would enforce. */
 export function minCreationIn(mainRs) {
+  if (/^const CREATION_CLOSED: bool = true;/m.test(mainRs)) {
+    const closed = /^const CREATION_CLOSED_ANNOUNCES: u32 = (\d+);/m.exec(mainRs)
+    if (!closed) throw new Error('helper-server/src/main.rs closes creation and has no CREATION_CLOSED_ANNOUNCES')
+    return Number(closed[1])
+  }
   const m = /^const MIN_CREATION: u32 = (\d+);/m.exec(mainRs)
   if (!m) throw new Error('helper-server/src/main.rs has no MIN_CREATION')
   return Number(m[1])
