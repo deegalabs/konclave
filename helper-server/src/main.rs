@@ -2429,6 +2429,24 @@ fn creation_min() -> u32 {
     TEST_CREATION_MIN.with(|c| c.get()).unwrap_or(0)
 }
 
+/// Whether this coordinator refuses to create vaults.
+const CREATION_CLOSED: bool = false;
+
+#[cfg(not(test))]
+fn creation_closed() -> bool {
+    CREATION_CLOSED
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CREATION_CLOSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn creation_closed() -> bool {
+    TEST_CREATION_CLOSED.with(|c| c.get())
+}
+
 /// The answer to a registration that does not declare enough. A 403 (426 needs an `Upgrade` header
 /// the coordinator has no business sending), typed so the new client can say "update the app"; an old
 /// client reads any non-2xx as a failed registration and stays where it was. The text is clear of
@@ -11700,6 +11718,44 @@ mod tests {
         f()
     }
 
+    /// Runs `f` with creation closed for THIS thread, and restores it after. Tests start open,
+    /// because most of them register new vaults.
+    fn with_creation_closed<T>(f: impl FnOnce() -> T) -> T {
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                TEST_CREATION_CLOSED.with(|c| c.set(self.0));
+            }
+        }
+        let _restore = Restore(TEST_CREATION_CLOSED.with(|c| c.replace(true)));
+        assert!(creation_closed());
+        f()
+    }
+
+    /// The build ships with creation closed. Reopening it is a deliberate change, made here too.
+    #[test]
+    fn the_shipped_coordinator_does_not_create_vaults() {
+        assert!(std::hint::black_box(CREATION_CLOSED));
+    }
+
+    /// An app from 0.13.0 on compares this number with its own (4 at most in any release) BEFORE it
+    /// makes a key, so the announcement stops it earlier than the refusal can. What a registration
+    /// must declare stays at the minimum: raising that would refuse the vaults that exist.
+    #[test]
+    fn health_announces_a_protocol_no_released_app_speaks_while_creation_is_closed() {
+        let st = HelperState::new();
+        let read = || {
+            let r = handle(&st, &cfg(), &Method::Get, "/api/health", b"");
+            serde_json::from_str::<serde_json::Value>(&r.body).unwrap()["client"].clone()
+        };
+        with_creation_min(MIN_CREATION, || {
+            assert_eq!(read(), json!({ "creation": 4, "creation_closed": false }));
+            with_creation_closed(|| {
+                assert_eq!(read(), json!({ "creation": 5, "creation_closed": true }));
+            });
+        });
+    }
+
     fn body_with_cp(n: u32, cp: Option<&str>) -> Vec<u8> {
         let cp = cp.map_or(String::new(), |c| format!(r#","cp":{c}"#));
         format!(
@@ -13333,6 +13389,166 @@ mod tests {
                     Ok(()),
                     "the allowance was spent by bundles that did not count"
                 );
+            }
+        }
+
+        /// A registration as production takes it: `serve`, with its locks and its allowance.
+        struct Door {
+            locks: concurrency::VaultLocks,
+            limits: admission::Limits,
+        }
+        impl Door {
+            fn new() -> Self {
+                Door {
+                    locks: concurrency::VaultLocks::new(),
+                    limits: admission::Limits::new(),
+                }
+            }
+            fn post(&self, st: &HelperState, c: &HelperConfig, path: &str, b: &[u8]) -> Resp {
+                serve(
+                    st,
+                    c,
+                    &self.locks,
+                    &self.limits,
+                    &CLIENT,
+                    T0,
+                    &Method::Post,
+                    path,
+                    b,
+                    None,
+                )
+            }
+        }
+        fn two_proofs(v: &Vault) -> Vec<u8> {
+            body(v, &[proof(v, 1, &READ_KEY), proof(v, 2, &READ_KEY)])
+        }
+        /// The shape is the message: every released app picks its own sentence from
+        /// `update_required` and shows none of the coordinator's words.
+        fn assert_creation_closed(r: &Resp) {
+            assert_eq!(r.status, 403, "{}", r.body);
+            let j: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+            assert_eq!(j["update_required"], true, "{}", r.body);
+            assert_eq!(j["code"], "creation_closed", "{}", r.body);
+            assert_eq!(j["min_creation"], 5, "{}", r.body);
+        }
+
+        #[test]
+        fn a_closed_coordinator_creates_no_vault_and_leaves_no_trace() {
+            let v = vault(2, 3);
+            let (st, c) = (HelperState::new(), coordinator("cc-new", &v));
+            let id = hex(&v.id);
+            let door = Door::new();
+            let bare = json!({"group_key": id, "threshold": 2, "total": 3, "cp": 2}).to_string();
+            // A bundle that would not count: refused for the closing, so it was not counted.
+            let short = body(&v, &[proof(&v, 1, &READ_KEY)]);
+            with_creation_closed(|| {
+                for _ in 0..admission::NEW_VAULTS_MAX * 3 {
+                    for b in [&two_proofs(&v)[..], bare.as_bytes(), &short] {
+                        assert_creation_closed(&door.post(&st, &c, "/api/vault", b));
+                    }
+                }
+                // The handler refuses by itself too, for a caller that did not come through `serve`.
+                assert_creation_closed(&post(&st, &c, &two_proofs(&v)));
+                assert_creation_closed(&post(&st, &c, bare.as_bytes()));
+            });
+            assert!(!st.contains(&id));
+            assert!(!c.vaults_dir.join(&id).exists(), "something was written");
+            assert!(door.locks.is_empty(), "a refused creation was given a lock");
+            // Open again, the same sender still has its allowance and the vault is created.
+            let r = door.post(&st, &c, "/api/vault", &two_proofs(&v));
+            assert_eq!(r.status, 200, "{}", r.body);
+        }
+
+        /// The risk of the whole change: a repeated registration of a vault that exists succeeds.
+        #[test]
+        fn a_closed_coordinator_still_takes_the_registration_of_a_vault_it_has() {
+            let v = vault(2, 3);
+            let (st, c) = (HelperState::new(), coordinator("cc-known", &v));
+            let id = hex(&v.id);
+            let door = Door::new();
+            let first = door.post(&st, &c, "/api/vault", &two_proofs(&v));
+            assert_eq!(first.status, 200, "{}", first.body);
+            let other_seats = body(&v, &[proof(&v, 2, &READ_KEY), proof(&v, 3, &READ_KEY)]);
+            with_creation_closed(|| {
+                for b in [two_proofs(&v), other_seats] {
+                    let again = door.post(&st, &c, "/api/vault", &b);
+                    assert_eq!(again.status, 200, "{}", again.body);
+                    assert_eq!(again.body, first.body);
+                }
+                // On disk and not in memory (a restart that skipped it): still not a creation.
+                let restarted = HelperState::new();
+                let again = door.post(&restarted, &c, "/api/vault", &two_proofs(&v));
+                assert_eq!(again.status, 200, "{}", again.body);
+                assert!(restarted.contains(&id));
+            });
+        }
+
+        /// A vault of the earlier protocols, which registers with no bundle.
+        #[test]
+        fn a_closed_coordinator_still_answers_an_older_vault_that_registers_again() {
+            let v = vault(2, 3);
+            let (st, c) = (HelperState::new(), coordinator("cc-older", &v));
+            let id = hex(&v.id);
+            let door = Door::new();
+            let b = json!({"group_key": id, "threshold": 2, "total": 3, "cp": 2}).to_string();
+            let first = door.post(&st, &c, "/api/vault", b.as_bytes());
+            assert_eq!(first.status, 200, "{}", first.body);
+            with_creation_closed(|| {
+                for st in [&st, &HelperState::new()] {
+                    let again = door.post(st, &c, "/api/vault", b.as_bytes());
+                    assert_eq!(again.status, 200, "{}", again.body);
+                    assert_eq!(again.body, first.body);
+                }
+            });
+        }
+
+        #[test]
+        fn a_closed_coordinator_still_finishes_a_vault_left_without_its_pin() {
+            for in_memory in [true, false] {
+                let (v, mut st, c, id) = closed(&format!("cc-unpinned-{in_memory}"));
+                if !in_memory {
+                    st = HelperState::new();
+                }
+                with_creation_closed(|| {
+                    let r = Door::new().post(&st, &c, "/api/vault", &two_proofs(&v));
+                    assert_eq!(r.status, 200, "{}", r.body);
+                });
+                let reg = st.get(&id).expect("served");
+                assert!(read_authorized(&c.vaults_dir, &reg, Some(&token())));
+            }
+        }
+
+        /// A device this vault never saw writes its key through its own route, not this one.
+        #[test]
+        fn a_closed_coordinator_still_takes_a_device_it_never_saw() {
+            // Seat 3 was in no bundle, so it brings its own certificate.
+            let (v, st, c, _id) = pinned("cc-device");
+            let b = device_body(&v, 3, Some(proof(&v, 3, &READ_KEY)));
+            with_creation_closed(|| {
+                let r = devicekey(&st, &c, b.clone(), Some(&token()));
+                assert_eq!(r.status, 200, "{}", r.body);
+                let again = devicekey(&st, &c, b, Some(&token()));
+                assert_eq!(again.status, 200, "{}", again.body);
+            });
+        }
+
+        /// Damage on disk keeps its own answer: "update the app" would send the member away from a
+        /// vault that needs repair.
+        #[test]
+        fn a_closed_coordinator_does_not_call_a_damaged_vault_a_new_one() {
+            let v = vault(2, 3);
+            let id = hex(&v.id);
+            for (name, damage) in [("cc-cut", "registration.json"), ("cc-orphan", "wallet/x")] {
+                let c = coordinator(name, &v);
+                let at = c.vaults_dir.join(&id).join(damage);
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(&at, "{cut").unwrap();
+                let st = HelperState::new();
+                let ask = || Door::new().post(&st, &c, "/api/vault", &two_proofs(&v));
+                let shut = with_creation_closed(ask);
+                assert_eq!(shut.status, 503, "{name}: {}", shut.body);
+                let open = ask();
+                assert_eq!((shut.status, shut.body), (open.status, open.body), "{name}");
             }
         }
 
