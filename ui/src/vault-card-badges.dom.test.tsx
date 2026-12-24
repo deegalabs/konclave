@@ -6,18 +6,19 @@ import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { ToastProvider } from './toast'
 import { en as dict } from './i18n/en'
+import { codeOf } from './source-scan'
 import { fmtDate, fmtDateTime } from './format'
 const en = (k: string, vars: Record<string, string> = {}): string =>
   Object.entries(vars).reduce((s, [a, b]) => s.replace(`{${a}}`, b), dict[k] ?? k)
 
 // The vault card's figures as badges, each explaining itself, over the real list.
-const h = vi.hoisted(() => ({ list: vi.fn(), select: vi.fn(), unlocked: false }))
+const h = vi.hoisted(() => ({ list: vi.fn(), select: vi.fn(), unlocked: false, concluded: { address: 'u1registered' } as object }))
 vi.mock('./screens/NetVault', () => ({ default: () => null }))
 vi.mock('./helper', async (orig) => ({ ...(await orig<typeof import('./helper')>()), helperConfigured: () => true }))
 vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), health: async () => false, getVaults: async () => [], isVaultUnlocked: () => false, setSelectedVault: h.select }))
 vi.mock('./storage', async (orig) => ({ ...(await orig<typeof import('./storage')>()), listVaults: h.list, readVaults: h.list }))
 vi.mock('./session', async (orig) => ({ ...(await orig<typeof import('./session')>()), unlockedHere: () => h.unlocked }))
-vi.mock('./conclude-registration', async (orig) => ({ ...(await orig<typeof import('./conclude-registration')>()), concludeRegistration: async () => ({ address: 'u1registered' }) }))
+vi.mock('./conclude-registration', async (orig) => ({ ...(await orig<typeof import('./conclude-registration')>()), concludeRegistration: async () => h.concluded }))
 const Vaults = (await import('./screens/Vaults')).default
 
 // jsdom has no PointerEvent: without one the pointer type a handler reads would be lost.
@@ -207,6 +208,29 @@ describe('entering, and what does not enter', () => {
     fireEvent.click(within(card).getByText(en('vaults.resumeBackupAsk')))
     expect(bubbled).toHaveBeenCalledTimes(2)
     expect(h.select).not.toHaveBeenCalled()
+  })
+})
+
+describe('a vault that cannot be finished', () => {
+  it('shows the 8 characters it asks the member to send, and no more of the id', async () => {
+    const id = '0123456789abcdef'.repeat(4)
+    h.unlocked = true
+    h.concluded = { refused: 'coded', code: 'creation_closed' }
+    onTestFinished(() => { h.concluded = { address: 'u1registered' } })
+    h.list.mockResolvedValue([rec(id, 'Alpha', { cp: 3, pending: true, allSaved: true })])
+    const card = await cardOf('Alpha')
+    fireEvent.click(within(card).getByRole('button', { name: en('vaults.resumeButton') }))
+    await act(async () => { fireEvent.click(within(card).getByRole('button', { name: en('vaults.resumeGo') })) })
+    const said = (await within(card).findByText(/cannot be finished/)).textContent!
+    expect(said).toBe(en('registration.creationClosed', { id: '01234567' }))
+    expect(said).toContain("this vault's id, 01234567, and nothing else")
+  })
+  it('every screen that words a refusal names the vault it is about', () => {
+    const calls = (path: string, call: RegExp) => [...codeOf(path).matchAll(call)].map((m) => m[1])
+    expect(calls('./screens/Vaults.tsx', /t\(refusalKey\(r\)(.*?)\) \}/g)).toEqual([', refusalVars(id)'])
+    expect(calls('./screens/NetVault.tsx', /tt\(refusalKey\(r\)(.*?)\)\)/g)).toEqual([', refusalVars(saved?.vaultId'])
+    expect(calls('./Layout.tsx', /t\(seatCodeKey\(refusedCode\)(.*?)\)\}/g)).toEqual([', refusalVars(selId)'])
+    expect(calls('./SeatNotice.tsx', /seatCodeKey\(coded\)[^,]*(.*?)\), warn/g)).toEqual([', refusalVars(vaultId)'])
   })
 })
 

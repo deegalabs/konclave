@@ -287,7 +287,7 @@ describe('refusalKey: one distinct key per refusal', () => {
     expect(refusalKey({ refused: 'mismatch' })).toBe('net.err.registrationMismatch')
   })
   it('the creation shows exactly that key', () => {
-    expect(codeOf('./screens/NetVault.tsx')).toMatch(/setHostedState\('failed'\)\s*setError\(tt\(refusalKey\(r\)\)\)/)
+    expect(codeOf('./screens/NetVault.tsx')).toMatch(/setHostedState\('failed'\)\s*setError\(tt\(refusalKey\(r\), refusalVars\(saved\?\.vaultId\)\)\)/)
   })
 })
 

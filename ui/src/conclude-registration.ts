@@ -83,6 +83,12 @@ export function seatCodeKey(code: string | undefined): string {
   return known ? refusalKey({ refused: 'coded', code: known }) : 'registration.seatRefused'
 }
 
+/** What a refusal's sentence may name: the first 8 characters of the vault's id, the prefix the
+ *  coordinator logs and its operator looks a vault up by. Never more: the whole id opens its metadata. */
+export function refusalVars(vaultId: string | null | undefined): { id: string } {
+  return { id: (vaultId ?? '').slice(0, 8) }
+}
+
 /** The dictionary key that says a refusal to the member: one wording per cause, for every screen. */
 export function refusalKey(r: Exclude<Concluded, { address: string }>): string {
   switch (r.refused) {
