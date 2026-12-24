@@ -204,7 +204,7 @@ export const ptBR: Record<string, string> = {
   'vaults.resumeBackupBuild': 'Montar minha cópia de segurança',
   'vaults.resumeBackupAsk': 'Sua senha monta a cópia de segurança.',
   'registration.updateOlder': 'Este cofre foi feito por uma criação mais antiga do que o coordenador aceita hoje, e atualizar o app não muda isso. Não deposite: crie um cofre novo.',
-  'registration.creationClosed': 'A criação de cofres está fechada, então este cofre não pode ser terminado, e atualizar o app não muda isso. Não deposite nele. Pergunte aos outros membros se algum deles vê um endereço para ele: se ninguém vê, ele nunca guardou fundos, e cada um pode excluí-lo do próprio aparelho.',
+  'registration.creationClosed': 'A criação de cofres está fechada, então este cofre não pode ser terminado, e atualizar o app não muda isso. Antes de qualquer coisa, pergunte a cada um dos outros membros se vê um endereço para ele. Se alguém vê, não exclua o cofre, não envie fundos para ele e escreva para security@deegalabs.com. Se todos os membros olharam e ninguém vê um endereço, ele nunca guardou fundos, e cada um pode excluí-lo do seu próprio aparelho.',
   'registration.unreachable': 'Não foi possível falar com o coordenador. Sua parte está guardada neste aparelho, e o cofre pode ser terminado pela lista de cofres quando o coordenador responder.',
   'registration.rejected': 'O coordenador não aceitou o registro. Sua parte está guardada neste aparelho. Tente de novo mais tarde e avise os outros se continuar.',
   'registration.needsProofs': 'Não chegaram ao coordenador confirmações suficientes dos membros para registrar este cofre. Peça a um membro cujo aparelho terminou a criação para terminar o registro pela lista de cofres. Não deposite até ele mostrar um endereço.',

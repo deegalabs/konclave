@@ -390,10 +390,12 @@ this section from f063376f at the latest.
 
 ### Known limits
 
-- **A vault whose devices made keys but never reached the coordinator cannot be finished while new
-  vaults are closed.** It has no address, so it holds no funds, and each member can delete it from their
-  device. The app says so from the next version on. Version 0.27.3 and earlier tell that member to update
-  the app, and updating does not finish the vault.
+- **If your device made its part of a vault that never finished being created, that vault cannot be
+  finished while new vaults are closed.** Versions 0.27.3 and earlier tell you to update the app. Updating
+  will not finish it. Ask every other member whether they see an address for the vault. If anyone does, do
+  not delete it, do not send funds to it, and write to security@deegalabs.com. If every member has looked
+  and nobody sees an address, it never held funds, and each of you can delete it from your own device.
+  A later version of the app says this itself.
 
 - **A copy the browser stored before this change was deployed stays in its cache** until the browser clears it; the change only
   stops new copies from being kept.

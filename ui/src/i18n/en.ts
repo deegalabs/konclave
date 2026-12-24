@@ -204,7 +204,7 @@ export const en: Record<string, string> = {
   'vaults.resumeBackupBuild': 'Build my backup copy',
   'vaults.resumeBackupAsk': 'Your passphrase builds the backup copy.',
   'registration.updateOlder': 'This vault was made by an older creation than the coordinator accepts now, and updating the app will not change that. Do not fund it: make a new vault.',
-  'registration.creationClosed': 'New vaults are closed, so this vault cannot be finished, and updating the app will not change that. Do not fund it. Ask the other members whether any of them sees an address for it: if nobody does, it never held funds, and each of you can delete it from their device.',
+  'registration.creationClosed': 'New vaults are closed, so this vault cannot be finished, and updating the app will not change that. Before anything else, ask every other member whether they see an address for it. If anyone does, do not delete it, do not send funds to it, and write to security@deegalabs.com. If every member has looked and nobody sees an address, it never held funds, and each of you can delete it from your own device.',
   'registration.unreachable': 'Could not reach the coordinator. Your part is saved on this device, and the vault can be finished from the vault list once the coordinator answers.',
   'registration.rejected': 'The coordinator did not accept the registration. Your part is saved on this device. Try again later, and tell the others if it keeps happening.',
   'registration.needsProofs': "Not enough of the members' confirmations reached the coordinator to register this vault. Ask a member whose device finished the creation to finish registering it from their vault list. Do not fund it until it shows an address.",
