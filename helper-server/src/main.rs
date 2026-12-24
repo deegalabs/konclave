@@ -12548,10 +12548,15 @@ mod tests {
                 .filter(|l| !l.trim_start().starts_with("//"))
                 .filter(|l| !l.contains("fn register_vault") && !l.contains("fn register_and_pin"))
                 .map(|l| {
-                    ["register_vault(", "register_vault_if(", "register_and_pin("]
-                        .iter()
-                        .map(|call| l.matches(call).count())
-                        .sum::<usize>()
+                    [
+                        "register_vault(",
+                        "register_vault_if(",
+                        "register_and_pin(",
+                        "register_and_pin_if(",
+                    ]
+                    .iter()
+                    .map(|call| l.matches(call).count())
+                    .sum::<usize>()
                 })
                 .sum()
         }
@@ -12571,12 +12576,13 @@ mod tests {
         found.sort();
         assert_eq!(
             found,
-            // helper.rs: `register_vault_if`, which main.rs calls. seat_registry.rs:
-            // `register_and_pin_if`, which asks `creation_refused` itself.
+            // helper.rs: `register_vault_if`. main.rs: the registration handler, through that and
+            // `register_and_pin_if`. seat_registry.rs: `register_and_pin_if`, which asks
+            // `creation_refused` itself, and `register_and_pin`, which only tests call.
             vec![
                 ("helper.rs".to_string(), 1),
-                ("main.rs".to_string(), 1),
-                ("seat_registry.rs".to_string(), 1)
+                ("main.rs".to_string(), 2),
+                ("seat_registry.rs".to_string(), 2)
             ],
             "{found:?}"
         );
