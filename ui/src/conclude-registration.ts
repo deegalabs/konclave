@@ -138,7 +138,7 @@ export async function concludeRegistration(vaultId: string): Promise<Concluded> 
   if (protocol3 && !rec.pinBundle) {
     const read = await readVault()
     if (!('vault' in read) && !read.missing) return { refused: 'unreachable' }
-    // Not found: once creation is closed, no registration can put it there. The sentence does not say
+    // Not found: once creation is closed, this device has nothing that could put it there. The sentence does not say
     // that the vault never existed, because a 404 cannot tell.
     if (!('vault' in read)) {
       return (await coordinatorCreationClosed()) ? { refused: 'coded', code: 'creation_closed' } : { refused: 'nobundle' }
