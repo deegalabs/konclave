@@ -60,7 +60,7 @@ describe('pt-BR values are Portuguese', () => {
   // Values that are the same in both languages on purpose: language codes, the product name, loanwords
   // the app uses in Portuguese (Memo, Relay, Total, PIN, txid, PDF), and symbol-only labels.
   const SAME_IN_BOTH = new Set([
-    'lang.en', 'lang.pt', 'landing.cmpKon', 'settings.relay', 'payment.pvMemo', 'payroll.pvTotal',
+    'lang.en', 'lang.pt', 'payment.pvMemo', 'payroll.pvTotal',
     'proposal.colMemo', 'proposal.txid', 'signing.usdNote', 'ledger.exporting', 'ledger.total', 'ledger.pdf',
     'ledger.colMemo', 'net.join.pinWord', 'dashboard.movBy', 'ledger.whoProposed',
   ])

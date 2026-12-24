@@ -9,7 +9,9 @@ import { ptBR } from './i18n/pt-BR'
  * until then it crosses the relay unsealed, for a send a seat signed (`request_recipients` in
  * orchestrator/src/helper.rs, #63). The sentences now say what the code does. */
 
-const KEYS = ['landing.env', 'landing.finalDesc', 'lv.trust1', 'lv.getSub', 'settings.relayHint', 'signing.reassure', 'signer.lead'] as const
+// Three of the seven (`landing.env`, `landing.finalDesc`, `settings.relayHint`) were text no screen
+// showed any more, and went with the dead keys in #319.
+const KEYS = ['lv.trust1', 'lv.getSub', 'signing.reassure', 'signer.lead'] as const
 const OVERCLAIM = /never leaves|only public material|\bblind\b|nunca sai|só vê material|\bcego\b/i
 
 describe('the sentences promise only what the code does', () => {
@@ -21,15 +23,4 @@ describe('the sentences promise only what the code does', () => {
       expect(ptBR[k]).not.toMatch(OVERCLAIM)
     })
   }
-
-  it('the relay hint says when a signing request crosses it unsealed', () => {
-    expect(en['settings.relayHint']).toMatch(/until then the signing request crosses it unsealed/)
-    expect(ptBR['settings.relayHint']).toMatch(/até lá, o pedido de assinatura cruza aberto/)
-    expect(en['settings.relayHint']).toMatch(/never sees a key share/)
-  })
-
-  it('the landing names the one way a share leaves: inside the encrypted backup', () => {
-    expect(en['landing.finalDesc']).toMatch(/encrypted backup/)
-    expect(ptBR['landing.finalDesc']).toMatch(/backup criptografado/)
-  })
 })

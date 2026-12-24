@@ -27,7 +27,7 @@ const region = () => document.getElementById('imp-status') as HTMLElement
 const file = (version: number) => JSON.stringify({ format: 'konclave-vault-export', version, exportedAt: 1, salt: 'aa', iv: 'bb', cipher: 'cc' })
 async function paste(text: string) {
   render(<MemoryRouter><I18nProvider><ToastProvider><Vaults /></ToastProvider></I18nProvider></MemoryRouter>)
-  fireEvent.click(await screen.findByText(en('import.link')))
+  fireEvent.click(await screen.findByText(en('vaults.doorImport')))
   const field = await screen.findByPlaceholderText(en('import.dropOrPaste'))
   fireEvent.change(field, { target: { value: text } })
   return field
