@@ -27,7 +27,7 @@ localStorage.setItem('konclave.selectedVault', VAULT)
 let answer: { status: number; body: unknown } = { status: 200, body: {} }
 vi.stubGlobal('fetch', async (url: string) => String(url).includes('/api/vault/members') ? membersAnswer(['alice', 'bob']) : new Response(JSON.stringify(answer.body), { status: answer.status }))
 
-const { bridgeFailure, createProposal, createPayroll, humanError } = await import('./api')
+const { bridgeFailure, createProposal, createPayroll, errorCode, humanError } = await import('./api')
 const { unlockSeatForTest, membersAnswer } = await import('./acting-test-support')
 unlockSeatForTest(VAULT, 1) // the device proposes as the seat it holds (#591)
 const { executeProposal } = await import('./helper')
@@ -131,6 +131,12 @@ describe('a hidden balance stays hidden when a send is refused', () => {
     expect(toast).toEqual({ kind: 'err', key: 'toast.sendShort' })
     for (const d of [en, ptBR]) for (const k of ['toast.sendShort', 'toast.proposeShort']) expect(d[k]).toMatch(/^[^\d{]+$/)
   })
+
+  for (const [locale, d] of [['en', en], ['pt-BR', ptBR]] as const)
+    it(`the other devices are told it is about funds, whatever language this one reads (${locale})`, () => {
+      const plan = applyPlan(panelStep(readReply({ error: 'insufficient funds', shortfall: step.shortfall }), tFor(d), 0) as typeof step, false)
+      expect(errorCode(plan.withdraw!)).toBe('funds')
+    })
 
   for (const revealed of [false, true]) {
     it(`the sentence drawn with amounts ${revealed ? 'shown' : 'hidden'}`, () => {
