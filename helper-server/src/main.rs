@@ -3809,8 +3809,10 @@ mod tests {
                     Some("not_counted")
                 )
             );
-            let detail = b["detail"].as_str().unwrap();
-            assert!(detail.contains("before any network fee"), "{detail}");
+            assert_eq!(
+                b["detail"].as_str(),
+                Some("the vault can spend 49000 zatoshi and this asks for 60000, before any network fee")
+            );
         }
         // The whole balance is not above the balance: that one is the funding check's to answer.
         let whole = SpendPlan::Payment {
@@ -3874,8 +3876,10 @@ mod tests {
             ),
             (Some(1), Some(3), Some(2), Some("highest_rate"))
         );
-        let detail = b["detail"].as_str().unwrap();
-        assert!(detail.contains("at the highest rate"), "{detail}");
+        assert_eq!(
+            b["detail"].as_str(),
+            Some("the vault can spend 1 zatoshi and this needs 3 set aside (the amount plus the network fee at the highest rate)")
+        );
         // The amount alone is above the balance: the figure asked for does not count a fee.
         let b = body(insufficient_funds_resp(1, 3, false));
         assert_eq!(b["fee"].as_str(), Some("not_counted"));
