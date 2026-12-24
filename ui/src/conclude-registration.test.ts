@@ -151,6 +151,20 @@ describe('each refusal keeps the record and says its own thing', () => {
     h.listVaults.mockResolvedValue([rec({ cp: 1 })])
     expect(await concludeRegistration(GK)).toEqual({ refused: 'update', older: true })
   })
+  // The coordinator that creates no vault says both "update" and the code. The app that knows the code
+  // must not send the member to update: no version of the app finishes this vault.
+  it('creation closed says this vault cannot be finished, never "update", whatever creation made it', async () => {
+    h.registerVault.mockResolvedValue(null)
+    h.failure = { status: 403, updateRequired: true, code: 'creation_closed' }
+    for (const r of [rec({ cp: 1 }), rec3(), rec3({ cp: CREATION_PROTOCOL })]) {
+      h.listVaults.mockResolvedValue([r])
+      const out = await concludeRegistration(GK)
+      expect(out).toEqual({ refused: 'coded', code: 'creation_closed' })
+      expect(refusalKey(out as Parameters<typeof refusalKey>[0])).toBe('registration.creationClosed')
+    }
+    expect(h.getVault).not.toHaveBeenCalled()
+    kept()
+  })
   it('a code the coordinator names is what the member is told, and an unknown one is not trusted', async () => {
     h.registerVault.mockResolvedValue(null)
     h.failure = { status: 409, code: 'pin_package_differs' }

@@ -57,6 +57,9 @@ export const COORDINATOR_CODE_KEYS = {
   read_key_pinned: 'registration.readKeyPinned',
   roster_invalid: 'registration.rosterInvalid',
   address_mismatch: 'registration.addressMismatch',
+  // The coordinator creates no new vault and holds none for this group key. It also says
+  // `update_required`, for the app copies that know no other word; no update finishes this vault.
+  creation_closed: 'registration.creationClosed',
   // #575: an unsigned vote under a name several seats hold, with no seat named.
   seat_required: 'error.seatRequired',
 } as const
@@ -142,6 +145,9 @@ export async function concludeRegistration(vaultId: string): Promise<Concluded> 
     else { v = null; failure = r.failure }
   }
   if (!v) {
+    // Creation is closed: said before the update it also asks for, which would not help this member.
+    // Nothing is read: the coordinator sends this only for a vault it does not hold.
+    if (coordinatorCode(failure?.code) === 'creation_closed') return { refused: 'coded', code: 'creation_closed' }
     // A pinned vault of an earlier protocol, refused because the coordinator now asks for a newer app:
     // the vault exists and is pinned to this device's package, so it finishes the way a device with no
     // bundle does, by reading it. Only a vault not pinned here is told it was made by an older app.

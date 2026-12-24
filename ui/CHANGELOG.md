@@ -40,6 +40,13 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
+### Changed
+
+- **A vault left half made is told the truth when it cannot be finished.** The coordinator is closing new
+  vaults. A device that made its part of the key and never registered the vault was told to update the app,
+  which would not help. It now says that the vault cannot be finished, not to fund it, and how to know
+  that it can be deleted.
+
 ## [0.27.2] 2026-12-16
 
 ### Changed
