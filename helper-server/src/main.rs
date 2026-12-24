@@ -312,9 +312,10 @@ fn handle_request(
                 "name": "konclave-helper",
                 "helper_commit": env!("KONCLAVE_BUILD_COMMIT"),
                 "helper_built_at": build_time_iso(),
-                // The creation protocol this coordinator requires of a registration. A roll back
-                // to a build without the gate drops the field, which is what a deploy checks.
-                "client": { "creation": creation_min() },
+                // The creation protocol an app must speak to start a new vault here, and whether
+                // this coordinator creates vaults at all. A roll back to a build without a field
+                // drops it, which is what a deploy checks.
+                "client": { "creation": announced_creation(), "creation_closed": creation_closed() },
                 // How many proxies in front of it this coordinator trusts (`DEPLOY.md`); `null`
                 // is the default rule. What a deploy reads to see the setting arrived.
                 "trusted_proxy_hops": konclave_http::forwarding_rule().trusted_hops(),
@@ -356,6 +357,11 @@ fn handle_request(
             // Protocol 3 goes through the count whether or not the key is known, so a bundle never
             // gets a stored vault for an answer.
             if let (Some((pkp, proofs)), Some(cp)) = (&req.bundle, req.cp) {
+                // The volume decides, not the memory: this door writes a new vault for a key whose
+                // directory was moved away while the process runs.
+                if refuses_to_create(cfg, &req.group_key) {
+                    return creation_closed_refusal();
+                }
                 let name = req.name.as_deref().unwrap_or("vault");
                 return match orchestrator::seat_registry::register_and_pin(
                     cfg,
@@ -377,6 +383,9 @@ fn handle_request(
             // record keeps the `cp` of the registration that made it.
             if let Some(r) = state.get(&req.group_key) {
                 return resp(200, vault_value(&cfg.vaults_dir, &r).to_string());
+            }
+            if refuses_to_create(cfg, &req.group_key) {
+                return creation_closed_refusal();
             }
             let name = req.name.as_deref().unwrap_or("vault");
             match register_vault(cfg, &req.group_key, name, req.threshold, req.total, req.cp) {
@@ -2429,8 +2438,17 @@ fn creation_min() -> u32 {
     TEST_CREATION_MIN.with(|c| c.get()).unwrap_or(0)
 }
 
-/// Whether this coordinator refuses to create vaults.
-const CREATION_CLOSED: bool = false;
+/// Whether this coordinator refuses to create vaults. It does: a registration that would make a new
+/// one is refused with `update_required`, which is all an older copy of the app reacts to. A vault
+/// that exists keeps every route it has, its repeated registration included. A constant for the
+/// reason `MIN_CREATION` is one.
+const CREATION_CLOSED: bool = true;
+
+/// What `/api/health` announces as `client.creation` while creation is closed: one above the highest
+/// protocol any app speaks (`no_app_speaks_the_number_that_announces_the_closing`). An app from
+/// 0.13.0 on compares it with its own before it makes a key and stops there. It is not `MIN_CREATION`:
+/// that number judges every registration, so raising it would refuse the vaults that exist.
+const CREATION_CLOSED_ANNOUNCES: u32 = 5;
 
 #[cfg(not(test))]
 fn creation_closed() -> bool {
@@ -2447,22 +2465,44 @@ fn creation_closed() -> bool {
     TEST_CREATION_CLOSED.with(|c| c.get())
 }
 
+/// The number `/api/health` gives an app that asks what it must speak to start a new vault.
+fn announced_creation() -> u32 {
+    if creation_closed() {
+        CREATION_CLOSED_ANNOUNCES
+    } else {
+        creation_min()
+    }
+}
+
+/// The one question the closing asks: is creation closed, and would this registration create?
+fn refuses_to_create(cfg: &HelperConfig, group_key: &str) -> bool {
+    creation_closed() && orchestrator::helper::would_create_vault(&cfg.vaults_dir, group_key)
+}
+
 /// The answer to a registration that does not declare enough. A 403 (426 needs an `Upgrade` header
 /// the coordinator has no business sending), typed so the new client can say "update the app"; an old
 /// client reads any non-2xx as a failed registration and stays where it was. The text is clear of
 /// the screen's keywords (`send_error_texts_stay_clear_of_the_screens_keywords`).
 const CREATION_UPDATE_TEXT: &str = "update the app to create or join a vault";
 
+fn creation_refusal_body(min: u32) -> serde_json::Value {
+    json!({
+        "error": CREATION_UPDATE_TEXT,
+        "update_required": true,
+        "min_creation": min,
+    })
+}
+
 fn creation_refusal(min: u32) -> Resp {
-    resp(
-        403,
-        json!({
-            "error": CREATION_UPDATE_TEXT,
-            "update_required": true,
-            "min_creation": min,
-        })
-        .to_string(),
-    )
+    resp(403, creation_refusal_body(min).to_string())
+}
+
+/// The same refusal for a registration that would create a vault while creation is closed. Released
+/// apps read `update_required`; the `code` tells the two apart for whoever reads the answer.
+fn creation_closed_refusal() -> Resp {
+    let mut body = creation_refusal_body(CREATION_CLOSED_ANNOUNCES);
+    body["code"] = json!("creation_closed");
+    resp(403, body.to_string())
 }
 
 /// The one line logged per registration. It takes neither the key nor the name, so it cannot carry
@@ -3046,6 +3086,12 @@ fn serve(
                 return refused;
             }
         };
+        // Creation is closed: answered before the count, the allowance and the lock, so a refused
+        // creation costs one look at the volume and leaves nothing behind.
+        if !state.contains(&reg.group_key) && refuses_to_create(cfg, &reg.group_key) {
+            eprintln!("registration: refused, creation is closed");
+            return creation_closed_refusal();
+        }
         // A new vault's bundle is counted ONCE, here: one that does not count is answered now, with
         // no allowance, no lock and no log line; one that counts goes on, and only then spends its
         // sender's allowance, before the vault's lock so it never queues behind a vault that is busy
@@ -11756,6 +11802,19 @@ mod tests {
         });
     }
 
+    /// An app that spoke the announced number would start a creation this coordinator refuses.
+    #[test]
+    fn no_app_speaks_the_number_that_announces_the_closing() {
+        let src = include_str!("../../ui/src/creation-protocol.ts");
+        let spoken: u32 = src
+            .split_once("export const CREATION_PROTOCOL = ")
+            .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next())
+            .and_then(|n| n.parse().ok())
+            .expect("the app's creation protocol");
+        assert!(spoken < CREATION_CLOSED_ANNOUNCES);
+        assert!(std::hint::black_box(MIN_CREATION) < CREATION_CLOSED_ANNOUNCES);
+    }
+
     fn body_with_cp(n: u32, cp: Option<&str>) -> Vec<u8> {
         let cp = cp.map_or(String::new(), |c| format!(r#","cp":{c}"#));
         format!(
@@ -13516,6 +13575,23 @@ mod tests {
                 let reg = st.get(&id).expect("served");
                 assert!(read_authorized(&c.vaults_dir, &reg, Some(&token())));
             }
+        }
+
+        /// A vault retired (its directory moved) while the process still remembers it: a repeated
+        /// registration would mint a second identity for the same key.
+        #[test]
+        fn a_closed_coordinator_does_not_create_again_a_vault_whose_folder_was_moved() {
+            let v = vault(2, 3);
+            let (st, c) = (HelperState::new(), coordinator("cc-moved", &v));
+            let dir = c.vaults_dir.join(hex(&v.id));
+            let door = Door::new();
+            let r = door.post(&st, &c, "/api/vault", &two_proofs(&v));
+            assert_eq!(r.status, 200, "{}", r.body);
+            std::fs::rename(&dir, dir.with_extension("retired")).unwrap();
+            with_creation_closed(|| {
+                assert_creation_closed(&door.post(&st, &c, "/api/vault", &two_proofs(&v)));
+            });
+            assert!(!dir.exists(), "a second vault was written");
         }
 
         /// A device this vault never saw writes its key through its own route, not this one.

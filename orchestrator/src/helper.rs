@@ -2902,6 +2902,17 @@ pub fn stored_registration(vaults_dir: &Path, group_key: &str) -> StoredRegistra
     }
 }
 
+/// Whether registering this key would make a NEW vault: the volume holds neither a registration for
+/// it, readable or not, nor a wallet directory. These are the two [`register_vault`] looks at before
+/// it creates anything, so a vault that is damaged keeps the answer it has there and is never taken
+/// for a new one.
+pub fn would_create_vault(vaults_dir: &Path, group_key: &str) -> bool {
+    matches!(
+        stored_registration(vaults_dir, group_key),
+        StoredRegistration::Absent
+    ) && !in_the_way(Path::new(&wallet_dir_for(vaults_dir, group_key)))
+}
+
 /// Load a single persisted registration if present (used to make [`register_vault`] idempotent and
 /// its address stable across restarts). Returns `None` when the file is absent or unreadable; a
 /// caller that has to tell those apart asks [`stored_registration`].
