@@ -64,8 +64,8 @@ const said = async (create: typeof payment, d: Record<string, string>) => {
 }
 
 // The words a member reads, whole: a figure that is a reserve is never called the fee charged.
-const RESERVE_EN = 'The vault can spend 0.00049 ZEC, and this payment needs 0.0005 ZEC set aside. Lower the amount or add funds. The amount set aside counts the network fee at the higher of its two rates, so a change of rate does not stop a payment already approved. The fee charged can be lower.'
-const RESERVE_PT = 'O cofre pode gastar 0.00049 ZEC, e este pagamento exige uma reserva de 0.0005 ZEC. Reduza o valor ou adicione fundos. A reserva conta a taxa da rede pela maior das duas tarifas, para que uma mudança de tarifa não barre um pagamento já aprovado. A taxa cobrada pode ser menor.'
+const RESERVE_EN = 'The vault can spend 0.00049 ZEC, and this payment needs 0.0005 ZEC set aside. Propose a lower amount or add funds. The amount set aside counts the network fee at the higher of its two rates, so a change of rate does not stop a payment already approved. The fee charged can be lower.'
+const RESERVE_PT = 'O cofre pode gastar 0.00049 ZEC, e este pagamento exige uma reserva de 0.0005 ZEC. Proponha um valor menor ou adicione fundos. A reserva conta a taxa da rede pela maior das duas tarifas, para que uma mudança de tarifa não barre um pagamento já aprovado. A taxa cobrada pode ser menor.'
 
 beforeEach(() => { answer = { status: 422, body: short } })
 
@@ -79,14 +79,14 @@ describe('a refused proposal says how much the vault has and how much it needs',
 
   it('an amount that alone is above the balance does not claim to count the fee', async () => {
     answer.body = bare
-    expect(await said(payment, en)).toBe('The vault can spend 0.00049 ZEC and this payment asks for 0.0006 ZEC, before the network fee. Lower the amounts or add funds.')
-    expect(await said(payment, ptBR)).toBe('O cofre pode gastar 0.00049 ZEC e este pagamento pede 0.0006 ZEC, sem contar a taxa da rede. Reduza os valores ou adicione fundos.')
+    expect(await said(payment, en)).toBe('The vault can spend 0.00049 ZEC and this payment asks for 0.0006 ZEC, before the network fee. Propose a lower amount or add funds.')
+    expect(await said(payment, ptBR)).toBe('O cofre pode gastar 0.00049 ZEC e este pagamento pede 0.0006 ZEC, sem contar a taxa da rede. Proponha um valor menor ou adicione fundos.')
   })
 
   it('a coordinator that does not name the fee gets both figures and no claim about the rate', async () => {
     answer.body = { ...short, fee: undefined }
-    expect(await said(payment, en)).toBe('The vault can spend 0.00049 ZEC and this payment needs 0.0005 ZEC (amount + network fee). Lower the amounts or add funds.')
-    expect(await said(payment, ptBR)).toBe('O cofre pode gastar 0.00049 ZEC e este pagamento precisa de 0.0005 ZEC (valor + taxa da rede). Reduza os valores ou adicione fundos.')
+    expect(await said(payment, en)).toBe('The vault can spend 0.00049 ZEC and this payment needs 0.0005 ZEC (amount + network fee). Propose a lower amount or add funds.')
+    expect(await said(payment, ptBR)).toBe('O cofre pode gastar 0.00049 ZEC e este pagamento precisa de 0.0005 ZEC (valor + taxa da rede). Proponha um valor menor ou adicione fundos.')
   })
 
   it('without readable figures it still says what happened', async () => {
@@ -106,7 +106,7 @@ describe('at the send, the same figures reach the panel and /net', () => {
     const raw = '/usr/local/bin/konclave-signer exited with 1: Error: propose_transfer: InsufficientFunds { available: Zatoshis(49000), required: Zatoshis(50000) }'
     const end = readReply({ error: raw })
     const step = panelStep(end, tFor(en), 0)
-    expect(step).toEqual({ do: 'fail', text: 'The vault can spend 0.00049 ZEC and this payment needs 0.0005 ZEC (amount + network fee). Lower the amounts or add funds.', raw, shortfall: { availableZat: 49_000, requiredZat: 50_000 } })
+    expect(step).toEqual({ do: 'fail', text: 'The vault can spend 0.00049 ZEC and this payment needs 0.0005 ZEC (amount + network fee). Propose a lower amount or add funds.', raw, shortfall: { availableZat: 49_000, requiredZat: 50_000 } })
     expect(netReplyText(end, 0).en).toBe((step as { text: string }).text)
   })
 })
@@ -123,7 +123,7 @@ describe('a hidden balance stays hidden when a send is refused', () => {
   it('the notice that floats over the page carries no figure', () => {
     const { toast } = applyPlan(step, false)
     expect(toast).toEqual({ kind: 'err', key: 'toast.sendShort' })
-    for (const d of [en, ptBR]) expect(d['toast.sendShort']).toMatch(/^[^\d{]+$/)
+    for (const d of [en, ptBR]) for (const k of ['toast.sendShort', 'toast.proposeShort']) expect(d[k]).toMatch(/^[^\d{]+$/)
   })
 
   for (const revealed of [false, true]) {

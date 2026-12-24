@@ -3874,6 +3874,8 @@ mod tests {
             ),
             (Some(1), Some(3), Some(2), Some("highest_rate"))
         );
+        let detail = b["detail"].as_str().unwrap();
+        assert!(detail.contains("at the highest rate"), "{detail}");
         // The amount alone is above the balance: the figure asked for does not count a fee.
         let b = body(insufficient_funds_resp(1, 3, false));
         assert_eq!(b["fee"].as_str(), Some("not_counted"));

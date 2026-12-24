@@ -35,7 +35,7 @@ export const en: Record<string, string> = {
   'expiry.days': 'expires in {d}d',
 
   // human errors (humanError)
-  'error.insufficientExact': 'The vault can spend {have} ZEC and this payment needs {need} ZEC (amount + network fee). Lower the amounts or add funds.',
+  'error.insufficientExact': 'The vault can spend {have} ZEC and this payment needs {need} ZEC (amount + network fee). Propose a lower amount or add funds.',
   'toast.approved': 'Your approval was recorded.',
   'toast.refused': 'Your refusal was recorded.',
   'toast.sent': 'Sent. The payment is on the network.',
@@ -53,8 +53,8 @@ export const en: Record<string, string> = {
   'toast.vaultImported': '{name} imported on this device.',
   'toast.vaultRemoved': '{name} removed from this device.',
   'toast.copyFailed': 'Could not copy. Select the text and copy it by hand.',
-  'error.insufficientReserve': 'The vault can spend {have} ZEC, and this payment needs {need} ZEC set aside. Lower the amount or add funds. The amount set aside counts the network fee at the higher of its two rates, so a change of rate does not stop a payment already approved. The fee charged can be lower.',
-  'error.insufficientBeforeFee': 'The vault can spend {have} ZEC and this payment asks for {need} ZEC, before the network fee. Lower the amounts or add funds.',
+  'error.insufficientReserve': 'The vault can spend {have} ZEC, and this payment needs {need} ZEC set aside. Propose a lower amount or add funds. The amount set aside counts the network fee at the higher of its two rates, so a change of rate does not stop a payment already approved. The fee charged can be lower.',
+  'error.insufficientBeforeFee': 'The vault can spend {have} ZEC and this payment asks for {need} ZEC, before the network fee. Propose a lower amount or add funds.',
   'error.insufficient': 'The vault does not have enough balance for this amount (including the network fee).',
   'error.sendUnclear': 'The app lost contact with the vault while sending. The payment may have reached the network; check the vault\'s history before you send it again.',
   'error.ceremony': 'The send could not be completed. Check your connection and try again in a moment; nothing was sent.',
@@ -1274,6 +1274,7 @@ export const en: Record<string, string> = {
   'signing.heldNote': 'The coordinator reports that this payment may already have been sent and cannot confirm it yet. Check the book before anyone signs again. Do not sign it again or make a replacement payment meanwhile: it could be paid twice. This screen shows the payment sent once it is confirmed.',
   'signing.broadcastNote': 'The coordinator broadcast this payment and got an error back, so it may or may not be on the network. Look for the transaction below in the book or an explorer before anyone signs again. Do not sign it again or make a replacement payment meanwhile: it could be paid twice.',
   'signing.openLedger': 'Open the book',
+  'toast.proposeShort': 'Not proposed. The vault cannot cover this payment.',
   'toast.sendShort': 'Not sent. The vault cannot cover this payment.',
   'toast.sendUnresolved': 'Send unanswered. Check before retrying.',
   'signing.errUnreachable': 'could not reach the coordinator',

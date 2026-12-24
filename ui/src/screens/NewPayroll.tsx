@@ -459,7 +459,8 @@ export default function NewPayroll() {
       const expired = res.expired && expiredOnScreen(res.expired, sent, rows)
       const msg = humanError(t, res.error, res.detail, res.tooLarge, expired && { refusal: expired, lines: rows.length, labelOf: (n) => rows[n - 1]?.label }, res.shortfall)
       setError(msg)
-      toast.err(msg)
+      // The toast outlives this screen, so it never carries the vault's figure (#1016).
+      toast.err(res.shortfall ? t('toast.proposeShort') : msg)
     }
   }
 
