@@ -61,3 +61,26 @@ for (const [locale, d] of [['en', en], ['pt-BR', ptBR]] as const)
       expect(h.toasts).toEqual([d['toast.proposeShort']])
       expect(h.posts).toBe(1)
     })
+
+// KNOWN GAP, not a decision (changelog.d/known-limits/hide-amounts-not-on-propose-screens.md): "Hide
+// amounts" does not cover the two screens that propose. This records what they show today. When the
+// screens are veiled it must FAIL, and be rewritten to expect the opposite with that entry removed.
+for (const kind of ['payment', 'payroll'] as const)
+  it(`KNOWN GAP, to be fixed: New ${kind} still shows the vault's figures while amounts are hidden`, async () => {
+    h.raw = false
+    localStorage.setItem('konclave.locale', 'en')
+    const pay = kind === 'payment'
+    const { container } = render(<MemoryRouter><I18nProvider><RevealProvider initial={false}>{pay ? <NewPayment /> : <NewPayroll />}</RevealProvider></I18nProvider></MemoryRouter>)
+    fireEvent.change((await screen.findAllByRole('combobox'))[0]!, { target: { value: U1[1] } })
+    if (pay) fireEvent.click(screen.getByRole('option'))
+    else fireEvent.mouseDown(document.body)
+    fireEvent.change(pay ? screen.getByPlaceholderText('0.00') : screen.getAllByLabelText(en['payroll.colValue']!)[0]!, { target: { value: '0.0003' } })
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: en[pay ? 'payment.proposeBtn' : 'payroll.submitBtn'] })
+    await waitFor(() => expect(button.disabled).toBe(false))
+    const text = (sel: string) => [...container.querySelectorAll(sel)].map((e) => e.textContent)
+    // Before anything is refused: the balance itself, or the three figures that add up to it.
+    if (pay) for (const sel of ['.ctx', '.payamt-avail']) expect(text(sel).join()).toContain('0.00049')
+    else expect(text('.plf-v')).toEqual(['0.0003 ZEC', '+ 0.0001 ZEC', '0.00009 ZEC'])
+    fireEvent.click(button)
+    await waitFor(() => expect(screen.getAllByRole('alert').map((e) => e.textContent).join()).toContain('0.00049'))
+  })
