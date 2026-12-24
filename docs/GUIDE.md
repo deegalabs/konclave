@@ -299,7 +299,7 @@ stateDiagram-v2
 
 - **One exception to "terminal admits no transition":** a proposal that reads `Superseded` or
   `Expired` goes to `Sent` when a send of it is found mined (as does a `Ready` one whose broadcast
-  answer was lost). On the desktop those three are the only source states: a rejected, cancelled,
+  answer was lost). On the local bridge those three are the only source states: a rejected, cancelled,
   awaiting or already finished proposal is left as it is. The hosted coordinator promotes from any
   state but `sent`, since a payment that went out is sent, whatever the book said. The send record
   decides it (`send_record::promote_from`), not a method of `Proposal`. And reconciliation leaves out of its funding walk any proposal whose send is on
