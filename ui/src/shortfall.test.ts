@@ -6,6 +6,7 @@ import { codeOf } from './source-scan'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { RevealProvider } from './reveal'
+import type { ShownStep } from './send-preflight'
 
 // #1016. The coordinator refuses a payment it cannot fund with the two figures that decide it, and the
 // app dropped them on the way: the member read "not enough balance" next to an available balance that
@@ -134,7 +135,7 @@ describe('a hidden balance stays hidden when a send is refused', () => {
 
   for (const [locale, d] of [['en', en], ['pt-BR', ptBR]] as const)
     it(`the other devices are told it is about funds, whatever language this one reads (${locale})`, () => {
-      const plan = applyPlan(panelStep(readReply({ error: 'insufficient funds', shortfall: step.shortfall }), tFor(d), 0) as typeof step, false)
+      const plan = applyPlan(panelStep(readReply({ error: 'insufficient funds', shortfall: step.shortfall }), tFor(d), 0) as ShownStep, false)
       expect(errorCode(plan.withdraw!)).toBe('funds')
     })
 
