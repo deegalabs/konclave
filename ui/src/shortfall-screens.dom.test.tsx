@@ -65,7 +65,8 @@ for (const [locale, d] of [['en', en], ['pt-BR', ptBR]] as const)
 // KNOWN GAP (changelog.d/known-limits/hide-amounts-not-on-propose-screens.md): "Hide amounts" does not
 // cover the two screens that propose. #323 left the figures open there on purpose, so a member can see
 // what there is to spend; the gap is that the mode does not say so. This records what the screens show
-// today. When they are veiled it must FAIL, and be rewritten with that entry removed.
+// today. When they are veiled it must FAIL, and be rewritten with that entry updated. If the screens
+// are made to say so instead, this stays green: update the entry by hand.
 for (const kind of ['payment', 'payroll'] as const)
   it(`KNOWN GAP, to be fixed: New ${kind} still shows the vault's figures while amounts are hidden`, async () => {
     h.raw = false
