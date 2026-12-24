@@ -27,7 +27,7 @@ localStorage.setItem('konclave.selectedVault', VAULT)
 let answer: { status: number; body: unknown } = { status: 200, body: {} }
 vi.stubGlobal('fetch', async (url: string) => String(url).includes('/api/vault/members') ? membersAnswer(['alice', 'bob']) : new Response(JSON.stringify(answer.body), { status: answer.status }))
 
-const { createProposal, createPayroll, humanError } = await import('./api')
+const { bridgeFailure, createProposal, createPayroll, humanError } = await import('./api')
 const { unlockSeatForTest, membersAnswer } = await import('./acting-test-support')
 unlockSeatForTest(VAULT, 1) // the device proposes as the seat it holds (#591)
 const { executeProposal } = await import('./helper')
@@ -93,6 +93,12 @@ describe('a refused proposal says how much the vault has and how much it needs',
     answer.body = { ...short, required_zat: '50000' }
     expect(await said(payment, en)).toBe(en['error.insufficient'])
   })
+})
+
+it("a raw engine error from the local bridge carries its figures apart too, so a screen can keep them out of a toast", () => {
+  const detail = 'propose_transfer: InsufficientFunds { available: Zatoshis(49000), required: Zatoshis(50000) }'
+  expect(bridgeFailure({ error: 'proposal rejected', detail }, 502)).toEqual({ ok: false, error: 'proposal rejected', detail, shortfall: { availableZat: 49_000, requiredZat: 50_000 } })
+  expect(bridgeFailure({ error: 'proposal rejected' }, 502)).toEqual({ ok: false, error: 'proposal rejected' })
 })
 
 describe('at the send, the same figures reach the panel and /net', () => {

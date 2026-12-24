@@ -11,7 +11,7 @@ import { seatRoster, mySeatName } from '../seat-labels'
 import { decodeBundle } from '../signing'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Dialog, FOCUSABLE } from '../components'
+import { Dialog, FOCUSABLE, SECRET_MARK, SentenceWithSecret } from '../components'
 import { SendError } from '../SendError'
 import { Identicon, memberSeed } from '../avatar'
 import { useI18n, useT, type TFn } from '../i18n'
@@ -562,6 +562,14 @@ export default function SigningPanel() {
     ? 0
     : Math.max(0, amountZat + feeZat - spendableZat)
 
+  // Said in two places, written once. The amount and the fee are on this panel, so the shortfall gives
+  // the vault's balance exactly: it goes under the veil, as on the proposal page (#1016, #1079).
+  const blockedShort = (
+    <SentenceWithSecret sentence={t('signing.blockedShort', { short: SECRET_MARK })} sm label={t('proposal.costShortLabel')}>
+      {fmtZecExact(shortZat / 1e8)}
+    </SentenceWithSecret>
+  )
+
   // What this device can do now is SIGN - and not at all when the vault cannot pay. Approval is
   // consent and stays open; this is the act that spends.
   const canSign = !!plan && bg.ready && quorumHere && !started && !result && !armed && !arming && shortZat === 0
@@ -904,7 +912,7 @@ export default function SigningPanel() {
                       <button className="btn ghost sm-btn" aria-describedby="sign-err-text" onClick={() => { refreshRate(); openConfirm('again') }}>{t('signing.signAgain')}</button>
                     )}
                   </div>
-                  {againState === 'short' && <div className="hint">{t('signing.blockedShort', { short: fmtZecExact(shortZat / 1e8) })}</div>}
+                  {againState === 'short' && <div className="hint">{blockedShort}</div>}
                   {againState === 'quorum' && <div className="hint">{t('signing.waiting')}</div>}
                   {againState === 'busy' && <div className="hint">{t('signing.againBusy')}</div>}
                 </>
@@ -989,7 +997,7 @@ export default function SigningPanel() {
               <div className="confirm quorum">{t('signing.readyToSend')}</div>
               <div className="hint mt-sm">{t('signing.signedCount', { n: signedCount, t: threshold })}</div>
               {shortZat > 0
-                ? <div className="hint warn mt-sm" role="status">{t('signing.blockedShort', { short: fmtZecExact(shortZat / 1e8) })}</div>
+                ? <div className="hint warn mt-sm" role="status" aria-atomic="false">{blockedShort}</div>
                 : <div className="hint mt-sm">{iWouldBeLast ? t('signing.lastSigner') : t('signing.notLastYet')}</div>}
               <button
                 className="btn ok mt-sm"

@@ -35,7 +35,7 @@ const KEYS = { highest_rate: 'error.insufficientReserve', not_counted: 'error.in
 
 /** The sentence with both figures, every zatoshi kept: the gap between them is the point of it, and it
  *  is usually the fee. ONE wording for a refused proposal, a refused send and a raw engine error. `have`
- *  replaces the vault's figure where the screen draws it itself, under the veil. */
-export function shortfallText(t: TFn, s: Shortfall, have = fmtZatExact(s.availableZat)): string {
-  return t(s.fee ? KEYS[s.fee] : 'error.insufficientExact', { have, need: fmtZatExact(s.requiredZat) })
+ *  and `need` replace a figure where the screen draws it itself, under the veil. */
+export function shortfallText(t: TFn, s: Shortfall, have = fmtZatExact(s.availableZat), need = fmtZatExact(s.requiredZat)): string {
+  return t(s.fee ? KEYS[s.fee] : 'error.insufficientExact', { have, need })
 }

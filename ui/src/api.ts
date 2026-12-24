@@ -579,6 +579,13 @@ async function seatProof(vaultId: string, who: { seat: number; name: string }, a
 }
 const proposeProof = (vaultId: string, who: { seat: number; name: string }) => seatProof(vaultId, who, 'propose', who.name)
 
+/** The figures of a shortfall written only in a raw engine error, set apart like a structured refusal's,
+ *  so a screen that keeps the vault's figure out of a toast decides by one field (#1016). */
+function rawShortfall(raw: string): { shortfall?: Shortfall } {
+  const shortfall = shortfallInText(raw)
+  return shortfall ? { shortfall } : {}
+}
+
 /** What a refused payment or payroll proposal reads as, from the coordinator's failure. ONE reading for
  *  both callers (#575): the second caller missing a branch is how a refusal ends up untranslated. */
 export function proposalFailure(f: HelperPostFailure | null): CreateResult & { ok: false } {
@@ -596,7 +603,7 @@ export function proposalFailure(f: HelperPostFailure | null): CreateResult & { o
   if (f?.reason && isDestinationReason(f.reason)) return { ok: false, error: f.reason, detail: f.error }
   // The coordinator's own sentence, which names the real cause. `humanError` translates the ones
   // it recognises and shows the rest verbatim, which is still better than a wrong translation.
-  if (f?.error) return { ok: false, error: f.error }
+  if (f?.error) return { ok: false, error: f.error, ...rawShortfall(f.error) }
   return { ok: false, error: 'proposal rejected', detail: 'the coordinator did not say why' }
 }
 
@@ -667,12 +674,12 @@ export function classifyAddress(addr: string): AddressKind {
 
 /** A refused answer of the local bridge. A refused destination travels as its case (#1187), which
  *  `humanError` words by code, as it does the coordinator's; anything else keeps its error word. */
-export function bridgeFailure(data: Record<string, unknown>, status: number): { ok: false; error: string; detail?: string; expired?: DestinationExpired } {
+export function bridgeFailure(data: Record<string, unknown>, status: number): { ok: false; error: string; detail?: string; expired?: DestinationExpired; shortfall?: Shortfall } {
   // #1053: the bridge answers an expired destination as the coordinator does.
   const expired = destinationExpiredOf(data)
   if (expired) return { ok: false, error: DESTINATION_EXPIRED, detail: data.error as string, expired }
   if (isDestinationReason(data.reason)) return { ok: false, error: data.reason, detail: data.detail as string }
-  return { ok: false, error: (data.error as string) ?? `HTTP ${status}`, detail: data.detail as string }
+  return { ok: false, error: (data.error as string) ?? `HTTP ${status}`, detail: data.detail as string, ...rawShortfall(`${data.error ?? ''} ${data.detail ?? ''}`) }
 }
 
 /** This device's reader of addresses is not loaded yet: nothing was decided about the address. */
@@ -1309,7 +1316,7 @@ export type SendResult =
   /** `recordError`: the payment went out but the bridge could not record it, so `proposal` (when
    *  present) still reads as it did before the send. */
   | { ok: true; dryRun: boolean; txid?: string; sighash?: string; proposal?: Proposal; recordError?: string }
-  | { ok: false; error: string; detail?: string; expired?: DestinationExpired }
+  | { ok: false; error: string; detail?: string; expired?: DestinationExpired; shortfall?: Shortfall }
 
 /**
  * Run the FROST ceremony for a Ready proposal on the LOCAL BRIDGE. `dryRun` signs without
