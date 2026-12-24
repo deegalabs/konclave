@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
@@ -108,5 +110,12 @@ describe('the reason Send is closed sits inside the card, beside the button (#12
     expect(en('payroll.blockEmpty')).toBeTruthy()
     expect(ptBR['payroll.blockEmpty']).toBeTruthy()
     expect(ptBR['payroll.blockEmpty']).not.toBe(en('payroll.blockEmpty'))
+  })
+
+  it('the row is marked empty from the same rule its regions render by, stated once', () => {
+    const src = readFileSync(resolve(__dirname, 'screens/NewPayroll.tsx'), 'utf8')
+    expect(src).toMatch(/const hasWhy = walletBusy \|\| blockMsg \|\| error\b/)
+    expect(src).toContain("className={'plf-whys' + (hasWhy ? '' : ' empty')}")
+    expect(src.split('walletBusy || blockMsg || error').length - 1).toBe(1)
   })
 })

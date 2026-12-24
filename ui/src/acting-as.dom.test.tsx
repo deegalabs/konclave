@@ -151,7 +151,7 @@ describe('a locked device unlocks right on the proposing screen (#591)', () => {
   it('the payroll screen offers it too, and offers it for no other reason', async () => {
     ctl.acting = { ok: false, why: 'list-unread' }
     const first = render(shell(<NewPayroll />))
-    await screen.findAllByText(en('payment.actingListUnread'))
+    expect(await screen.findAllByText(en('payment.actingListUnread'))).toHaveLength(2)
     expect(screen.queryByLabelText(en('vaults.passphrase'))).toBeNull()
     first.unmount()
     ctl.acting = { ok: false, why: 'locked' }

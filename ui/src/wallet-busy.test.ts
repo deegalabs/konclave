@@ -148,14 +148,15 @@ describe('the screens keep what they had while the wallet is busy', () => {
     expect(codeOf('./api.ts')).not.toContain('export async function getTransactions')
   })
   it('the payment and payroll screens read the balance through one hook that refreshes it', () => {
+    // Each screen's note keeps its own spacing class: the payment form's margin, the payroll card's row (#1214).
+    const noteClass: Record<string, string> = { './screens/NewPayment.tsx': 'hint mt-sm', './screens/NewPayroll.tsx': 'hint plf-why' }
     for (const f of ['./screens/NewPayment.tsx', './screens/NewPayroll.tsx']) {
       const src = codeOf(f)
       expect(src, f).toMatch(/const \{ bal(?:: [a-zA-Z]+)?, busy: walletBusy \} = useVaultBalance\(\)/)
       expect(src, f).not.toContain('readBalance(')
       expect(src, f).not.toContain('getBalance(')
       // Kept balance: the button may well be on; no balance yet: it is off until the vault is free.
-      // The note's own classes may differ: on payroll it sits inside the card beside Send (#1214).
-      expect(src, f).toMatch(/<div role="status" id="[a-z-]+">\{walletBusy && <div className="hint(?: [a-z-]+)*">\{t\(bal \? 'wallet\.busyKept' : 'wallet\.busyBlocked'\)\}<\/div>\}<\/div>/)
+      expect(src, f).toMatch(new RegExp(`<div role="status" id="[a-z-]+">\\{walletBusy && <div className="${noteClass[f]}">\\{t\\(bal \\? 'wallet\\.busyKept' : 'wallet\\.busyBlocked'\\)\\}</div>\\}</div>`))
       // The button is described by the note only when the busy vault is what turns it off.
       // The busy id is the first the button may point at, the block region the second (#352); the
       // payment screen adds a third, the refused address (#294).
