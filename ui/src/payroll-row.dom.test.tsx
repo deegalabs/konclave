@@ -156,7 +156,11 @@ describe('payroll: deleting a row keeps each row its own text', () => {
     del(c, 0)
     expect(shown(c)[0]!.recipient).toBe('')
     await waitFor(() => expect(stateSync()[0]!.address).toBe(''))
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: dict['payroll.submitBtn'] }).disabled).toBe(true)
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: dict['payroll.submitBtn'] })
+    expect(send.disabled).toBe(true)
+    // #1223: closed because the draft is empty, the reason it is described by (#1214).
+    const reason = (send.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+    expect(reason).toBe(dict['payroll.blockEmpty'])
   })
 
   it('S7 a half-typed search in row 1 does not leak into the survivor', async () => {
