@@ -3,11 +3,11 @@
 //! the order that recovers. The bytes and the package check live in `konclave_seal::share_sig`.
 
 use crate::helper::{
-    holds_pinned_forms, is_lower_hex_32, load_device_records, pin_path, read_authorized,
-    read_key_state, record_pinned_seats, record_seat_report, register_device, register_proven_seat,
-    register_vault, replace_file, same_key, state_with_protocol, stored_registration,
-    write_read_key, write_synced, DeviceError, HelperConfig, ReadKey, ReadKeyForm, RegisterError,
-    SeatReport, StoredRegistration, VaultRegistration,
+    creation_refused, holds_pinned_forms, is_lower_hex_32, load_device_records, pin_path,
+    read_authorized, read_key_state, record_pinned_seats, record_seat_report, register_device,
+    register_proven_seat, register_vault, replace_file, same_key, state_with_protocol,
+    stored_registration, write_read_key, write_synced, DeviceError, HelperConfig, ReadKey,
+    ReadKeyForm, RegisterError, SeatReport, StoredRegistration, VaultRegistration,
 };
 use crate::tools::ToolError;
 use konclave_seal::share_sig::{
@@ -141,6 +141,21 @@ pub fn register_and_pin(
     pkp: &PkpCanonical,
     proofs: &[SeatProof],
 ) -> Result<VaultRegistration, RegisterPinError> {
+    register_and_pin_if(true, cfg, group_key, name, cp, pkp, proofs)
+}
+
+/// [`register_and_pin`] for a caller that may not be allowed to create: with `may_create` false a
+/// vault on disk is confirmed or finished as always, and one that is not there is refused before
+/// anything is counted or written.
+pub fn register_and_pin_if(
+    may_create: bool,
+    cfg: &HelperConfig,
+    group_key: &str,
+    name: &str,
+    cp: u32,
+    pkp: &PkpCanonical,
+    proofs: &[SeatProof],
+) -> Result<VaultRegistration, RegisterPinError> {
     let vaults_dir = cfg.vaults_dir.as_path();
     // A vault already on disk has one way forward, whichever request or restart finds it.
     match stored_registration(vaults_dir, group_key) {
@@ -153,6 +168,11 @@ pub fn register_and_pin(
             return Ok(reg);
         }
         StoredRegistration::Unreadable => return Err(RegisterPinError::Unreadable),
+        StoredRegistration::Absent if !may_create => {
+            return Err(RegisterPinError::Register(
+                creation_refused(vaults_dir, group_key).unwrap_or(RegisterError::CreationClosed),
+            ));
+        }
         StoredRegistration::Absent => {}
     }
     let counted = count_new_bundle(group_key, cp, pkp, proofs)?;
@@ -1046,6 +1066,33 @@ mod tests {
             assert_eq!(pin.proofs.len(), 2, "kept, for a member to read later");
             assert_eq!(pin.pkp_digest, hex(&v.pkp.digest()));
             assert_eq!(pin.pkp_hex, hex(&v.pkp.encode()));
+        }
+
+        /// The functions that write a registration refuse a new vault themselves, for a caller that
+        /// forgot to ask, and still take the one that exists.
+        #[test]
+        fn a_registration_that_may_not_create_writes_nothing_and_still_takes_a_known_vault() {
+            use crate::helper::register_vault_if;
+            let (cfg, dir) = coordinator("no-create", false);
+            let v = vault(2, 3);
+            answer_for(&dir, &v);
+            let id = hex(&v.id);
+            let proofs = [proof(&v, 1, hash()), proof(&v, 2, hash())];
+            let pin = |may| register_and_pin_if(may, &cfg, &id, "v", CP, &v.pkp, &proofs);
+            assert!(matches!(
+                pin(false),
+                Err(RegisterPinError::Register(RegisterError::CreationClosed))
+            ));
+            assert!(matches!(
+                register_vault_if(false, &cfg, &id, "v", 2, 3, Some(CP)),
+                Err(RegisterError::CreationClosed)
+            ));
+            assert!(!cfg.vaults_dir.join(&id).exists(), "something was written");
+
+            let first = pin(true).unwrap();
+            assert_eq!(pin(false).unwrap().address, first.address);
+            let again = register_vault_if(false, &cfg, &id, "v", 2, 3, Some(CP)).unwrap();
+            assert_eq!(again.address, first.address);
         }
 
         #[test]

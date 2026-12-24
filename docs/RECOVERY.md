@@ -546,11 +546,13 @@ again, that holds only on a coordinator that creates vaults.
   of the same vault and gives it a NEW address**, which is correct: the first one never left the
   coordinator. (The app has no retry for it, see the coordinator's Known limits.)
 - **`503 registration_cleanup_failed`**: an operator has to act before another attempt can work, and
-  nothing is touched by the coordinator. Four causes, each with its own log line naming the vault by its
+  nothing is touched by the coordinator. Six causes, each with its own log line naming the vault by its
   8-character prefix: the wallet directory of a failed attempt could not be set aside (whether the
   record write or the engine failed); the vault already has three `wallet.unpersisted-*` directories
-  from earlier attempts; a `wallet/` is in place with no `registration.json`; or a `registration.json`
-  is in place and cannot be read. The engine refuses a wallet directory that already holds a
+  from earlier attempts; a `wallet/` is in place with no `registration.json`; a `registration.json`
+  is in place and cannot be read; and, only while the coordinator creates no vaults, other records of the
+  vault are in place with no `registration.json`, or the vault is served from memory and its directory is
+  not on the volume. The engine refuses a wallet directory that already holds a
   `keys.toml`, so no further attempt would succeed while one is there, and a new registration would
   write over an unreadable record with a new identity.
 - **What the operator does.** Look first, over ssh, with `ls -la /data/vaults/<prefix>*/`, and read the
@@ -566,6 +568,11 @@ again, that holds only on a coordinator that creates vaults.
     `registration.json` from that key, and nothing in this repository does that for you: stop and ask. Only the log line
     of a failed attempt (`its wallet directory could NOT be set aside`) says that a `wallet/` came from
     one; without it, treat the directory as a served vault.
+  - **Records with no `registration.json` and no `wallet/`, or a directory that is gone while the vault is
+    served** (only while the coordinator creates no vaults): the vault existed. Check first that the volume
+    is mounted. Do not restart the coordinator while the directory is gone: its memory may be the last copy of
+    the registration it holds. Then restore the vault's directory from the ops backup (D), or put it back
+    from `_retired` if it was moved there.
   - **A `registration.json` that cannot be read** (the boot log says `hold a registration that cannot
     be read`): it is the only record of that vault's address and viewing key. Do not overwrite or
     remove it. Copy it aside, restore the vault's `registration.json` from the ops backup (D), which

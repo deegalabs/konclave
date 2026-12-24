@@ -44,9 +44,9 @@ history to tidy it is how context gets lost.
 
 - **A vault left half made is told the truth when it cannot be finished.** The coordinator is closing new
   vaults. A device that made its part of the key and never registered the vault was told to update the app,
-  which would not help. It now says that the vault cannot be finished, to ask every other member
-  about an address first, and to delete it only if nobody sees one. Versions 0.27.3 and earlier still say
-  to update.
+  which would not help. It now says that the vault cannot be finished, not to fund it, not to delete it or
+  its backup, and to write to security@deegalabs.com so we look for it on the coordinator. Versions 0.27.3
+  and earlier still say to update.
 
 ## [0.27.2] 2026-12-16
 

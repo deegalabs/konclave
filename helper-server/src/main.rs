@@ -37,7 +37,7 @@ use konclave_http::ClientAddress;
 use orchestrator::helper::recipients_for;
 use orchestrator::helper::{
     claim_members, is_valid_group_key, ledger_csv, list_proposals, load_ceremonies, load_members,
-    load_proposal, payment_plan, read_authorized, register_vault, rename_member, save_proposal,
+    load_proposal, payment_plan, read_authorized, register_vault_if, rename_member, save_proposal,
     send_config_for, vault_balance, vault_transactions, vote_basis_for, DeviceError, HelperConfig,
     HelperProposal, HelperState, PayrollLine, RegisterError, RosterWrite, VaultRegistration,
     WriteGate,
@@ -346,7 +346,7 @@ fn handle_request(
             None => resp(404, json!({ "error": "no such vault" }).to_string()),
         },
         (Method::Post, "/api/vault") => {
-            let req = match parse_registration(body) {
+            let req = match read_registration(state, cfg, body) {
                 Ok(r) => r,
                 Err(refused) => return refused,
             };
@@ -357,13 +357,9 @@ fn handle_request(
             // Protocol 3 goes through the count whether or not the key is known, so a bundle never
             // gets a stored vault for an answer.
             if let (Some((pkp, proofs)), Some(cp)) = (&req.bundle, req.cp) {
-                // The volume decides, not the memory: this door writes a new vault for a key whose
-                // directory was moved away while the process runs.
-                if refuses_to_create(cfg, &req.group_key) {
-                    return creation_closed_refusal();
-                }
                 let name = req.name.as_deref().unwrap_or("vault");
-                return match orchestrator::seat_registry::register_and_pin(
+                return match orchestrator::seat_registry::register_and_pin_if(
+                    !creation_closed(),
                     cfg,
                     &req.group_key,
                     name,
@@ -384,11 +380,16 @@ fn handle_request(
             if let Some(r) = state.get(&req.group_key) {
                 return resp(200, vault_value(&cfg.vaults_dir, &r).to_string());
             }
-            if refuses_to_create(cfg, &req.group_key) {
-                return creation_closed_refusal();
-            }
             let name = req.name.as_deref().unwrap_or("vault");
-            match register_vault(cfg, &req.group_key, name, req.threshold, req.total, req.cp) {
+            match register_vault_if(
+                !creation_closed(),
+                cfg,
+                &req.group_key,
+                name,
+                req.threshold,
+                req.total,
+                req.cp,
+            ) {
                 Ok(r) => {
                     let out = vault_value(&cfg.vaults_dir, &r).to_string();
                     state.insert(r);
@@ -2446,8 +2447,9 @@ const CREATION_CLOSED: bool = true;
 
 /// What `/api/health` announces as `client.creation` while creation is closed: one above the highest
 /// protocol any app speaks (`no_app_speaks_the_number_that_announces_the_closing`). An app from
-/// 0.13.0 on compares it with its own before it makes a key and stops there. It is not `MIN_CREATION`:
-/// that number judges every registration, so raising it would refuse the vaults that exist.
+/// 0.13.0 on asks for it before it makes a key, and stops there when the answer comes in time. It is
+/// not `MIN_CREATION`: that number judges every registration, so raising it to 5 would also refuse the
+/// vaults of protocol 4, which are the ones a repeated registration can still finish.
 const CREATION_CLOSED_ANNOUNCES: u32 = 5;
 
 #[cfg(not(test))]
@@ -2474,9 +2476,29 @@ fn announced_creation() -> u32 {
     }
 }
 
-/// The one question the closing asks: is creation closed, and would this registration create?
-fn refuses_to_create(cfg: &HelperConfig, group_key: &str) -> bool {
-    creation_closed() && orchestrator::helper::would_create_vault(&cfg.vaults_dir, group_key)
+/// The one question the closing asks: is creation closed, and would a registration of this key
+/// create? `None` lets it go on, and a vault that is on the volume always does. The volume decides,
+/// not the memory: a vault served from memory whose directory is gone would be created again, and it
+/// is a vault that exists, so the answer is the operator's and never "creation is closed".
+fn refused_creation(state: &HelperState, cfg: &HelperConfig, group_key: &str) -> Option<Resp> {
+    if !creation_closed() {
+        return None;
+    }
+    let why = match orchestrator::helper::creation_refused(&cfg.vaults_dir, group_key)? {
+        RegisterError::CreationClosed if state.contains(group_key) => {
+            eprintln!(
+                "vault {}: registration refused: it is served from memory and its directory is not on the volume (docs/RECOVERY.md, I)",
+                orchestrator::helper::short_id(group_key)
+            );
+            RegisterError::CleanupFailed
+        }
+        RegisterError::CreationClosed => {
+            eprintln!("registration: refused, creation is closed");
+            RegisterError::CreationClosed
+        }
+        why => why,
+    };
+    Some(registration_failure(&why))
 }
 
 /// The answer to a registration that does not declare enough. A 403 (426 needs an `Upgrade` header
@@ -2522,7 +2544,9 @@ fn registration_log_line(cp: Option<u32>, known: bool) -> String {
 /// `registration_cleanup_failed` is for every case where an operator has to act before another
 /// attempt can work (docs/RECOVERY.md, I): what a failed attempt left could not be set aside, three
 /// earlier leftovers are in place, or a wallet directory or an unreadable registration is there
-/// that is not this request's to touch. Nothing was derived in the last two.
+/// that is not this request's to touch. Nothing was derived in the last two. While creation is closed
+/// it is also the answer for a vault with records and no registration, and for one served from
+/// memory whose directory is gone (`refused_creation`).
 fn registration_failure(e: &RegisterError) -> Resp {
     match e {
         RegisterError::Engine(_) => resp(502, json!({ "error": e.to_string() }).to_string()),
@@ -2535,6 +2559,7 @@ fn registration_failure(e: &RegisterError) -> Resp {
             503,
             json!({ "error": e.to_string(), "code": "registration_cleanup_failed" }).to_string(),
         ),
+        RegisterError::CreationClosed => creation_closed_refusal(),
     }
 }
 
@@ -2676,7 +2701,25 @@ fn pin_failure(e: &orchestrator::seat_registry::RegisterPinError) -> Resp {
     }
 }
 
+/// Reads a registration, or answers it: what `serve`, before the lock, and the handler both ask.
+fn read_registration(
+    state: &HelperState,
+    cfg: &HelperConfig,
+    body: &[u8],
+) -> Result<Registration, Resp> {
+    parse_registration_with(body, |group_key| refused_creation(state, cfg, group_key))
+}
+
+/// The body's own rules, with no volume to look at.
+#[cfg(test)]
 fn parse_registration(body: &[u8]) -> Result<Registration, Resp> {
+    parse_registration_with(body, |_| None)
+}
+
+fn parse_registration_with(
+    body: &[u8],
+    refused_creation: impl FnOnce(&str) -> Option<Resp>,
+) -> Result<Registration, Resp> {
     #[derive(Deserialize)]
     struct Req {
         group_key: String,
@@ -2718,8 +2761,14 @@ fn parse_registration(body: &[u8]) -> Result<Registration, Resp> {
     }
     // The creation gate lives HERE and nowhere else: this function is the one the handler, admission
     // and `serve` all read (#558), so there is no second copy of the rule to fall out of step.
+    // Whether the vault would be new is asked before the protocol: while creation is closed, "update
+    // the app" is no way forward for a vault this coordinator does not hold, whatever it declares.
+    if let Some(refused) = refused_creation(&req.group_key) {
+        return Err(refused);
+    }
     let min = creation_min();
     if req.cp.unwrap_or(0) < min {
+        eprintln!("registration: refused, update required");
         return Err(creation_refusal(min));
     }
     // A quorum of 0 is not "unknown", it is unusable: `recompute` never reaches `ready`
@@ -2819,7 +2868,23 @@ enum NewRegistration {
 /// count degrades vault creation only, not health, reads or sends. It does not cover a bundle for a
 /// vault already registered: the handler counts that one, under that vault's lock, with no slot.
 const MAX_CONCURRENT_COUNTS: usize = 4;
+#[cfg(not(test))]
 static COUNTS_IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(not(test))]
+fn counts_in_flight() -> &'static std::sync::atomic::AtomicUsize {
+    &COUNTS_IN_FLIGHT
+}
+
+/// Tests run side by side in one process and would take each other's slots, so each test thread has
+/// a count of its own.
+#[cfg(test)]
+fn counts_in_flight() -> &'static std::sync::atomic::AtomicUsize {
+    thread_local! {
+        static OWN: &'static std::sync::atomic::AtomicUsize = Box::leak(Box::default());
+    }
+    OWN.with(|own| *own)
+}
 
 /// One of the `max` count slots, released when dropped; `None` when all are taken.
 struct CountSlot<'a>(&'a std::sync::atomic::AtomicUsize);
@@ -2852,7 +2917,7 @@ fn count_new_registration(state: &HelperState, reg: &Registration) -> NewRegistr
     let (Some((pkp, proofs)), Some(cp)) = (&reg.bundle, reg.cp) else {
         return NewRegistration::ReachesEngine;
     };
-    let Some(slot) = take_count_slot(&COUNTS_IN_FLIGHT, MAX_CONCURRENT_COUNTS) else {
+    let Some(slot) = take_count_slot(counts_in_flight(), MAX_CONCURRENT_COUNTS) else {
         return NewRegistration::Refused(resp(
             503,
             json!({ "error": "the coordinator is busy creating vaults; try again shortly", "busy": "service", "retry_after": 2 })
@@ -3072,26 +3137,16 @@ fn serve(
     };
 
     // A registration body the coordinator will refuse (malformed, a quorum that cannot be, a
-    // creation protocol below the minimum) is answered here: its answer depends on nothing but the
-    // body, so it needs neither the vault's lock nor an allowance, and must not queue behind that
-    // vault's send. The question is asked of the same function the handler asks.
+    // creation protocol below the minimum, a vault it would have to create while creation is closed)
+    // is answered here: its answer depends on nothing but the body and one look at the volume, so it
+    // needs neither the vault's lock nor an allowance, and must not queue behind that vault's send.
+    // The question is asked of the same function the handler asks.
     let mut reaches_engine = false;
     if *method == Method::Post && path.split('?').next() == Some("/api/vault") {
-        let reg = match parse_registration(body) {
+        let reg = match read_registration(state, cfg, body) {
             Ok(reg) => reg,
-            Err(refused) => {
-                if refused.status == 403 {
-                    eprintln!("registration: refused, update required");
-                }
-                return refused;
-            }
+            Err(refused) => return refused,
         };
-        // Creation is closed: answered before the count, the allowance and the lock, so a refused
-        // creation costs one look at the volume and leaves nothing behind.
-        if !state.contains(&reg.group_key) && refuses_to_create(cfg, &reg.group_key) {
-            eprintln!("registration: refused, creation is closed");
-            return creation_closed_refusal();
-        }
         // A new vault's bundle is counted ONCE, here: one that does not count is answered now, with
         // no allowance, no lock and no log line; one that counts goes on, and only then spends its
         // sender's allowance, before the vault's lock so it never queues behind a vault that is busy
@@ -12463,7 +12518,7 @@ mod tests {
             .expect("the file has a production half")
     }
 
-    /// Every production caller of `register_vault`, in the helper server and in the orchestrator:
+    /// Every production caller of `register_vault` or `register_vault_if`, in the helper server and in the orchestrator:
     /// the registration handler and the protocol-3 pin, which passes its own `cp`. Another one (a re-registration, a migration) that
     /// passes `None` would record "no protocol" for a vault silently. Read from the source tree at
     /// test time, so a file added later is covered too; comment lines and the test modules do not
@@ -12478,7 +12533,9 @@ mod tests {
                 .lines()
                 .filter(|l| !l.trim_start().starts_with("//"))
                 .filter(|l| !l.contains("fn register_vault"))
-                .map(|l| l.matches("register_vault(").count())
+                .map(|l| {
+                    l.matches("register_vault(").count() + l.matches("register_vault_if(").count()
+                })
                 .sum()
         }
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -12668,9 +12725,12 @@ mod tests {
         pub(super) const READ_KEY: [u8; 32] = [0x42; 32];
 
         pub(super) fn proof(v: &Vault, seat: u16, read_key: &[u8; 32]) -> serde_json::Value {
+            proof_at(v, seat, read_key, 3)
+        }
+        fn proof_at(v: &Vault, seat: u16, read_key: &[u8; 32], cp: u32) -> serde_json::Value {
             let st = SeatStatement {
                 vault_id: v.id,
-                cp: 3,
+                cp,
                 t: v.pkp.t,
                 n: v.pkp.shares.len() as u16,
                 seat,
@@ -12690,12 +12750,15 @@ mod tests {
         }
 
         pub(super) fn body(v: &Vault, proofs: &[serde_json::Value]) -> Vec<u8> {
+            body_at(v, proofs, 3)
+        }
+        fn body_at(v: &Vault, proofs: &[serde_json::Value], cp: u32) -> Vec<u8> {
             json!({
                 "group_key": hex(&v.id),
                 "name": "v",
                 "threshold": v.pkp.t,
                 "total": v.pkp.shares.len(),
-                "cp": 3,
+                "cp": cp,
                 "pkp": hex(&v.pkp.encode()),
                 "proofs": proofs,
             })
@@ -12950,7 +13013,7 @@ mod tests {
             let v = vault(2, 3);
             let (st, c) = (HelperState::new(), coordinator(name, &v));
             let id = hex(&v.id);
-            let reg = register_vault(&c, &id, "v", 2, 3, Some(3)).unwrap();
+            let reg = orchestrator::helper::register_vault(&c, &id, "v", 2, 3, Some(3)).unwrap();
             st.insert(reg);
             (v, st, c, id)
         }
@@ -13589,7 +13652,17 @@ mod tests {
             assert_eq!(r.status, 200, "{}", r.body);
             std::fs::rename(&dir, dir.with_extension("retired")).unwrap();
             with_creation_closed(|| {
-                assert_creation_closed(&door.post(&st, &c, "/api/vault", &two_proofs(&v)));
+                // Served from memory: a vault that exists, so the answer is the operator's.
+                for r in [
+                    door.post(&st, &c, "/api/vault", &two_proofs(&v)),
+                    post(&st, &c, &two_proofs(&v)),
+                ] {
+                    assert_eq!(r.status, 503, "{}", r.body);
+                    assert_eq!(code(&r), "registration_cleanup_failed");
+                }
+                // After a restart nothing here tells it from a vault that never existed.
+                let restarted = HelperState::new();
+                assert_creation_closed(&door.post(&restarted, &c, "/api/vault", &two_proofs(&v)));
             });
             assert!(!dir.exists(), "a second vault was written");
         }
@@ -13628,6 +13701,166 @@ mod tests {
             }
         }
 
+        // The coordinator as it ships: creation closed AND the minimum at `MIN_CREATION`. The tests
+        // above run at a minimum of 0, where every body reaches the question the closing asks.
+
+        fn as_shipped<T>(f: impl FnOnce() -> T) -> T {
+            with_creation_min(MIN_CREATION, || with_creation_closed(f))
+        }
+        fn two_proofs_at(v: &Vault, cp: u32) -> Vec<u8> {
+            let p = |seat| proof_at(v, seat, &READ_KEY, cp);
+            body_at(v, &[p(1), p(2)], cp)
+        }
+        /// A registration of protocol `cp` as the app of that time sent it.
+        fn registration_of(v: &Vault, cp: Option<u32>) -> Vec<u8> {
+            match cp {
+                Some(cp) if cp >= 3 => two_proofs_at(v, cp),
+                _ => {
+                    let mut b = json!({"group_key": hex(&v.id), "threshold": 2, "total": 3});
+                    if let Some(cp) = cp {
+                        b["cp"] = json!(cp);
+                    }
+                    b.to_string().into_bytes()
+                }
+            }
+        }
+
+        #[test]
+        fn as_shipped_a_vault_it_has_registers_again() {
+            let v = vault(2, 3);
+            let (st, c) = (HelperState::new(), coordinator("cc-ship-known", &v));
+            let door = Door::new();
+            let first = door.post(&st, &c, "/api/vault", &two_proofs_at(&v, 4));
+            assert_eq!(first.status, 200, "{}", first.body);
+            let p = |seat| proof_at(&v, seat, &READ_KEY, 4);
+            let other_seats = body_at(&v, &[p(2), p(3)], 4);
+            as_shipped(|| {
+                for st in [&st, &HelperState::new()] {
+                    for b in [&two_proofs_at(&v, 4), &other_seats] {
+                        let again = door.post(st, &c, "/api/vault", b);
+                        assert_eq!(again.status, 200, "{}", again.body);
+                        assert_eq!(again.body, first.body);
+                    }
+                }
+            });
+        }
+
+        #[test]
+        fn as_shipped_a_vault_left_without_its_pin_is_finished() {
+            for in_memory in [true, false] {
+                let v = vault(2, 3);
+                let id = hex(&v.id);
+                let c = coordinator(&format!("cc-ship-unpinned-{in_memory}"), &v);
+                let reg =
+                    orchestrator::helper::register_vault(&c, &id, "v", 2, 3, Some(4)).unwrap();
+                let st = HelperState::new();
+                if in_memory {
+                    st.insert(reg);
+                }
+                as_shipped(|| {
+                    let r = Door::new().post(&st, &c, "/api/vault", &two_proofs_at(&v, 4));
+                    assert_eq!(r.status, 200, "{}", r.body);
+                });
+                let reg = st.get(&id).expect("served");
+                assert!(read_authorized(&c.vaults_dir, &reg, Some(&token())));
+            }
+        }
+
+        /// A vault of an earlier protocol that exists: closing creation changes nothing it is told.
+        #[test]
+        fn as_shipped_an_older_vault_gets_the_answer_it_had_before_the_closing() {
+            for cp in [None, Some(1), Some(2), Some(3)] {
+                let v = vault(2, 3);
+                let (st, c) = (HelperState::new(), coordinator("cc-ship-older", &v));
+                let b = registration_of(&v, cp);
+                let door = Door::new();
+                let first = door.post(&st, &c, "/api/vault", &b);
+                assert_eq!(first.status, 200, "{cp:?}: {}", first.body);
+                for st in [&st, &HelperState::new()] {
+                    let ask = || door.post(st, &c, "/api/vault", &b);
+                    let open = with_creation_min(MIN_CREATION, ask);
+                    let shut = as_shipped(ask);
+                    assert_eq!(open.body, creation_refusal_body(MIN_CREATION).to_string());
+                    assert_eq!((shut.status, shut.body), (open.status, open.body), "{cp:?}");
+                }
+            }
+        }
+
+        /// "Update the app" is no way forward for a vault this coordinator does not hold, whatever
+        /// protocol the registration declares and whatever else is wrong with it.
+        #[test]
+        fn as_shipped_a_vault_it_does_not_have_is_told_that_creation_is_closed() {
+            let v = vault(2, 3);
+            let (st, c) = (HelperState::new(), coordinator("cc-ship-new", &v));
+            let id = hex(&v.id);
+            let door = Door::new();
+            let mut asked: Vec<Vec<u8>> = [None, Some(1), Some(2), Some(3), Some(4), Some(5)]
+                .map(|cp| registration_of(&v, cp))
+                .to_vec();
+            for cp in [3, 4] {
+                asked.push(
+                    json!({"group_key": id, "threshold": 2, "total": 3, "cp": cp})
+                        .to_string()
+                        .into_bytes(),
+                );
+                asked.push(body_at(&v, &[proof_at(&v, 1, &READ_KEY, cp)], cp));
+            }
+            as_shipped(|| {
+                for b in &asked {
+                    assert_creation_closed(&door.post(&st, &c, "/api/vault", b));
+                    assert_creation_closed(&post(&st, &c, b));
+                }
+            });
+            assert!(!st.contains(&id));
+            assert!(!c.vaults_dir.join(&id).exists(), "something was written");
+            assert!(door.locks.is_empty(), "a refused creation was given a lock");
+        }
+
+        /// Records with no registration beside them are what is left of a vault, not a new one.
+        #[test]
+        fn as_shipped_records_without_a_registration_are_the_operators() {
+            let v = vault(2, 3);
+            let id = hex(&v.id);
+            let ask = |c: &HelperConfig| {
+                as_shipped(|| {
+                    Door::new().post(&HelperState::new(), c, "/api/vault", &two_proofs_at(&v, 4))
+                })
+            };
+            for (i, left) in [
+                "creation-pin.json",
+                "device-keys.json",
+                "proposals/x",
+                "wallet/keys.toml",
+                "anything-else",
+            ]
+            .iter()
+            .enumerate()
+            {
+                let c = coordinator(&format!("cc-ship-left-{i}"), &v);
+                let at = c.vaults_dir.join(&id).join(left);
+                std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+                std::fs::write(&at, "{}").unwrap();
+                let r = ask(&c);
+                assert_eq!(r.status, 503, "{left}: {}", r.body);
+                assert_eq!(code(&r), "registration_cleanup_failed", "{left}");
+                let held = std::fs::read_dir(c.vaults_dir.join(&id)).unwrap().count();
+                assert_eq!(held, 1, "{left}: something was written");
+            }
+            // The key file alone: closed is a first attempt that failed, any other form is a vault.
+            for (name, form, status) in [
+                ("closed", r#"{"v":1,"state":"closed"}"#.to_string(), 403),
+                ("legacy", format!("\"{}\"", token()), 503),
+                ("cut", "{cut".to_string(), 503),
+            ] {
+                let c = coordinator(&format!("cc-ship-key-{name}"), &v);
+                let dir = c.vaults_dir.join(&id);
+                std::fs::create_dir_all(dir.join("wallet.unpersisted-1")).unwrap();
+                std::fs::write(dir.join("read-key.json"), form).unwrap();
+                let r = ask(&c);
+                assert_eq!(r.status, status, "{name}: {}", r.body);
+            }
+        }
+
         /// `serve` counts a registration once: one parse, one count. The handler's own count at
         /// the pin door is the second and last, and only for a bundle that counted.
         #[test]
@@ -13636,7 +13869,7 @@ mod tests {
             let start = src.find("fn serve(").unwrap();
             let body = &src[start..start + src[start..].find("\nfn main()").unwrap()];
             assert_eq!(body.matches("count_new_registration(").count(), 1);
-            assert_eq!(body.matches("parse_registration(").count(), 1);
+            assert_eq!(body.matches("read_registration(").count(), 1);
             assert!(!src.contains(&["registration_reaches", "_the_engine("].concat()));
         }
 

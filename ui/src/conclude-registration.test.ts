@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   failure: null as { status: number; error?: string; code?: string; updateRequired?: boolean } | null,
   served: { vault_id: 'x', address: 'u1served', threshold: 2, total: 2 } as unknown,
   registerVault: vi.fn(),
+  creationClosed: vi.fn(async () => false),
   getVault: vi.fn(),
   adopt: vi.fn(),
   digest: 'd1',
@@ -22,6 +23,7 @@ const h = vi.hoisted(() => ({
 vi.mock('./helper', async (orig) => ({
   ...(await orig<typeof import('./helper')>()),
   helperConfigured: () => h.configured,
+  coordinatorCreationClosed: h.creationClosed,
   // The failure travels with the call: the mocks keep their old shape (a value or null, plus the
   // failure the scenario sets) and are turned into the bound result here, once.
   registerVaultResult: async (...a: unknown[]) => {
@@ -399,6 +401,28 @@ describe('a vault of protocol 3', () => {
     expect(await concludeRegistration(GK)).toEqual({ refused: 'unreachable' })
     recordRead('/api/vault', 'missing')
     expect(await concludeRegistration(GK)).toEqual({ refused: 'nobundle' })
+  })
+
+  // Creation closed and no such vault: the certificates another member could send would finish nothing.
+  it('without a bundle, a vault not found while creation is closed cannot be finished', async () => {
+    h.listVaults.mockResolvedValue([rec3({ pinBundle: undefined })])
+    h.creationClosed.mockResolvedValue(true)
+    try {
+      h.getVault.mockResolvedValue(null)
+      recordRead('/api/vault', 'missing')
+      expect(await concludeRegistration(GK)).toEqual({ refused: 'coded', code: 'creation_closed' })
+      // A vault the coordinator holds can still be finished by a member who has the certificates.
+      h.getVault.mockResolvedValue({ ...(h.served as object), state: 'closed' })
+      expect(await concludeRegistration(GK)).toEqual({ refused: 'nobundle' })
+      // No answer about the vault is the network's case, whatever is closed.
+      h.getVault.mockResolvedValue(null)
+      recordRead('/api/vault', 'unavailable')
+      expect(await concludeRegistration(GK)).toEqual({ refused: 'unreachable' })
+    } finally {
+      h.creationClosed.mockResolvedValue(false)
+    }
+    expect(h.registerVault).not.toHaveBeenCalled()
+    expect(h.updateVaultMeta).not.toHaveBeenCalled()
   })
 
   it('without a bundle, a pinned answer with another quorum is still refused', async () => {

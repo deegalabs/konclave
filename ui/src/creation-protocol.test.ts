@@ -98,7 +98,7 @@ describe('an outdated client says so, before it starts and if it is refused', ()
     expect(creationAllowed(3, null)).toBe(false)
   })
   it('a coordinator that does not answer health in time does not hold a creation up', () => {
-    expect(codeOf('./helper.ts')).toMatch(/coordinatorCreationMin[\s\S]{0,600}AbortSignal\.timeout\(\d+\)/)
+    expect(codeOf('./helper.ts')).toMatch(/coordinatorClient\(\)[\s\S]{0,600}AbortSignal\.timeout\(\d+\)/)
   })
   it('the coordinator minimum is read from health as an integer, and anything else is no minimum', async () => {
     healthBody = { status: 'ok', client: { creation: 3 } }
@@ -109,6 +109,29 @@ describe('an outdated client says so, before it starts and if it is refused', ()
     expect(await helper.coordinatorCreationMin()).toBeNull()
     healthBody = { status: 'ok', client: { creation: 2.5 } }
     expect(await helper.coordinatorCreationMin()).toBeNull()
+  })
+  it('the text for a vault that cannot be finished never leads to a deletion', async () => {
+    const { en } = await import('./i18n/en')
+    const { ptBR } = await import('./i18n/pt-BR')
+    const says = (text: string, parts: string[]) => {
+      const at = parts.map((p) => text.indexOf(p))
+      expect(at).not.toContain(-1)
+      expect([...at].sort((a, b) => a - b)).toEqual(at)
+    }
+    const EN = en['registration.creationClosed'] ?? ''
+    const PT = ptBR['registration.creationClosed'] ?? ''
+    says(EN, ['updating the app will not change that', 'Do not send funds', 'do not delete it', 'do not delete your backup', 'security@deegalabs.com', 'ask the other members'])
+    says(PT, ['atualizar o app não muda isso', 'Não envie fundos', 'não o exclua', 'não apague o seu backup', 'security@deegalabs.com', 'pergunte aos outros membros'])
+    expect(EN.match(/delete/g)).toHaveLength(2)
+    expect(PT.match(/exclu|apag/g)).toHaveLength(2)
+  })
+  it('creation is closed only when health says so in as many words', async () => {
+    healthBody = { status: 'ok', client: { creation: 5, creation_closed: true } }
+    expect(await helper.coordinatorCreationClosed()).toBe(true)
+    for (const client of [undefined, null, {}, { creation: 5 }, { creation_closed: false }, { creation_closed: 'true' }]) {
+      healthBody = { status: 'ok', client }
+      expect(await helper.coordinatorCreationClosed()).toBe(false)
+    }
   })
   it('a refusal that asks for an update is told apart from any other failure', () => {
     expect(isUpdateRequired({ status: 409, updateRequired: true })).toBe(true)

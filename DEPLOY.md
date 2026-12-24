@@ -137,7 +137,8 @@ trailing dot in the variable would refuse every send.
 Production lists both names of the same relay because an installed PWA keeps calling the URL it was
 built with until it updates (see the paragraph on service names below).
 
-**New vaults.** The coordinator accepts at most 60 new vaults an hour in all, and pauses new vaults
+**New vaults.** A build that creates no vaults (`creation_closed: true` under `client` in `/api/health`)
+refuses every new one. With creation open, the coordinator accepts at most 60 new vaults an hour in all, and pauses new vaults
 while the filesystem that holds `KONCLAVE_VAULTS_DIR` has less than 5 GiB free (the image sets it to
 `/data/vaults`, on the volume). Existing vaults, payments, reads and devices joining a vault are not
 affected. The boot log says whether the floor is on and for which directory (`new vaults: ...`);
