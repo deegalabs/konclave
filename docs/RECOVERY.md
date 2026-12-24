@@ -553,7 +553,7 @@ again, that holds only on a coordinator that creates vaults.
   wallet directory that already holds a `keys.toml`, so no further attempt would succeed while one is there.
 - **`503 vault_unreadable` on a registration**: a record of the vault is in place and cannot be read (its
   `registration.json`, its read key or its pin), whether or not the coordinator creates vaults. The request
-  writes no log line for this; the boot log lists an unreadable registration. While the coordinator creates
+  writes no log line that names the vault or the cause; the boot log lists an unreadable registration. While the coordinator creates
   no vaults, two more causes, each with a log line naming the vault by its prefix: records of the vault are
   in place with no `registration.json` (a `wallet/` included), or the vault is served from memory and its
   directory is not on the volume. Nothing is touched in any of them. The member reads that the coordinator cannot read this vault's records right now.
