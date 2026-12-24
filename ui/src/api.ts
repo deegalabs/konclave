@@ -198,7 +198,7 @@ function postHeaders(): Record<string, string> {
 export { setSelectedVault, getSelectedVault, clearSelectedVault, shownVault, vaultQuery } from './shown-vault'
 import { destinationCode, destinationRefusalKey, isRefusalCode, type AddressRefusal } from './destination'
 import { DESTINATION_EXPIRED, destinationExpiredOf, destinationExpiredText, type DestinationExpired } from './destination-expired'
-import { INSUFFICIENT_FUNDS, shortfallText, type Shortfall } from './shortfall'
+import { INSUFFICIENT_FUNDS, shortfallInText, shortfallText, type Shortfall } from './shortfall'
 import { getSelectedVault, refusalError, refusalFromError, refusalKey, shownVault, vaultQuery } from './shown-vault'
 const refusedVault = (s: { gone?: true }): CreateResult => ({ ok: false, error: refusalError(s) })
 /** The sentence for a refused write that names no payment (a person, a vote, a name); null for any other error. */
@@ -797,20 +797,10 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   if (has('payroll title is longer than')) return t('payroll.errTitleTooLong', { max: PAYROLL_TITLE_MAX })
   if (has('payroll title contains')) return t('payroll.errTitleChars')
 
-  // The engine reports the two figures that decide it. Pass them through: "the vault has X and this
-  // needs Y" is actionable, where a generic "insufficient funds" leaves you guessing by how much -
-  // and the gap is usually the fee, which is exactly the part nobody can compute in their head.
-  // The coordinator's own refusal arrives as `shortfall`, above; this reads them out of a raw engine
-  // error (the local bridge), where nobody has parsed anything yet.
-  const funds = /available_zat"?\s*[:=]\s*(\d+)[\s\S]*?required_zat"?\s*[:=]\s*(\d+)/i.exec(`${error ?? ''} ${detail ?? ''}`)
-    ?? /available:\s*Zatoshis\((\d+)\)[\s\S]*?required:\s*Zatoshis\((\d+)\)/i.exec(`${error ?? ''} ${detail ?? ''}`)
-  if (funds) {
-    const have = Number(funds[1]), need = Number(funds[2])
-    if (Number.isFinite(have) && Number.isFinite(need)) {
-      // Exact, not rounded: the gap between the two is the whole point of the message.
-      return shortfallText(t, { availableZat: have, requiredZat: need, feeIncluded: true })
-    }
-  }
+  // The coordinator's own refusal arrives as `shortfall`, above; this reads the two figures out of a raw
+  // engine error, where nobody has parsed anything yet. The local bridge's refusal carries no figures.
+  const funds = shortfallInText(`${error ?? ''} ${detail ?? ''}`)
+  if (funds) return shortfallText(t, funds)
   if (has('insufficient') || has('saldo')) return t('error.insufficient')
   // A client-side fetch failure surfaces as 'no connection' - match it BEFORE the ceremony
   // rule below, whose bare 'connection' substring would otherwise swallow it.

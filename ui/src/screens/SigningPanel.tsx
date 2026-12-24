@@ -12,6 +12,7 @@ import { decodeBundle } from '../signing'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Dialog, FOCUSABLE } from '../components'
+import { SendError } from '../SendError'
 import { Identicon, memberSeed } from '../avatar'
 import { useI18n, useT, type TFn } from '../i18n'
 import CopyButton from '../CopyButton'
@@ -519,6 +520,8 @@ export default function SigningPanel() {
   const notice = fromSigner.kind === 'notice' && bg.phase !== 'signed' ? fromSigner.text : ''
   const errMsg = refusal || (result && 'error' in result && result.error) || (fromSigner.kind === 'failure' ? bg.error : '') || ''
   const errShown = describeSigningError(errMsg, t)
+  // Only when the send's own failure is what is shown, never beside a device refusal.
+  const errShortfall = !refusal && result && 'error' in result ? result.shortfall : undefined
   // The send's outcome is not known and may never be. This is deliberately NOT an error state: no
   // failure wording, and above all no Retry, because the money may already have moved (#280).
   const unresolved = result && 'unresolved' in result ? result : null
@@ -876,7 +879,7 @@ export default function SigningPanel() {
             </div>
           ) : errMsg ? (
             <div key="error" className="sign-err" tabIndex={-1} ref={errMount}>
-              <div className="hint err" role="alert" id="sign-err-text">{errShown.text}</div>
+              <div className="hint err" role="alert" id="sign-err-text"><SendError text={errShown.text} shortfall={errShortfall} /></div>
               {/* A refusal shows what the device read, so the member can compare it with the
                   proposal as the message asks; and no Try again, because a refusal is not a failed send. */}
               {errShown.kind === 'refusal' && bg.what && <DeviceReading what={bg.what} t={t} isOurs={isOurReceiver} heading={signAgain ? 'signing.readAgainHeading' : 'signing.readRefusedHeading'} />}

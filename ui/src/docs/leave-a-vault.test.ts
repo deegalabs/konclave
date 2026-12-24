@@ -27,9 +27,12 @@ describe('the guide to leaving a vault', () => {
 
   it('reads the gap from the refusal a member actually sees', () => {
     // step 3 tells the member to lower the amount by "Y minus X" from a refusal that names both figures
-    expect(en['error.insufficientExact']).toMatch(/The vault holds \{have\} ZEC and this payment needs \{need\} ZEC/)
-    expect(text('en')).toMatch(/saying the vault holds X and the payment needs Y, lower the amount by Y minus X/)
-    expect(text('pt-BR')).toMatch(/o cofre tem X e o pagamento precisa de Y, diminua o valor em Y menos X/)
+    for (const k of ['error.insufficientReserve', 'error.insufficientExact']) {
+      expect(en[k]).toMatch(/The vault can spend \{have\} ZEC,? and this payment needs \{need\} ZEC/)
+      expect(ptBR[k]).toMatch(/O cofre pode gastar \{have\} ZEC,? e este pagamento (exige uma reserva|precisa) de \{need\} ZEC/)
+    }
+    expect(text('en')).toMatch(/saying the vault can spend X and the payment needs Y, lower the amount by Y minus X/)
+    expect(text('pt-BR')).toMatch(/o cofre pode gastar X e o pagamento exige uma reserva de Y, diminua o valor em Y menos X/)
   })
 
   it('never sends a member back round a loop for a remainder that cannot leave', () => {

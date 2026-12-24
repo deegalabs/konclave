@@ -14,7 +14,7 @@ import type { TFn } from './i18n'
 import { epochMessage, humanError, netState, tooLargeText } from './api'
 import { interpolate } from './i18n'
 import { destinationExpiredText } from './destination-expired'
-import { shortfallText } from './shortfall'
+import { shortfallInText, shortfallText, type Shortfall } from './shortfall'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
 
@@ -86,7 +86,8 @@ export type PanelStep =
   | { do: 'unknown'; why: 'lost' | 'held' | 'broadcast'; txid?: string }
   /** Not started: the coordinator was busy. Signatures kept, no withdrawal, send again offered. */
   | { do: 'busy' }
-  | { do: 'fail'; text: string; raw?: string }
+  /** `shortfall`: the figures `text` names, so the panel can draw the vault's under the veil. */
+  | { do: 'fail'; text: string; raw?: string; shortfall?: Shortfall }
 
 /** A step the panel shows: every one but `resolve`, which asks the record first. */
 export type ShownStep = Exclude<PanelStep, { do: 'resolve' }>
@@ -113,8 +114,10 @@ export function panelStep(end: ReplyEnd, t: TFn, lines: number): PanelStep {
   // #1053: an address that expired after the approval. Nothing was published; a new proposal with a
   // current address is the way on, which the words say.
   if (end.expired) return { do: 'fail', text: destinationExpiredText(t, end.expired, lines), raw: end.raw }
-  // #1016: not enough to pay it any more. Nothing was published; the words carry both figures.
-  if (end.shortfall) return { do: 'fail', text: shortfallText(t, end.shortfall), raw: end.raw }
+  // #1016: not enough to pay it any more, by the coordinator's check or found while building. Nothing
+  // was published; the words carry both figures.
+  const shortfall = end.shortfall ?? shortfallInText(end.raw)
+  if (shortfall) return { do: 'fail', text: shortfallText(t, shortfall), raw: end.raw, shortfall }
   // Through humanError, so the money path never shows a binary path and a Rust struct.
   return { do: 'fail', text: humanError(t, end.raw), raw: end.raw }
 }
@@ -158,7 +161,7 @@ export function applyPlan(step: ShownStep, refusing: boolean): ApplyPlan {
   if (step.do === 'sent') return { endAs, result, toast: { kind: 'ok', key: 'toast.sent' }, withdraw: null }
   if (step.do === 'busy') return { endAs, result, toast: { kind: 'warn', key: 'signing.busy' }, withdraw: null }
   if (step.do === 'fail') {
-    return { endAs, result, toast: refusing ? null : { kind: 'err', text: step.text }, withdraw: withdraw ? (step.raw ?? step.text) : null }
+    return { endAs, result, toast: refusing ? null : step.shortfall ? { kind: 'err', key: 'toast.sendShort' } : { kind: 'err', text: step.text }, withdraw: withdraw ? (step.raw ?? step.text) : null }
   }
   return { endAs, result, toast: { kind: 'warn', key: 'toast.sendUnresolved' }, withdraw: null }
 }
@@ -166,7 +169,7 @@ export function applyPlan(step: ShownStep, refusing: boolean): ApplyPlan {
 /** What the panel shows for a step that is not `resolve` (the caller asks the record for that one). */
 export function stepResult(step: ShownStep): PanelResult {
   if (step.do === 'sent') return { txid: step.txid }
-  if (step.do === 'fail') return { error: step.text }
+  if (step.do === 'fail') return step.shortfall ? { error: step.text, shortfall: step.shortfall } : { error: step.text }
   if (step.do === 'busy') return { busy: true }
   return { unresolved: step.why, ...(step.txid ? { txid: step.txid } : {}) }
 }
@@ -220,8 +223,8 @@ export function netReplyText(end: ReplyEnd, lines: number): { pt: string; en: st
     const from = (d: Record<string, string>): TFn => (k, vars) => interpolate(d[k] ?? k, vars)
     return { pt: destinationExpiredText(from(ptBR), e, lines), en: destinationExpiredText(from(en), e, lines), stop: true }
   }
-  if (end.why === 'error' && end.shortfall) {
-    const s = end.shortfall
+  const s = end.why === 'error' ? end.shortfall ?? shortfallInText(end.raw) : undefined
+  if (s) {
     const from = (d: Record<string, string>): TFn => (k, vars) => interpolate(d[k] ?? k, vars)
     return { pt: shortfallText(from(ptBR), s), en: shortfallText(from(en), s), stop: true }
   }

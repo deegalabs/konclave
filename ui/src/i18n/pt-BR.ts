@@ -35,7 +35,7 @@ export const ptBR: Record<string, string> = {
   'expiry.days': 'expira em {d}d',
 
   // human errors (humanError)
-  'error.insufficientExact': 'O cofre tem {have} ZEC e este pagamento precisa de {need} ZEC (valor + taxa da rede). Reduza os valores ou adicione fundos.',
+  'error.insufficientExact': 'O cofre pode gastar {have} ZEC e este pagamento precisa de {need} ZEC (valor + taxa da rede). Reduza os valores ou adicione fundos.',
   'toast.approved': 'Sua aprovação foi registrada.',
   'toast.refused': 'Sua recusa foi registrada.',
   'toast.sent': 'Enviado. O pagamento está na rede.',
@@ -53,6 +53,7 @@ export const ptBR: Record<string, string> = {
   'toast.vaultImported': 'Cofre importado neste aparelho: {name}.',
   'toast.vaultRemoved': 'Cofre removido deste aparelho: {name}.',
   'toast.copyFailed': 'Não deu para copiar. Selecione o texto e copie à mão.',
+  'error.insufficientReserve': 'O cofre pode gastar {have} ZEC, e este pagamento exige uma reserva de {need} ZEC. Reduza o valor ou adicione fundos. A reserva conta a taxa da rede pela maior das duas tarifas, para que uma mudança de tarifa não barre um pagamento já aprovado. A taxa cobrada pode ser menor.',
   'error.insufficientBeforeFee': 'O cofre pode gastar {have} ZEC e este pagamento pede {need} ZEC, sem contar a taxa da rede. Reduza os valores ou adicione fundos.',
   'error.insufficient': 'Saldo insuficiente no cofre para este valor (somando a taxa de rede).',
   'error.sendUnclear': 'O app perdeu o contato com o cofre durante o envio. O pagamento pode ter chegado à rede; confira o histórico do cofre antes de enviar de novo.',
@@ -1187,6 +1188,7 @@ export const ptBR: Record<string, string> = {
   'signing.confirmSend': 'Enviar {amt} ZEC',
   'signing.confirmChanged': 'As assinaturas deste pagamento mudaram enquanto isto estava aberto, então a confirmação foi fechada. Leia de novo antes de continuar.',
   'signing.close': 'Fechar',
+  'signing.balanceLabel': 'O que o cofre pode gastar',
   'signing.failed': 'Não foi possível enviar: {reason}',
   'signing.signAct': 'Assinar com minha parte',
   'signing.signAndSend': 'Assinar e enviar',
@@ -1268,6 +1270,7 @@ export const ptBR: Record<string, string> = {
   'signing.heldNote': 'O coordenador informa que este pagamento pode já ter sido enviado e ainda não consegue confirmar. Confira o livro antes que alguém assine de novo. Não assine de novo nem faça um pagamento substituto enquanto isso: ele poderia ser pago duas vezes. Esta tela mostra o pagamento como enviado quando ele for confirmado.',
   'signing.broadcastNote': 'O coordenador transmitiu este pagamento e recebeu um erro de volta, então ele pode ou não estar na rede. Procure a transação abaixo no livro ou num explorador antes que alguém assine de novo. Não assine de novo nem faça um pagamento substituto enquanto isso: ele poderia ser pago duas vezes.',
   'signing.openLedger': 'Abrir o livro',
+  'toast.sendShort': 'Não enviado. O cofre não cobre este pagamento.',
   'toast.sendUnresolved': 'Envio sem resposta. Confira antes de tentar de novo.',
   'signing.errUnreachable': 'não foi possível falar com o coordenador',
   'signing.errNoLongerSendable': 'a proposta está {state}, e o coordenador não a envia mais',

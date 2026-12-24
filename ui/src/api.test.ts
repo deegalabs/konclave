@@ -198,7 +198,7 @@ describe('humanError - the helper 422 and the raw engine error say the same thin
 
   it('reads the helper refusal', () => {
     expect(humanError(t, 'insufficient funds',
-      '{"available_zat":20000,"required_zat":24000,"short_zat":4000}')).toBe('have 0.0002 need 0.00024')
+      undefined, undefined, undefined, { availableZat: 20_000, requiredZat: 24_000 })).toBe('have 0.0002 need 0.00024')
   })
 
   it('still reads the raw engine error', () => {

@@ -143,7 +143,7 @@ export function readReply(r: SendReply): ReplyEnd {
  *  for). */
 export type PanelResult =
   | { txid: string | null }
-  | { error: string }
+  | { error: string; shortfall?: Shortfall }
   | { unresolved: 'lost' | 'held' | 'broadcast'; txid?: string }
   /** A send the coordinator was too busy to start: signatures kept, send again offered. */
   | { busy: true }
