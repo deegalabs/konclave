@@ -12546,9 +12546,12 @@ mod tests {
             production
                 .into_iter()
                 .filter(|l| !l.trim_start().starts_with("//"))
-                .filter(|l| !l.contains("fn register_vault"))
+                .filter(|l| !l.contains("fn register_vault") && !l.contains("fn register_and_pin"))
                 .map(|l| {
-                    l.matches("register_vault(").count() + l.matches("register_vault_if(").count()
+                    ["register_vault(", "register_vault_if(", "register_and_pin("]
+                        .iter()
+                        .map(|call| l.matches(call).count())
+                        .sum::<usize>()
                 })
                 .sum()
         }
@@ -12568,7 +12571,8 @@ mod tests {
         found.sort();
         assert_eq!(
             found,
-            // helper.rs: `register_vault_if`, the door the other two come through.
+            // helper.rs: `register_vault_if`, which main.rs calls. seat_registry.rs:
+            // `register_and_pin_if`, which asks `creation_refused` itself.
             vec![
                 ("helper.rs".to_string(), 1),
                 ("main.rs".to_string(), 1),

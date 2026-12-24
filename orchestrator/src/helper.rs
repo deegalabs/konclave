@@ -3145,7 +3145,8 @@ pub fn register_vault(
 }
 
 /// [`register_vault`] for a caller that may not be allowed to create: the question is asked here,
-/// beside the creation, and both writers of the coordinator come through this function.
+/// beside the creation. The coordinator's other writer, `register_and_pin_if`, asks the same question
+/// (`creation_refused`) itself before it counts or writes anything.
 #[allow(clippy::too_many_arguments)]
 pub fn register_vault_if(
     may_create: bool,
