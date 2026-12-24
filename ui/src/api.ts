@@ -31,7 +31,7 @@ import {
   type WalletTx,
   type Proposal as NetProposal,
 } from './helper'
-import { fmtZecExact, zatToZec, parseZecToZat } from './format'
+import { zatToZec, parseZecToZat } from './format'
 import type { FailureCode } from './background-session'
 import { listVaults, updateVaultMeta, recordChangeReceiver, vaultIsFinished } from './storage'
 import { readLocal, updateLocal, discardUnreadable, REFUSE, whileKept } from './vault-local'
@@ -198,6 +198,7 @@ function postHeaders(): Record<string, string> {
 export { setSelectedVault, getSelectedVault, clearSelectedVault, shownVault, vaultQuery } from './shown-vault'
 import { destinationCode, destinationRefusalKey, isRefusalCode, type AddressRefusal } from './destination'
 import { DESTINATION_EXPIRED, destinationExpiredOf, destinationExpiredText, type DestinationExpired } from './destination-expired'
+import { INSUFFICIENT_FUNDS, shortfallText, type Shortfall } from './shortfall'
 import { getSelectedVault, refusalError, refusalFromError, refusalKey, shownVault, vaultQuery } from './shown-vault'
 const refusedVault = (s: { gone?: true }): CreateResult => ({ ok: false, error: refusalError(s) })
 /** The sentence for a refused write that names no payment (a person, a vote, a name); null for any other error. */
@@ -481,7 +482,7 @@ export type NewProposal = {
 
 export type CreateResult =
   | { ok: true; proposal: Proposal }
-  | { ok: false; error: string; detail?: string; tooLarge?: TooLarge; expired?: DestinationExpired }
+  | { ok: false; error: string; detail?: string; tooLarge?: TooLarge; expired?: DestinationExpired; shortfall?: Shortfall }
 
 /** POST a new payment proposal. Returns a typed success or a readable error. */
 /** The #288 proof for a governance write, when this device can make one.
@@ -588,6 +589,8 @@ export function proposalFailure(f: HelperPostFailure | null): CreateResult & { o
   if (f?.tooLarge) return { ok: false, error: f.error ?? TOO_MANY_ACTIONS, tooLarge: f.tooLarge }
   // #1053: the library refused an address for its expiry. Worded from which way and which line.
   if (f?.expired) return { ok: false, error: DESTINATION_EXPIRED, detail: f.error, expired: f.expired }
+  // #1016: the vault cannot fund it. Both figures travel with it, since the message is made of them.
+  if (f?.shortfall) return { ok: false, error: f.error ?? INSUFFICIENT_FUNDS, shortfall: f.shortfall }
   // #1187: a refused destination travels as its case, which `humanError` words by code. The
   // coordinator's sentence stays as the detail.
   if (f?.reason && isDestinationReason(f.reason)) return { ok: false, error: f.reason, detail: f.error }
@@ -764,7 +767,7 @@ export interface ExpiredRefusal {
   labelOf?: (line: number) => string | undefined
 }
 
-export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: TooLarge, expired?: ExpiredRefusal): string {
+export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: TooLarge, expired?: ExpiredRefusal, shortfall?: Shortfall): string {
   // Before every rule that reads the detail: a real send with no answer has its own wording.
   if (error === SEND_UNCLEAR) return t('error.sendUnclear')
   // #821. Before every rule that reads text: the counts are the message, and its detail must never be
@@ -773,6 +776,8 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   // #1053. Before every rule that reads text: which way the address expired, and on which line.
   if (expired) return destinationExpiredText(t, expired.refusal, expired.lines, expired.labelOf)
   if (error === DESTINATION_EXPIRED) return t('error.destinationExpired')
+  // #1016. Before every rule that reads text: what the vault has and what this needs.
+  if (shortfall) return shortfallText(t, shortfall)
   const refused = refusalFromError(error)
   if (refused) return t(refusalKey(refused, 'payment'))
   // #1187: a refused destination, by the seal's code, before any rule that reads text. A valid
@@ -795,16 +800,15 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   // The engine reports the two figures that decide it. Pass them through: "the vault has X and this
   // needs Y" is actionable, where a generic "insufficient funds" leaves you guessing by how much -
   // and the gap is usually the fee, which is exactly the part nobody can compute in their head.
-  // The helper now refuses an unfundable proposal up front (422) with the figures already parsed,
-  // so prefer those; the regex below still reads them out of a raw engine error further down the
-  // path, where nobody has parsed anything yet.
+  // The coordinator's own refusal arrives as `shortfall`, above; this reads them out of a raw engine
+  // error (the local bridge), where nobody has parsed anything yet.
   const funds = /available_zat"?\s*[:=]\s*(\d+)[\s\S]*?required_zat"?\s*[:=]\s*(\d+)/i.exec(`${error ?? ''} ${detail ?? ''}`)
     ?? /available:\s*Zatoshis\((\d+)\)[\s\S]*?required:\s*Zatoshis\((\d+)\)/i.exec(`${error ?? ''} ${detail ?? ''}`)
   if (funds) {
     const have = Number(funds[1]), need = Number(funds[2])
     if (Number.isFinite(have) && Number.isFinite(need)) {
       // Exact, not rounded: the gap between the two is the whole point of the message.
-      return t('error.insufficientExact', { have: fmtZecExact(have / 1e8), need: fmtZecExact(need / 1e8) })
+      return shortfallText(t, { availableZat: have, requiredZat: need, feeIncluded: true })
     }
   }
   if (has('insufficient') || has('saldo')) return t('error.insufficient')

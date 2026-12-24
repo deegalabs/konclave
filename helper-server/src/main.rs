@@ -970,19 +970,7 @@ fn refuse_if_unfunded(
     if let Ok(b) = vault_balance(cfg, reg) {
         let spendable = b.shielded_spendable_zat;
         if wanted > spendable {
-            return Ok(Some(resp(
-                422,
-                json!({
-                    "error": "insufficient funds",
-                    "available_zat": spendable,
-                    "required_zat": wanted,
-                    "short_zat": wanted.saturating_sub(spendable),
-                    "detail": format!(
-                        "the vault can spend {spendable} zatoshi and this asks for {wanted}, before any network fee"
-                    ),
-                })
-                .to_string(),
-            )));
+            return Ok(Some(insufficient_funds_resp(spendable, wanted, false)));
         }
     }
 
@@ -1051,20 +1039,32 @@ fn funding_answer(f: Funding, plan: &SpendPlan) -> Option<Resp> {
             Funding::Short {
                 available,
                 required,
-            } => Some(resp(
-                422,
-                json!({
-                    "error": "insufficient funds",
-                    "available_zat": available,
-                    "required_zat": required,
-                    "short_zat": required.saturating_sub(available),
-                    "detail": format!(
-                        "the vault holds {available} zatoshi and this needs {required} (amount plus the network fee)"
-                    ),
-                })
-                .to_string(),
-            )),
+            } => Some(insufficient_funds_resp(available, required, true)),
     }
+}
+
+/// The answer to a payment or payroll the vault cannot fund, with the two figures the app words it from
+/// (#1016). `fee_included` is false when the amount alone is above the balance, so `required` is that
+/// amount and the fee was never asked. The app reads the code and the fields from here in a test
+/// (`ui/src/shortfall.test.ts`), so the two cannot drift apart.
+fn insufficient_funds_resp(available: u64, required: u64, fee_included: bool) -> Resp {
+    let detail = if fee_included {
+        format!("the vault holds {available} zatoshi and this needs {required} (amount plus the network fee)")
+    } else {
+        format!("the vault can spend {available} zatoshi and this asks for {required}, before any network fee")
+    };
+    resp(
+        422,
+        json!({
+            "error": "insufficient funds",
+            "available_zat": available,
+            "required_zat": required,
+            "short_zat": required.saturating_sub(available),
+            "fee_included": fee_included,
+            "detail": detail,
+        })
+        .to_string(),
+    )
 }
 
 /// The code of the size refusal (#821). The app matches it exactly, and reads it from here in a test
@@ -3794,7 +3794,20 @@ mod tests {
         )
         .expect("refused");
         assert_eq!(r.status, 422);
-        assert_eq!(body(r)["short_zat"].as_u64(), Some(2));
+        let b = body(r);
+        assert_eq!(
+            (
+                b["available_zat"].as_u64(),
+                b["required_zat"].as_u64(),
+                b["short_zat"].as_u64(),
+                b["fee_included"].as_bool()
+            ),
+            (Some(1), Some(3), Some(2), Some(true))
+        );
+        // The amount alone is above the balance: the figure asked for does not count a fee.
+        let b = body(insufficient_funds_resp(1, 3, false));
+        assert_eq!(b["fee_included"].as_bool(), Some(false));
+        assert_eq!(b["required_zat"].as_u64(), Some(3));
     }
 
     /// #1053. An address the wallet library refused for its expiry is one refusal, at creation and

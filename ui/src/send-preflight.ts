@@ -14,6 +14,7 @@ import type { TFn } from './i18n'
 import { epochMessage, humanError, netState, tooLargeText } from './api'
 import { interpolate } from './i18n'
 import { destinationExpiredText } from './destination-expired'
+import { shortfallText } from './shortfall'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
 
@@ -112,6 +113,8 @@ export function panelStep(end: ReplyEnd, t: TFn, lines: number): PanelStep {
   // #1053: an address that expired after the approval. Nothing was published; a new proposal with a
   // current address is the way on, which the words say.
   if (end.expired) return { do: 'fail', text: destinationExpiredText(t, end.expired, lines), raw: end.raw }
+  // #1016: not enough to pay it any more. Nothing was published; the words carry both figures.
+  if (end.shortfall) return { do: 'fail', text: shortfallText(t, end.shortfall), raw: end.raw }
   // Through humanError, so the money path never shows a binary path and a Rust struct.
   return { do: 'fail', text: humanError(t, end.raw), raw: end.raw }
 }
@@ -216,6 +219,11 @@ export function netReplyText(end: ReplyEnd, lines: number): { pt: string; en: st
     const e = end.expired
     const from = (d: Record<string, string>): TFn => (k, vars) => interpolate(d[k] ?? k, vars)
     return { pt: destinationExpiredText(from(ptBR), e, lines), en: destinationExpiredText(from(en), e, lines), stop: true }
+  }
+  if (end.why === 'error' && end.shortfall) {
+    const s = end.shortfall
+    const from = (d: Record<string, string>): TFn => (k, vars) => interpolate(d[k] ?? k, vars)
+    return { pt: shortfallText(from(ptBR), s), en: shortfallText(from(en), s), stop: true }
   }
   const raw = end.why === 'not-sendable' ? `${end.raw} (${end.state})` : end.raw
   return { pt: `Falha ao executar: ${raw}`, en: `Execute failed: ${raw}`, stop: true }

@@ -53,6 +53,7 @@ export const en: Record<string, string> = {
   'toast.vaultImported': '{name} imported on this device.',
   'toast.vaultRemoved': '{name} removed from this device.',
   'toast.copyFailed': 'Could not copy. Select the text and copy it by hand.',
+  'error.insufficientBeforeFee': 'The vault can spend {have} ZEC and this payment asks for {need} ZEC, before the network fee. Lower the amounts or add funds.',
   'error.insufficient': 'The vault does not have enough balance for this amount (including the network fee).',
   'error.sendUnclear': 'The app lost contact with the vault while sending. The payment may have reached the network; check the vault\'s history before you send it again.',
   'error.ceremony': 'The send could not be completed. Check your connection and try again in a moment; nothing was sent.',
