@@ -1,5 +1,5 @@
 - **A valid address the vault cannot pay is refused by name, never as "invalid".** The coordinator and
-  the desktop's local bridge now read one verdict on a destination. A newer unified address (`zu1`,
+  the local bridge (`konclave serve`) now read one verdict on a destination. A newer unified address (`zu1`,
   `tu1`) with an Orchard receiver is accepted; the bridge used to call it unrecognized. A TEX address
   is refused as a TEX address; the bridge used to count it as payable. A Sapling-only address,
   an address of another network and a Sprout address are each refused with their own reason, and the

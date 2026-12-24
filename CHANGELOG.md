@@ -180,7 +180,7 @@ explicitly accepted.
 ### Known limits
 
 - **With a list of light-client servers, the coordinator can stay on, or move to, a server that still answers but has stopped following the chain.** It leaves such a server only when at least three others answer within 20 blocks of the median of the answers. In a list of five, three such servers that stop together move it onto one of them, and fewer are enough while other servers do not answer: two stopped and one down, or one stopped and two down, keep it on a stopped server it is using. In a list of four, two that stop together already keep it on the server it is on, even when that is one of them. The coordinator still leaves a server that stops answering altogether, but not always for a live one: if the server in use stops answering while two others have stopped and at most one other still answers, it moves to one that stopped (in a list of five, two stopped and one more down; in a list of four, two stopped). Until the stopped servers catch up or are taken off the list (a restart of the coordinator), the vaults' balances and histories stop advancing, and a payment sent in that time may not be mined. The health answer does not mark this as a failure, and may mark the live server as not ok: compare each server's `height_lag` instead. The more of the list one operator runs, the more one problem on that operator's side can do it.
-- **Vaults created with the current key derivation are not recoverable under ZIP 2005 (quantum recoverability).** New vaults will use the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, once hybrid post-quantum sealing is in (#643) and the spend authorization for these keys is settled upstream. The derivation is decided, and no vault uses it yet. With it every member holds `qsk`, and ZIP 2005 notes that a quantum adversary may be able to steal the funds with only `qsk`; whether spends from these keys keep the threshold is not settled. Making an existing vault's funds recoverable will mean moving them to a vault created with that derivation; there is no automatic migration (#737).
+- **Vaults created with the current key derivation are not recoverable under ZIP 2005 (quantum recoverability).** Amended on 24 December 2026: this entry said that new vaults would use the `use_qsk = true` derivation and that moving funds to such a vault would make them recoverable. Both statements are withdrawn: no Konclave vault should be expected to be recoverable, and moving funds to another one does not change that (#737).
 
 ## [0.26.0] 2026-11-30
 
@@ -406,8 +406,9 @@ explicitly accepted.
   it to refuse). This narrows the 0.21.0 limit "CI does not enforce the dependency supply-chain
   settings".
 - **A vault that holds any of its funds in the older Orchard pool does not fully benefit from the
-  change to how payments choose notes** (Security, above). Moving those funds to the current pool,
-  with one or more payments to a new vault, is the remedy until a later release covers it.
+  change to how payments choose notes** (Security, above). Amended on 24 December 2026: this entry
+  gave payments to a new vault as the remedy. That advice is withdrawn. Move the funds out of the
+  vault, with a normal payment its members approve and sign, to a regular Ironwood account.
 - **A device's record of what it signed stays on that device.** A member who signs for the same seat
   on another device (a backup restored there included), in another browser or a private window, or
   after clearing the browser's storage is not warned there that the seat already signed that payment,
