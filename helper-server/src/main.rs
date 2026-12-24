@@ -3809,6 +3809,17 @@ mod tests {
                     Some("not_counted")
                 )
             );
+            let detail = b["detail"].as_str().unwrap();
+            assert!(detail.contains("before any network fee"), "{detail}");
+        }
+        // The whole balance is not above the balance: that one is the funding check's to answer.
+        let whole = SpendPlan::Payment {
+            to: "utest1x".into(),
+            value_zat: 49_000,
+            memo: None,
+        };
+        if let Ok(Some(r)) = refuse_if_unfunded(&c, &reg, &whole) {
+            assert!(!r.body.contains("not_counted"), "{}", r.body);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

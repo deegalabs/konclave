@@ -160,6 +160,7 @@ describe('the figures are read strictly', () => {
       { ...short, required_zat: 50_000.5 },
       { ...short, required_zat: undefined },
       { ...short, required_zat: 49_000 },
+      { ...short, required_zat: 2 ** 53 },
     ]) expect(shortfallOf(bad), JSON.stringify(bad)).toBeUndefined()
   })
 })
