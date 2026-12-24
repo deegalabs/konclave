@@ -120,8 +120,8 @@ describe('an outdated client says so, before it starts and if it is refused', ()
     }
     const EN = en['registration.creationClosed'] ?? ''
     const PT = ptBR['registration.creationClosed'] ?? ''
-    says(EN, ['updating the app will not change that', 'Do not send funds', 'do not delete it', 'do not delete your backup', 'security@deegalabs.com', 'ask the other members'])
-    says(PT, ['atualizar o app não muda isso', 'Não envie fundos', 'não o exclua', 'não apague o seu backup', 'security@deegalabs.com', 'pergunte aos outros membros'])
+    says(EN, ['updating the app will not change that', 'Do not send funds', 'do not delete it', 'do not delete your backup', 'security@deegalabs.com', 'ask the other members', 'If your group uses the coordinator we run'])
+    says(PT, ['atualizar o app não muda isso', 'Não envie fundos', 'não o exclua', 'não apague o seu backup', 'security@deegalabs.com', 'pergunte aos outros membros', 'Se o seu grupo usa o coordenador que nós operamos'])
     expect(EN.match(/delete/g)).toHaveLength(2)
     expect(PT.match(/exclu|apag/g)).toHaveLength(2)
   })
