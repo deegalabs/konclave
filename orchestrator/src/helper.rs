@@ -2922,7 +2922,7 @@ pub fn creation_refused(vaults_dir: &Path, group_key: &str) -> Option<RegisterEr
         group_key,
         "registration refused: records are in place with no registration; they are not touched (docs/RECOVERY.md, I)",
     );
-    Some(RegisterError::CleanupFailed)
+    Some(RegisterError::RecordsUnreadable)
 }
 
 /// Whether this vault's directory is absent, or holds nothing but what a first registration that
@@ -3144,8 +3144,8 @@ pub fn register_vault(
     )
 }
 
-/// [`register_vault`] for a caller that may not be allowed to create. The question is asked here,
-/// beside the creation itself, so no path reaches the engine without it.
+/// [`register_vault`] for a caller that may not be allowed to create: the question is asked here,
+/// beside the creation, and both writers of the coordinator come through this function.
 #[allow(clippy::too_many_arguments)]
 pub fn register_vault_if(
     may_create: bool,
@@ -3391,6 +3391,9 @@ pub enum RegisterError {
     /// be set aside, three earlier attempts' leftovers are in place, or a wallet directory or an
     /// unreadable registration is there that is not this call's to touch.
     CleanupFailed,
+    /// This coordinator creates no vaults, and what it holds of this one has no registration to go
+    /// on with. Nothing was changed; an operator has to look.
+    RecordsUnreadable,
     /// The registration would create a vault, and this coordinator creates none.
     CreationClosed,
 }
@@ -3409,6 +3412,10 @@ pub const NOT_PERSISTED_TEXT: &str = "the vault could not be registered because 
 /// What a registration that would create a vault is told by a coordinator that creates none.
 pub const CREATION_CLOSED_TEXT: &str = "this coordinator creates no new vaults";
 
+/// What a member is told of a vault whose records are not enough to answer from.
+pub const RECORDS_UNREADABLE_TEXT: &str =
+    "this vault's records cannot be read; nothing was changed";
+
 /// What a person is told when an operator has to act before another attempt can work.
 pub const CLEANUP_FAILED_TEXT: &str =
     "the vault could not be registered; the coordinator needs its operator before another attempt";
@@ -3419,6 +3426,7 @@ impl std::fmt::Display for RegisterError {
             RegisterError::Engine(e) | RegisterError::AddressMismatch(e) => write!(f, "{e}"),
             RegisterError::NotPersisted(_) => f.write_str(NOT_PERSISTED_TEXT),
             RegisterError::CleanupFailed => f.write_str(CLEANUP_FAILED_TEXT),
+            RegisterError::RecordsUnreadable => f.write_str(RECORDS_UNREADABLE_TEXT),
             RegisterError::CreationClosed => f.write_str(CREATION_CLOSED_TEXT),
         }
     }

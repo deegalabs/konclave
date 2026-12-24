@@ -2490,7 +2490,7 @@ fn refused_creation(state: &HelperState, cfg: &HelperConfig, group_key: &str) ->
                 "vault {}: registration refused: it is served from memory and its directory is not on the volume (docs/RECOVERY.md, I)",
                 orchestrator::helper::short_id(group_key)
             );
-            RegisterError::CleanupFailed
+            RegisterError::RecordsUnreadable
         }
         RegisterError::CreationClosed => {
             eprintln!("registration: refused, creation is closed");
@@ -2544,9 +2544,9 @@ fn registration_log_line(cp: Option<u32>, known: bool) -> String {
 /// `registration_cleanup_failed` is for every case where an operator has to act before another
 /// attempt can work (docs/RECOVERY.md, I): what a failed attempt left could not be set aside, three
 /// earlier leftovers are in place, or a wallet directory or an unreadable registration is there
-/// that is not this request's to touch. Nothing was derived in the last two. While creation is closed
-/// it is also the answer for a vault with records and no registration, and for one served from
-/// memory whose directory is gone (`refused_creation`).
+/// that is not this request's to touch. Nothing was derived in the last two.
+/// While creation is closed, a vault with records and no registration, and one served from memory
+/// whose directory is gone, are `vault_unreadable`: released apps know that code and its sentence.
 fn registration_failure(e: &RegisterError) -> Resp {
     match e {
         RegisterError::Engine(_) => resp(502, json!({ "error": e.to_string() }).to_string()),
@@ -2559,6 +2559,7 @@ fn registration_failure(e: &RegisterError) -> Resp {
             503,
             json!({ "error": e.to_string(), "code": "registration_cleanup_failed" }).to_string(),
         ),
+        RegisterError::RecordsUnreadable => coded(503, "vault_unreadable", &e.to_string()),
         RegisterError::CreationClosed => creation_closed_refusal(),
     }
 }
@@ -2646,7 +2647,7 @@ where
 /// decides: a second, looser parse counted bodies the handler goes on to refuse for free, so
 /// anyone behind the same address could spend another group's allowance with garbage.
 const VAULT_CLOSED_TEXT: &str = "this vault has not finished being created";
-const VAULT_UNREADABLE_TEXT: &str = "this vault's records cannot be read; nothing was changed";
+const VAULT_UNREADABLE_TEXT: &str = orchestrator::helper::RECORDS_UNREADABLE_TEXT;
 
 /// A read refused: a protocol-3 vault says closed or unreadable as such, and an older one keeps the
 /// sentence it always had.
@@ -12527,10 +12528,23 @@ mod tests {
     fn register_vault_has_one_production_caller() {
         fn production_calls(path: &std::path::Path) -> usize {
             let text = std::fs::read_to_string(path).expect("source file");
-            // Everything above the test module: other `#[cfg(test)]` items sit in the production half.
-            let production = text.split("\n#[cfg(test)]\nmod ").next().unwrap();
+            // Without its top-level test modules, each from `#[cfg(test)]` + `mod x {` to the closing
+            // brace in column 0. Production code goes on after some of them.
+            let mut production = Vec::new();
+            let mut lines = text.lines().peekable();
+            while let Some(line) = lines.next() {
+                if line == "#[cfg(test)]" && lines.peek().is_some_and(|n| n.starts_with("mod ")) {
+                    for l in lines.by_ref() {
+                        if l == "}" {
+                            break;
+                        }
+                    }
+                } else {
+                    production.push(line);
+                }
+            }
             production
-                .lines()
+                .into_iter()
                 .filter(|l| !l.trim_start().starts_with("//"))
                 .filter(|l| !l.contains("fn register_vault"))
                 .map(|l| {
@@ -12554,7 +12568,9 @@ mod tests {
         found.sort();
         assert_eq!(
             found,
+            // helper.rs: `register_vault_if`, the door the other two come through.
             vec![
+                ("helper.rs".to_string(), 1),
                 ("main.rs".to_string(), 1),
                 ("seat_registry.rs".to_string(), 1)
             ],
@@ -13658,7 +13674,7 @@ mod tests {
                     post(&st, &c, &two_proofs(&v)),
                 ] {
                     assert_eq!(r.status, 503, "{}", r.body);
-                    assert_eq!(code(&r), "registration_cleanup_failed");
+                    assert_eq!(code(&r), "vault_unreadable");
                 }
                 // After a restart nothing here tells it from a vault that never existed.
                 let restarted = HelperState::new();
@@ -13696,8 +13712,18 @@ mod tests {
                 let ask = || Door::new().post(&st, &c, "/api/vault", &two_proofs(&v));
                 let shut = with_creation_closed(ask);
                 assert_eq!(shut.status, 503, "{name}: {}", shut.body);
+                let held = std::fs::read_dir(c.vaults_dir.join(&id)).unwrap().count();
+                assert_eq!(held, 1, "{name}: something was written");
                 let open = ask();
-                assert_eq!((shut.status, shut.body), (open.status, open.body), "{name}");
+                assert_eq!(open.status, 503, "{name}: {}", open.body);
+                assert_eq!(code(&shut), "vault_unreadable", "{name}");
+                // A record that cannot be read is answered as it is with creation open. A wallet with
+                // no record is not: open answers the operator's code, which no released app words.
+                if damage == "registration.json" {
+                    assert_eq!(shut.body, open.body, "{name}");
+                } else {
+                    assert_eq!(code(&open), "registration_cleanup_failed", "{name}");
+                }
             }
         }
 
@@ -13842,7 +13868,7 @@ mod tests {
                 std::fs::write(&at, "{}").unwrap();
                 let r = ask(&c);
                 assert_eq!(r.status, 503, "{left}: {}", r.body);
-                assert_eq!(code(&r), "registration_cleanup_failed", "{left}");
+                assert_eq!(code(&r), "vault_unreadable", "{left}");
                 let held = std::fs::read_dir(c.vaults_dir.join(&id)).unwrap().count();
                 assert_eq!(held, 1, "{left}: something was written");
             }
