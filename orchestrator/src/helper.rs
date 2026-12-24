@@ -2902,6 +2902,50 @@ pub fn stored_registration(vaults_dir: &Path, group_key: &str) -> StoredRegistra
     }
 }
 
+/// Why a coordinator that creates no vault does not register this key, or `None` when a registration
+/// is in place, readable or not: that vault exists, and it keeps the answer it has.
+///
+/// "Creation is closed" is said only of a key this volume holds nothing of. Anything else it finds
+/// with no registration beside it (a wallet, a pin, device keys, proposals) is what is left of a
+/// vault, and a member of it is not told that it cannot be finished: that one is the operator's.
+pub fn creation_refused(vaults_dir: &Path, group_key: &str) -> Option<RegisterError> {
+    if !matches!(
+        stored_registration(vaults_dir, group_key),
+        StoredRegistration::Absent
+    ) {
+        return None;
+    }
+    if holds_only_failed_attempts(vaults_dir, group_key) {
+        return Some(RegisterError::CreationClosed);
+    }
+    log_vault(
+        group_key,
+        "registration refused: records are in place with no registration; they are not touched (docs/RECOVERY.md, I)",
+    );
+    Some(RegisterError::RecordsUnreadable)
+}
+
+/// Whether this vault's directory is absent, or holds nothing but what a first registration that
+/// failed leaves: wallet directories set aside, and the key file in its closed form. A directory that
+/// cannot be listed is not known to be empty.
+fn holds_only_failed_attempts(vaults_dir: &Path, group_key: &str) -> bool {
+    let entries = match std::fs::read_dir(vaults_dir.join(group_key)) {
+        Ok(entries) => entries,
+        Err(e) => return e.kind() == std::io::ErrorKind::NotFound,
+    };
+    let key_file = read_key_path(vaults_dir, group_key);
+    entries.into_iter().all(|entry| {
+        entry.is_ok_and(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with(UNPERSISTED_PREFIX)
+                // The closed form belongs to the pinned protocols, from 3 on.
+                || (e.path() == key_file
+                    && state_with_protocol(vaults_dir, group_key, Some(3)) == ReadKey::Closed)
+        })
+    })
+}
+
 /// Load a single persisted registration if present (used to make [`register_vault`] idempotent and
 /// its address stable across restarts). Returns `None` when the file is absent or unreadable; a
 /// caller that has to tell those apart asks [`stored_registration`].
@@ -3098,6 +3142,28 @@ pub fn register_vault(
         write_synced,
         |from, to| std::fs::rename(from, to),
     )
+}
+
+/// [`register_vault`] for a caller that may not be allowed to create: the question is asked here,
+/// beside the creation. The coordinator's other writer, `register_and_pin_if`, asks the same question
+/// (`creation_refused`) itself before it counts or writes anything.
+#[allow(clippy::too_many_arguments)]
+pub fn register_vault_if(
+    may_create: bool,
+    cfg: &HelperConfig,
+    group_key: &str,
+    name: &str,
+    threshold: u16,
+    total: u16,
+    cp: Option<u32>,
+) -> Result<VaultRegistration, RegisterError> {
+    // A key that is not one names no directory to look at; `register_vault` refuses it.
+    if !may_create && is_valid_group_key(group_key) && is_registrable_group_key(group_key) {
+        if let Some(refused) = creation_refused(&cfg.vaults_dir, group_key) {
+            return Err(refused);
+        }
+    }
+    register_vault(cfg, group_key, name, threshold, total, cp)
 }
 
 /// [`register_vault`] with the two things the volume can refuse as parameters (the write of the
@@ -3326,6 +3392,11 @@ pub enum RegisterError {
     /// be set aside, three earlier attempts' leftovers are in place, or a wallet directory or an
     /// unreadable registration is there that is not this call's to touch.
     CleanupFailed,
+    /// This coordinator creates no vaults, and what it holds of this one has no registration to go
+    /// on with. Nothing was changed; an operator has to look.
+    RecordsUnreadable,
+    /// The registration would create a vault, and this coordinator creates none.
+    CreationClosed,
 }
 
 impl From<ToolError> for RegisterError {
@@ -3339,6 +3410,13 @@ impl From<ToolError> for RegisterError {
 /// (`SCREEN_KEYWORDS` in the helper server's tests); the operating-system text stays in the log.
 pub const NOT_PERSISTED_TEXT: &str = "the vault could not be registered because its record could not be saved; nothing was created, try again in a moment";
 
+/// What a registration that would create a vault is told by a coordinator that creates none.
+pub const CREATION_CLOSED_TEXT: &str = "this coordinator creates no new vaults";
+
+/// What a member is told of a vault whose records are not enough to answer from.
+pub const RECORDS_UNREADABLE_TEXT: &str =
+    "this vault's records cannot be read; nothing was changed";
+
 /// What a person is told when an operator has to act before another attempt can work.
 pub const CLEANUP_FAILED_TEXT: &str =
     "the vault could not be registered; the coordinator needs its operator before another attempt";
@@ -3349,6 +3427,8 @@ impl std::fmt::Display for RegisterError {
             RegisterError::Engine(e) | RegisterError::AddressMismatch(e) => write!(f, "{e}"),
             RegisterError::NotPersisted(_) => f.write_str(NOT_PERSISTED_TEXT),
             RegisterError::CleanupFailed => f.write_str(CLEANUP_FAILED_TEXT),
+            RegisterError::RecordsUnreadable => f.write_str(RECORDS_UNREADABLE_TEXT),
+            RegisterError::CreationClosed => f.write_str(CREATION_CLOSED_TEXT),
         }
     }
 }

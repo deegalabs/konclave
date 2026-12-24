@@ -23,7 +23,7 @@ import { SigningMachine, type SignPreview } from '../signing-machine'
 import { requestReader } from '../net-sign'
 import { deriveReadKey, deriveSeatProofKey, generateVaultSecret } from '../vault-secret'
 import { deviceCommsKey } from '../device-key'
-import { concludeRegistration, refusalKey } from '../conclude-registration'
+import { concludeRegistration, refusalKey, refusalVars } from '../conclude-registration'
 import { buildVaultBackup } from '../build-backup'
 import { useT, useTr, useI18n } from '../i18n'
 import { Letterhead, PassphraseField, VaultPassForm, VaultPassInput } from '../components'
@@ -448,7 +448,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         setHostedState('registered')
       } else {
         setHostedState('failed')
-        setError(tt(refusalKey(r)))
+        setError(tt(refusalKey(r), refusalVars(saved?.vaultId)))
       }
     }
     // Finished: every member saved, and the coordinator (if any) holds the confirmed quorum. Only

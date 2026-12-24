@@ -32,7 +32,7 @@ describe('the refused-seat hooks follow the store after the first render', () =>
     expect(layout).toMatch(/const refusedCode = useSeatRefusalCode\(getSelectedVault\(\)\)/)
     expect(layout).not.toMatch(/deviceRefusal\(/)
     // A code this app does not know is not an empty alert: it falls back to "the seat was refused".
-    expect(layout).toMatch(/\{t\(seatCodeKey\(refusedCode\)\)\}/)
+    expect(layout).toMatch(/\{t\(seatCodeKey\(refusedCode\), refusalVars\(selId\)\)\}/)
     expect(layout).not.toMatch(/COORDINATOR_CODE_KEYS|refusalKey\(/)
     // The notice hands focus to this reason after a press, so a reader hears it rather than losing it.
     expect(layout).toMatch(/role="alert" tabIndex=\{-1\} data-seat-reason=""/)

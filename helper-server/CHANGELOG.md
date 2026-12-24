@@ -46,6 +46,16 @@ this section from f063376f at the latest.
 
 ### Security
 
+- **The coordinator no longer creates new vaults.** Version 0.27.3 closed creating and joining a vault in
+  the app only: an older copy of the app, still open in a browser or installed on a computer, could go
+  on creating vaults through the hosted coordinator. The coordinator now refuses to register a vault it
+  does not hold, and leaves nothing behind when it does. An app from 0.18.0 on is stopped before it
+  makes any key; from 0.13.0 to 0.17.0 it is, when the coordinator answers in time. **Vaults that exist
+  are not affected:** they open, receive, pay and take a device again. A vault made with creation
+  protocol 4 (app 0.20.0 or later) can still finish what was left unfinished; an older one keeps the
+  limits it already had. The hosted coordinator does this only once it runs this version, and a
+  coordinator you build from this version does it too.
+
 - **The record of each payment the coordinator sends is kept more durably.** Nothing changes
   for members in ordinary use. The full account follows once the hosted coordinator runs this.
 
@@ -381,6 +391,13 @@ this section from f063376f at the latest.
   2026-10-24.
 
 ### Known limits
+
+- **If your device made its part of a vault that never finished being created, that vault cannot be
+  finished while new vaults are closed.** Versions 0.27.3 and earlier tell you to update the app. Updating
+  will not finish it. Do not send funds to it, do not delete it and do not delete your backup: a vault the
+  coordinator cannot find is not the same as a vault that never existed. Write to security@deegalabs.com,
+  and if you can, ask the other members whether they see an address for it and tell us what they answered.
+  A later version of the app says this itself.
 
 - **A copy the browser stored before this change was deployed stays in its cache** until the browser clears it; the change only
   stops new copies from being kept.

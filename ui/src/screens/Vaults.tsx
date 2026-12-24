@@ -21,7 +21,7 @@ import { RemoveVaultDialog, removeLabel } from '../remove-vault-dialog'
 import { storageErrorKey } from '../storage-errors'
 import { CodeFirst } from './CodeFirst'
 import { resumable, isCurrentFlow, sameCoordinator, verifiedAddress, mustCompareCode } from '../creation-protocol'
-import { concludeRegistration, refusalKey } from '../conclude-registration'
+import { concludeRegistration, refusalKey, refusalVars } from '../conclude-registration'
 import { buildVaultBackup, incompleteNotices, type VaultBackup } from '../build-backup'
 import { downloadText } from '../download'
 import { unlockedHere } from '../session'
@@ -150,7 +150,7 @@ export default function Vaults() {
     try {
       const r = await concludeRegistration(id)
       if (!('address' in r)) {
-        setResumeMsg((m) => ({ ...m, [id]: t(refusalKey(r)) }))
+        setResumeMsg((m) => ({ ...m, [id]: t(refusalKey(r), refusalVars(id)) }))
         return false
       }
       let backup: VaultBackup | null = null

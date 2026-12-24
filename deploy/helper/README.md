@@ -9,7 +9,9 @@ relay. It never receives, derives, or stores a share.
 It runs on **Zcash mainnet** (`KONCLAVE_NETWORK=main`, lightwalletd `zec.rocks:443`) on Railway
 alongside the blind relay (`konclave-relay` project, `konclave-helper` service), the same way the
 relay does. It serves three active vaults since the 2026-09-29 retirement (the boot log prints the
-count as `vault(s) restored`).
+count as `vault(s) restored`). `0 vault(s) restored` on a coordinator that had vaults is a stop signal:
+the volume is not where it should be. While creation is closed, every member who registers again is then
+told that their vault cannot be finished. Roll back or mount the volume before anything else.
 
 ## The image (`Dockerfile`)
 
@@ -206,8 +208,10 @@ A volume that cannot hard-link or sync a directory prints `send records: ALERT .
 is refused: that line is the one to look for. `/api/health` must name the commit that was built, and
 its `client.creation` must be the number that build was made with
 (`node scripts/check-deployed.mjs --creation=<n>`, with `KONCLAVE_HELPER=<staging url>` for the staging
-coordinator): a roll back to a build that predates the field drops it, and `railway redeploy` re-runs
-the OLD image. The `registrations:` line is counts only; after a roll back, a registration with no
+coordinator). **A build that creates no vaults** (`CREATION_CLOSED` in `helper-server/src/main.rs`)
+announces 5, a number no app speaks, with `"creation_closed": true` beside it; a roll back to a build
+from before that shows 4 again without `creation_closed`, and creates vaults again. A roll back to a
+build that predates the field drops it, and `railway redeploy` re-runs the OLD image. The `registrations:` line is counts only; after a roll back, a registration with no
 recorded creation protocol is not proof that the vault predates the field.
 
 The volume mounted at `/data` (= `KONCLAVE_VAULTS_DIR=/data/vaults`) makes registrations survive a
@@ -236,9 +240,9 @@ deployment values.
 
 > With the Railway volume mounted at `/data` (see "Deploy" above), `KONCLAVE_VAULTS_DIR=/data/vaults`
 > lives on **durable** storage, so registrations persist across redeploys. Without a volume,
-> `/data` is on the container's ephemeral filesystem and a redeploy loses the view-only wallets (the
-> vaults must re-register), so the volume is required for real use - and is attached on the mainnet
-> deployment.
+> `/data` is on the container's ephemeral filesystem and a redeploy loses the view-only wallets, and
+> while the coordinator creates no vaults it also refuses to register them again, so the volume is
+> required for real use - and is attached on the mainnet deployment.
 
 ## API
 

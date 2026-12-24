@@ -114,7 +114,10 @@ Precondition: an out-of-band backup of the vault's `registration.json` (see D).
    neither, stop and ask before running `init-fvk`** - a wrong birthday is not recoverable in place.
 4. Members recover their shares per procedure A if needed.
 
-Without step 1, re-registration would produce a different address and orphan any funds.
+Without step 1, re-registration would produce a different address and orphan any funds. A coordinator
+that creates no vaults (`creation_closed: true` under `client` in `/api/health`) refuses that
+re-registration: to it, a vault with no `registration.json` and no `wallet/` is a new one. Restoring
+the directory is then the only way back, and it works as written above.
 
 ### C. Reversible retirement of a vault (cleanup without deleting)
 
@@ -523,13 +526,18 @@ the vault id. The members see an EMPTY vault, not an error: no balance and no pr
   holds it, so the members still cannot read, and there is no tool to give them a key. Decide with
   the members, and tell them.
 
-### I. A registration that could not be recorded (503 `registration_not_persisted` / `registration_cleanup_failed`)
+### I. A registration that could not be recorded (503 `registration_not_persisted` / `registration_cleanup_failed` / `vault_unreadable`)
 
 Until this fix the coordinator answered a registration with an address even when it could not write
 the vault's `registration.json`: the vault was served from memory and, at the next restart, no longer
 found. The identity is minted at random and cannot be derived again, so its address was gone from the
 coordinator and its viewing key stayed, on the coordinator, only in the `wallet/` directory, which
 nothing read. A registration whose write fails is now refused, and nothing is served.
+
+**While the coordinator creates no vaults** (`creation_closed: true` under `client` in `/api/health`), a
+first registration is refused before any of this, with `403` and `code: "creation_closed"`, and leaves
+nothing on the volume. Where this section says that a new registration is accepted or can be tried
+again, that holds only on a coordinator that creates vaults.
 
 - **`503 registration_not_persisted`**: the identity was created, its record could not be written, and
   the wallet directory the attempt created was renamed to `<id>/wallet.unpersisted-<unix>`. Nothing was
@@ -538,13 +546,17 @@ nothing read. A registration whose write fails is now refused, and nothing is se
   of the same vault and gives it a NEW address**, which is correct: the first one never left the
   coordinator. (The app has no retry for it, see the coordinator's Known limits.)
 - **`503 registration_cleanup_failed`**: an operator has to act before another attempt can work, and
-  nothing is touched by the coordinator. Four causes, each with its own log line naming the vault by its
+  nothing is touched by the coordinator. Three causes, each with its own log line naming the vault by its
   8-character prefix: the wallet directory of a failed attempt could not be set aside (whether the
   record write or the engine failed); the vault already has three `wallet.unpersisted-*` directories
-  from earlier attempts; a `wallet/` is in place with no `registration.json`; or a `registration.json`
-  is in place and cannot be read. The engine refuses a wallet directory that already holds a
-  `keys.toml`, so no further attempt would succeed while one is there, and a new registration would
-  write over an unreadable record with a new identity.
+  from earlier attempts; and a `wallet/` is in place with no `registration.json`. The engine refuses a
+  wallet directory that already holds a `keys.toml`, so no further attempt would succeed while one is there.
+- **`503 vault_unreadable` on a registration**: a record of the vault is in place and cannot be read (its
+  `registration.json`, its read key or its pin), whether or not the coordinator creates vaults. The request
+  writes no log line that names the vault or the cause; the boot log lists an unreadable registration. While the coordinator creates
+  no vaults, two more causes, each with a log line naming the vault by its prefix: records of the vault are
+  in place with no `registration.json` (a `wallet/` included), or the vault is served from memory and its
+  directory is not on the volume. Nothing is touched in any of them. The member reads that the coordinator cannot read this vault's records right now.
 - **What the operator does.** Look first, over ssh, with `ls -la /data/vaults/<prefix>*/`, and read the
   log line of the attempt.
   - **Only `wallet.unpersisted-*` directories, no `wallet/` and no `registration.json`**: nothing a
@@ -558,6 +570,11 @@ nothing read. A registration whose write fails is now refused, and nothing is se
     `registration.json` from that key, and nothing in this repository does that for you: stop and ask. Only the log line
     of a failed attempt (`its wallet directory could NOT be set aside`) says that a `wallet/` came from
     one; without it, treat the directory as a served vault.
+  - **Records with no `registration.json` and no `wallet/`, or a directory that is gone while the vault is
+    served** (only while the coordinator creates no vaults): the vault existed. Check first that the volume
+    is mounted. Do not restart the coordinator while the directory is gone: its memory may be the last copy of
+    the registration it holds. Then restore the vault's directory from the ops backup (D), or put it back
+    from `_retired` if it was moved there.
   - **A `registration.json` that cannot be read** (the boot log says `hold a registration that cannot
     be read`): it is the only record of that vault's address and viewing key. Do not overwrite or
     remove it. Copy it aside, restore the vault's `registration.json` from the ops backup (D), which

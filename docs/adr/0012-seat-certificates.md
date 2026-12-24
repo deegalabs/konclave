@@ -220,3 +220,27 @@ under creation protocol 3 or later:
 - For creation protocol 5 the certificate message gains one length-prefixed field, the hash of the
   seat's hybrid key, under a new certificate domain version, so a protocol-3 or protocol-4 verifier
   refuses it. That certificate counts as the seat's statement with counter 0.
+
+## Amendment (2026-12-24): the coordinator can stop creating vaults
+
+Recorded, not rewritten. D9 and the migration above say what the coordinator asks of a NEW vault. It can
+now refuse every new vault while it goes on serving the ones it has:
+- **The rule is about the vault, not the app.** A registration that would create a vault record is
+  refused (`403`, `code: "creation_closed"`). "Would create" means that the volume holds no
+  directory for that group key, or only what a first registration that failed leaves there. It is asked
+  before the minimum, so a vault the coordinator does not hold is never told to update the app. A vault
+  that exists is answered as before: the minimum still judges its registration, and its devices and
+  seats have their own routes, which this does not touch. Records with no registration beside them, a
+  record that cannot be read, and a vault still served from memory whose directory is gone are not new
+  vaults: they get `503` and an operator ([RECOVERY.md](../RECOVERY.md), I).
+- **Raising `MIN_CREATION` would not do this.** The minimum judges every registration by the protocol it
+  declares, so raising it to 5 would also refuse the repeated registration of the vaults of protocol 4.
+  It stays at 4.
+- **`client.creation` announces 5 while creation is closed**, with `creation_closed: true`. An app from
+  0.18.0 on starts a creation only on the number it speaks, so it stops before any key is made; one from
+  0.13.0 to 0.17.0 stops when the answer comes in time. No released app speaks 5, and a test holds that
+  the app in this repository does not. [ADR-0013](0013-hybrid-sealing.md) names 5 as the next creation
+  protocol: before an app speaks it, a coordinator that is still closed must announce another number.
+- **What it does not do.** It does not stop a group of devices from making keys among themselves: the
+  ceremony runs on the relay, which cannot tell a creation from other traffic. It denies that group an
+  address and a place on the hosted coordinator.

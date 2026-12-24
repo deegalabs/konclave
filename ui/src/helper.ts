@@ -351,21 +351,30 @@ export async function helperHealth(): Promise<{ status?: string } | null> {
   return getJson<{ status?: string }>('/api/health')
 }
 
-/** The lowest creation protocol the coordinator accepts, from its health answer; null when it states
- *  none (an older coordinator) or cannot be asked. Only an integer counts. */
-export async function coordinatorCreationMin(): Promise<number | null> {
+/** What the coordinator's health answer says to apps; null when it cannot be asked. */
+async function coordinatorClient(): Promise<{ creation?: unknown; creation_closed?: unknown } | null> {
   const base = helperBase()
   if (!base) return null
   try {
-    // A coordinator that hangs must not hold a creation up: no answer in time is no minimum.
+    // A coordinator that hangs must not hold a creation up: no answer in time is no answer.
     const res = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(4000), cache: 'no-store' })
     if (!res.ok) return null
-    const h = (await res.json()) as { client?: { creation?: unknown } } | null
-    const c = h?.client?.creation
-    return typeof c === 'number' && Number.isInteger(c) ? c : null
+    return ((await res.json()) as { client?: object } | null)?.client ?? null
   } catch {
     return null
   }
+}
+
+/** The lowest creation protocol the coordinator accepts, from its health answer; null when it states
+ *  none (an older coordinator) or cannot be asked. Only an integer counts. */
+export async function coordinatorCreationMin(): Promise<number | null> {
+  const c = (await coordinatorClient())?.creation
+  return typeof c === 'number' && Number.isInteger(c) ? c : null
+}
+
+/** Whether the coordinator says it creates no new vault. No answer, or one that does not say, is no. */
+export async function coordinatorCreationClosed(): Promise<boolean> {
+  return (await coordinatorClient())?.creation_closed === true
 }
 
 /**

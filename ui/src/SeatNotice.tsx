@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { BannerWarn } from './components'
-import { seatCodeKey } from './conclude-registration'
+import { refusalVars, seatCodeKey } from './conclude-registration'
 import { useT } from './i18n'
 import { focusHeading, routeHeading } from './route-heading'
 import { seatRefusal, seatRefusalCode, useSeatRefusal, useSeatRefusalCode } from './seat-registration'
@@ -72,7 +72,7 @@ export function SeatNotice({ vaultId, quiet = false }: { vaultId: string | null;
         return
       }
       const coded = seatRefusalCode(vaultId)
-      if (coded !== undefined) setSaid({ text: t(quiet ? seatCodeKey(coded) : 'registration.seatRetryNotYet'), warn: true })
+      if (coded !== undefined) setSaid({ text: t(quiet ? seatCodeKey(coded) : 'registration.seatRetryNotYet', refusalVars(vaultId)), warn: true })
       else if (now === null || now === 'registration.seatUnreached') setSaid({ text: t('registration.seatRetryStill'), warn: false })
       // On the vault list the warning is not live, so the line says the refusal itself.
       else setSaid({ text: t(quiet ? now : 'registration.seatRetryNotYet'), warn: true })

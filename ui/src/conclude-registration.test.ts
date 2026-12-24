@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   failure: null as { status: number; error?: string; code?: string; updateRequired?: boolean } | null,
   served: { vault_id: 'x', address: 'u1served', threshold: 2, total: 2 } as unknown,
   registerVault: vi.fn(),
+  creationClosed: vi.fn(async () => false),
   getVault: vi.fn(),
   adopt: vi.fn(),
   digest: 'd1',
@@ -22,6 +23,7 @@ const h = vi.hoisted(() => ({
 vi.mock('./helper', async (orig) => ({
   ...(await orig<typeof import('./helper')>()),
   helperConfigured: () => h.configured,
+  coordinatorCreationClosed: h.creationClosed,
   // The failure travels with the call: the mocks keep their old shape (a value or null, plus the
   // failure the scenario sets) and are turned into the bound result here, once.
   registerVaultResult: async (...a: unknown[]) => {
@@ -151,6 +153,20 @@ describe('each refusal keeps the record and says its own thing', () => {
     h.listVaults.mockResolvedValue([rec({ cp: 1 })])
     expect(await concludeRegistration(GK)).toEqual({ refused: 'update', older: true })
   })
+  // The coordinator that creates no vault says both "update" and the code. The app that knows the code
+  // must not send the member to update: no version of the app finishes this vault.
+  it('creation closed says this vault cannot be finished, never "update", whatever creation made it', async () => {
+    h.registerVault.mockResolvedValue(null)
+    h.failure = { status: 403, updateRequired: true, code: 'creation_closed' }
+    for (const r of [rec({ cp: 1 }), rec3(), rec3({ cp: CREATION_PROTOCOL })]) {
+      h.listVaults.mockResolvedValue([r])
+      const out = await concludeRegistration(GK)
+      expect(out).toEqual({ refused: 'coded', code: 'creation_closed' })
+      expect(refusalKey(out as Parameters<typeof refusalKey>[0])).toBe('registration.creationClosed')
+    }
+    expect(h.getVault).not.toHaveBeenCalled()
+    kept()
+  })
   it('a code the coordinator names is what the member is told, and an unknown one is not trusted', async () => {
     h.registerVault.mockResolvedValue(null)
     h.failure = { status: 409, code: 'pin_package_differs' }
@@ -271,7 +287,7 @@ describe('refusalKey: one distinct key per refusal', () => {
     expect(refusalKey({ refused: 'mismatch' })).toBe('net.err.registrationMismatch')
   })
   it('the creation shows exactly that key', () => {
-    expect(codeOf('./screens/NetVault.tsx')).toMatch(/setHostedState\('failed'\)\s*setError\(tt\(refusalKey\(r\)\)\)/)
+    expect(codeOf('./screens/NetVault.tsx')).toMatch(/setHostedState\('failed'\)\s*setError\(tt\(refusalKey\(r\), refusalVars\(saved\?\.vaultId\)\)\)/)
   })
 })
 
@@ -385,6 +401,28 @@ describe('a vault of protocol 3', () => {
     expect(await concludeRegistration(GK)).toEqual({ refused: 'unreachable' })
     recordRead('/api/vault', 'missing')
     expect(await concludeRegistration(GK)).toEqual({ refused: 'nobundle' })
+  })
+
+  // Creation closed and no such vault: the certificates another member could send would finish nothing.
+  it('without a bundle, a vault not found while creation is closed cannot be finished', async () => {
+    h.listVaults.mockResolvedValue([rec3({ pinBundle: undefined })])
+    h.creationClosed.mockResolvedValue(true)
+    try {
+      h.getVault.mockResolvedValue(null)
+      recordRead('/api/vault', 'missing')
+      expect(await concludeRegistration(GK)).toEqual({ refused: 'coded', code: 'creation_closed' })
+      // A vault the coordinator holds can still be finished by a member who has the certificates.
+      h.getVault.mockResolvedValue({ ...(h.served as object), state: 'closed' })
+      expect(await concludeRegistration(GK)).toEqual({ refused: 'nobundle' })
+      // No answer about the vault is the network's case, whatever is closed.
+      h.getVault.mockResolvedValue(null)
+      recordRead('/api/vault', 'unavailable')
+      expect(await concludeRegistration(GK)).toEqual({ refused: 'unreachable' })
+    } finally {
+      h.creationClosed.mockResolvedValue(false)
+    }
+    expect(h.registerVault).not.toHaveBeenCalled()
+    expect(h.updateVaultMeta).not.toHaveBeenCalled()
   })
 
   it('without a bundle, a pinned answer with another quorum is still refused', async () => {

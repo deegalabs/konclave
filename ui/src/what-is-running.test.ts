@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 // @ts-expect-error - a plain .mjs script, deliberately not part of the app's TS build
 import { commitMismatch, compareRunning, exitCodeOf, lockDeployCommit, minCreationIn, uiCustomHeaders } from '../../scripts/what-is-running.mjs'
 
@@ -153,6 +154,21 @@ describe('what the repository records', () => {
   it('reads the shipped creation minimum from the coordinator source', () => {
     expect(minCreationIn('/// doc\nconst MIN_CREATION: u32 = 4;\n')).toBe(4)
     expect(() => minCreationIn('const OTHER: u32 = 4;')).toThrow()
+  })
+
+  // The number compared with production is the one the build announces. A source that closes creation
+  // announces another than its minimum, and reading the minimum would call a correct deploy wrong.
+  it('reads the announced number from a source that closes creation, and the minimum from one that does not', () => {
+    const src = (closed: boolean) =>
+      `const MIN_CREATION: u32 = 4;\nconst CREATION_CLOSED: bool = ${closed};\nconst CREATION_CLOSED_ANNOUNCES: u32 = 5;\n`
+    expect(minCreationIn(src(true))).toBe(5)
+    expect(minCreationIn(src(false))).toBe(4)
+    expect(() => minCreationIn('const MIN_CREATION: u32 = 4;\nconst CREATION_CLOSED: bool = true;\n')).toThrow()
+  })
+
+  it('reads a number from the coordinator source as it is in this tree', () => {
+    const src = readFileSync(new URL('../../helper-server/src/main.rs', import.meta.url), 'utf8')
+    expect(minCreationIn(src)).toBe(5)
   })
 
   it('collects the custom headers the app sends, once each, with Content-Type', () => {

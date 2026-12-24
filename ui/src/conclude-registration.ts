@@ -7,7 +7,7 @@
 // It reads the PERSISTED record (name, group key, quorum, roster, protocol), never the in-session
 // copy: that one has no quorum on it, and without the quorum the vault's read key is not registered.
 // The session copy is used for one thing, to sign this device's own registration.
-import { getVaultResult, helperConfigured, registerVaultResult, setMembersResult, type HelperPostFailure, type HelperVault } from './helper'
+import { coordinatorCreationClosed, getVaultResult, helperConfigured, registerVaultResult, setMembersResult, type HelperPostFailure, type HelperVault } from './helper'
 import { ownPkpDigest } from './pin-digest'
 import { adoptVaultReceivers } from './vault-receivers'
 import { listVaults, updateVaultMeta } from './storage'
@@ -57,6 +57,10 @@ export const COORDINATOR_CODE_KEYS = {
   read_key_pinned: 'registration.readKeyPinned',
   roster_invalid: 'registration.rosterInvalid',
   address_mismatch: 'registration.addressMismatch',
+  // The coordinator creates no new vault and finds none for this group key, which is not proof that it
+  // never held one. It also says `update_required`, for the app copies that know no other word; no
+  // update finishes this vault.
+  creation_closed: 'registration.creationClosed',
   // #575: an unsigned vote under a name several seats hold, with no seat named.
   seat_required: 'error.seatRequired',
 } as const
@@ -77,6 +81,12 @@ export function coordinatorCode(code: string | undefined): CoordinatorCode | nul
 export function seatCodeKey(code: string | undefined): string {
   const known = coordinatorCode(code)
   return known ? refusalKey({ refused: 'coded', code: known }) : 'registration.seatRefused'
+}
+
+/** What a refusal's sentence may name: the first 8 characters of the vault's id, the prefix the
+ *  coordinator logs and its operator looks a vault up by. Never more: the whole id opens its metadata. */
+export function refusalVars(vaultId: string | null | undefined): { id: string } {
+  return { id: (vaultId ?? '').slice(0, 8) }
 }
 
 /** The dictionary key that says a refusal to the member: one wording per cause, for every screen. */
@@ -134,7 +144,12 @@ export async function concludeRegistration(vaultId: string): Promise<Concluded> 
   if (protocol3 && !rec.pinBundle) {
     const read = await readVault()
     if (!('vault' in read) && !read.missing) return { refused: 'unreachable' }
-    if (!('vault' in read) || !pinnedHere(read.vault)) return { refused: 'nobundle' }
+    // Not found: once creation is closed, this device has nothing that could put it there. The sentence does not say
+    // that the vault never existed, because a 404 cannot tell.
+    if (!('vault' in read)) {
+      return (await coordinatorCreationClosed()) ? { refused: 'coded', code: 'creation_closed' } : { refused: 'nobundle' }
+    }
+    if (!pinnedHere(read.vault)) return { refused: 'nobundle' }
     v = read.vault
   } else {
     const r = await registerVaultResult(rec.groupKey, name, threshold, total, cp, rec.pinBundle)
@@ -142,6 +157,9 @@ export async function concludeRegistration(vaultId: string): Promise<Concluded> 
     else { v = null; failure = r.failure }
   }
   if (!v) {
+    // Creation is closed: said before the update it also asks for, which would not help this member.
+    // Nothing is read: the coordinator sends this only when it finds no vault for this group key.
+    if (coordinatorCode(failure?.code) === 'creation_closed') return { refused: 'coded', code: 'creation_closed' }
     // A pinned vault of an earlier protocol, refused because the coordinator now asks for a newer app:
     // the vault exists and is pinned to this device's package, so it finishes the way a device with no
     // bundle does, by reading it. Only a vault not pinned here is told it was made by an older app.
