@@ -110,6 +110,13 @@ section was in that build, so each is live from then at the latest.
 
 ### Fixed
 
+- **The largest ceremony is counted from the coordinator's size estimate (#1283), not yet in the
+  build above.** The coordinator's estimate was about three and a half times too high, and with it
+  corrected a request that is not sealed can carry up to about 44 spends instead of 13. The largest
+  ceremony of a five-device vault is then about 366 KiB, up from about 255 KiB. It still
+  fits under the 384 KiB an active room keeps, so no ceiling changes. The number is now worked out
+  from the coordinator's own when the relay is built, and the build fails if it passes the floor.
+
 - **A relay that lost its request workers now stops with a failure code, so the platform can restart it.** A worker
   that failed ended alone, and when none were left the relay exited with code 0, which a restart-on-failure policy
   does not restart. Now the first worker to end takes the process with it, with code 70. Rooms are in memory, so they
@@ -145,17 +152,23 @@ section was in that build, so each is live from then at the latest.
   | Message | Number | Size, with 64 per message |
   |---|---|---|
   | the helper's request, at the 128 KiB cap | 1 | 128.2 KiB |
-  | the coordinating device's `sreq` carrying the PCZT, while not every device has registered its key | 1 | 79.8 KiB |
-  | one spend: 5 `s1`, `sp`, 5 `s2`, `signed` | 13 | 3.3 KiB each, 42.3 KiB |
-  | the devices' `net-sign-response` for 13 spends | 1 | 2.1 KiB |
-  | `rejoin` and `armed` from 5 devices | 10 | 2.8 KiB |
-  | **one ceremony** | | **about 255 KiB** |
+  | the coordinating device's `sreq` carrying the PCZT, while not every device has registered its key | 1 | 81.8 KiB |
+  | one spend: 5 `s1`, `sp`, 5 `s2`, `signed` | 44 | 3.3 KiB each, 146.1 KiB |
+  | the devices' `net-sign-response` for 44 spends | 1 | 7.3 KiB |
+  | `rejoin` and `armed` from 5 devices | 10 | 3.0 KiB |
+  | **one ceremony** | | **about 366 KiB** |
 
-  The PCZT sizes come from the repository's test vectors (12,184 bytes for 2 actions, 21,092 for
-  4, extended linearly), the FROST message sizes were measured, five devices is the most a
-  screen creates, and thirteen spends is the most a request of 128 KiB can hold. A request
-  sealed to the devices is smaller, about 152 KiB all told. A vault of more than five devices,
+  The PCZT size comes from the coordinator's size estimate (#1283), the FROST message sizes were
+  measured, five devices is the most a screen creates, and by that estimate 44 spends is the most a
+  request of 128 KiB can hold when it is not sealed. A request sealed to the devices holds at most
+  21 spends and its ceremony is smaller, about 205 KiB all told. A vault of more than five devices,
   which the protocol allows and no screen creates, can run a ceremony larger than the floor.
+- **The largest ceremony fits an active room by its bytes, not by its messages (#1283).** A room also
+  keeps at most 512 messages. The ceremony of the table is about 541 when all five devices sign, so
+  the oldest leave first: the request, the `sreq`, and the oldest `rejoin` and `armed`. Devices that
+  are following the room have read them by then. A device that reloads late can miss the older
+  `rejoin` and `armed`, with the effect described above; it takes no part in a ceremony that was
+  already running in either case. A request sealed to five devices takes about 265 messages at most.
 - **The ceilings count message bytes, not the memory the process uses.** The presence list, the
   request-limit counters, the room ids and the per-message overhead in memory are not counted.
   One poll of a room at its ceiling takes about twice its answer for as long as the answer takes

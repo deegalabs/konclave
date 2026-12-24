@@ -107,7 +107,7 @@ the whole send takes a few minutes, most of it building the transaction
 have the app open at the same time. A short call or a message ("signing the rent now") is enough.
 
 **Payroll.** Several people can be paid in one transaction, approved once. On the web this is about
-4 to 5 lines per payroll for now, fewer when the vault's balance is made of many small deposits
+19 to 20 lines per payroll for now, fewer when the vault's balance is made of many small deposits
 ([#821](https://github.com/deegalabs/konclave/issues/821)).
 
 **Test first.** Before you put in more, send a small payment, for example to one member's own

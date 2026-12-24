@@ -3722,14 +3722,14 @@ mod tests {
     }
 
     /// #821, through the router. The creation check is sized for the devices the vault's sends will
-    /// be sealed to, which here is the registry on disk (98 records), not the seats (3) and not none:
-    /// 98 devices lower the cap to 4, so the five-action transaction is refused, as a payment and as a
-    /// payroll, with the counts and the plan.
+    /// be sealed to, which here is the registry on disk (360 records), not the seats (3) and not none:
+    /// 360 devices lower the cap to 4, so the five-action transaction is refused, as a payment and as
+    /// a payroll, with the counts and the plan.
     #[cfg(unix)]
     #[test]
     fn a_proposal_too_large_for_the_vaults_devices_is_refused_at_creation() {
-        assert_eq!(orchestrator::net_send::max_signable_actions(98), 4);
-        let [payment, payroll] = propose_five_actions("many", 98);
+        assert_eq!(orchestrator::net_send::max_signable_actions(360), 4);
+        let [payment, payroll] = propose_five_actions("many", 360);
         for ((status, body), plan) in [(payment, "payment"), (payroll, "payroll")] {
             assert_eq!(status, 422, "{plan}: {body}");
             assert_eq!(body["error"], TOO_MANY_ACTIONS, "{plan}");
@@ -3745,7 +3745,7 @@ mod tests {
     }
 
     /// The control: the same transaction on a vault whose sends are sealed to its three devices fits
-    /// (cap 6), so the check refuses only what is too large, and the proposals are created.
+    /// (cap 21), so the check refuses only what is too large, and the proposals are created.
     #[cfg(unix)]
     #[test]
     fn the_same_proposal_on_a_vault_with_few_devices_is_created() {

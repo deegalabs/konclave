@@ -299,6 +299,19 @@ this section from f063376f at the latest.
 
 ### Fixed
 
+- **A payroll is no longer refused at a fraction of the size a vault can sign (#1283).** The `422`
+  `too many actions` refusal at creation counted about three and a half times what a signing request
+  carries, since the request began carrying a smaller copy of the transaction (#1099), so
+  `max_actions` was 6 for a vault of up to 31 devices and 5 at 32. With the estimate fitted again on
+  payrolls of up to 120 lines, it is 21 for a vault of up to 18 devices and 20 from 19 to 32. The
+  send still measures the exact request before publishing it.
+- **A payment to a very long address could be approved and then refused at the send (#1291).** The
+  check made when a payment is proposed counted the parts of the transaction and not the length of
+  the addresses. A unified address that carries a receiver of a type the coordinator does not know
+  can be much longer than an ordinary one, so such a payment could collect its approvals and only
+  then be refused as too large. No funds moved, and nothing oversized was sent to the devices. The
+  length of each address is now counted when the payment is proposed and again at the send.
+
 - **The coordinator checks at boot that the folders of its send records can be made durable.**
   The log says so when they cannot.
 
@@ -427,11 +440,16 @@ this section from f063376f at the latest.
   finished and was shown the address. The members start a new vault with the current app; do not
   fund a vault whose members did not all finish.
 - **A payroll is limited to a few lines (#821).** The signing request still crosses the relay as one
-  message, so a transaction can carry at most 6 actions (5 in a 32-seat vault): a payroll of about 4
-  to 5 lines in a vault of up to 31 devices (4 when the vault pays from Orchard notes), about 3 to 4
-  in a 32-seat vault, and fewer when it pays from many small notes. Such a proposal is refused when it
+  message, so a transaction can carry at most 21 actions (20 in a vault of 19 devices or more): a
+  payroll of about 20 lines (19 when the vault pays from Orchard notes), one fewer in a vault of 19
+  devices or more, and fewer when it pays from many small notes. Such a proposal is refused when it
   is created, with the numbers, instead of after approval. The limit stays until the signing request no
-  longer travels inside one relay message. The hosted coordinator has run this since 2026-11-06.
+  longer travels inside one relay message. The hosted coordinator has refused at creation since
+  2026-11-06, at 6 actions (5 in a 32-seat vault) until it runs the build with #1283.
+  A long address takes more of the limit, and the refusal does not say so. It may name the
+  number of parts when the cause is an address.
+  With a single address of roughly 27,000 characters or more, the refusal suggests a smaller amount or
+  a split, and neither helps.
 - **The 300-second limit covers the wallet sync only.** Every other call to the engine still has
   none: the step that upgrades a vault's wallet, the balance and history reads that follow a sync,
   the build and proof of a payment or a payroll, and the broadcast of a send.

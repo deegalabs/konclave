@@ -50,6 +50,20 @@ pub const MAX_BODY: u64 = 2 * 1024 * 1024;
 /// while the coordinator went on approving payments the relay then refuses at send time.
 pub const RELAY_MAX_DATA: usize = 128 * 1024;
 
+/// The most actions the coordinator lets a signing request that is NOT sealed carry, by its size
+/// estimate (#1283). A sealed request in the form sent today is held to fewer, so this is the longest
+/// ceremony a room holds: one spend is signed per action, at most. The second form of the request
+/// (`RequestVersion::V2`, which nothing sends yet) can carry more; it needs its own count here first.
+///
+/// Here for the same reason as [`RELAY_MAX_DATA`]: two services have to agree. The relay sizes what
+/// it keeps of an active room from it, at compile time, and the coordinator checks it against its own
+/// estimate (`orchestrator::net_send`), so a new estimate cannot leave the relay's number behind.
+pub const MAX_UNSEALED_ACTIONS: usize = 44;
+
+/// The estimated size, in bytes, of the transaction copy such a request carries. The coordinator's
+/// build fails if its estimate gives another number.
+pub const MAX_UNSEALED_PCZT: usize = 62_600;
+
 /// Decide how much of a body to read from its declared `Content-Length`.
 ///
 /// The hole this closes: a body with NO `Content-Length` (chunked, or a dribbling client) was read
