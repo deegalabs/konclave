@@ -433,6 +433,8 @@ export default function NewPayroll() {
     const k = blockMessageKey(block)
     return k ? t(k, moneyVars) : null
   })()
+  // The reason row is empty exactly when none of its regions has a sentence (#1214).
+  const hasWhy = walletBusy || blockMsg || error
   const canSubmit = !!proposer && count > 0 && !anyBadTouched && unvouched === 0 && !busy && block === null && !nameIssue
 
   async function submit() {
@@ -666,10 +668,12 @@ export default function NewPayroll() {
 
           {/* The reason Send is closed, inside the sticky card, on its own row under the button
               (#1214): after the card it fell below the fold on a long sheet, and beside the button
-              it widened that column and squeezed the document's. Each region stays mounted and the
-              sentence swaps inside it, so a screen reader hears the block appear, change and clear.
-              The busy one names the wallet's gate, which fails closed like the payment screen's. */}
-          <div className={'plf-whys' + (walletBusy || blockMsg || error ? '' : ' empty')}>
+              it widened that column and squeezed the document's. The two status regions stay mounted
+              and the sentence swaps inside them, so a screen reader hears the block appear, change
+              and clear. The error mounts when it appears, because role="alert" announces on
+              insertion. The busy one names the wallet's gate, which fails closed like the payment
+              screen's. */}
+          <div className={'plf-whys' + (hasWhy ? '' : ' empty')}>
             <div role="status" id="payroll-busy">{walletBusy && <div className="hint plf-why">{t(bal ? 'wallet.busyKept' : 'wallet.busyBlocked')}</div>}</div>
             <div role="status" id="payroll-block">{blockMsg && <div className="hint warn plf-why">{blockMsg}</div>}</div>
             {error && <div className="hint err plf-why" role="alert">{error}</div>}
