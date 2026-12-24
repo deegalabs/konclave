@@ -887,7 +887,7 @@ export default function SigningPanel() {
             </div>
           ) : errMsg ? (
             <div key="error" className="sign-err" tabIndex={-1} ref={errMount}>
-              <div className="hint err" role="alert" id="sign-err-text"><SendError text={errShown.text} shortfall={errShortfall} /></div>
+              <div className="hint err" role="alert" aria-atomic="false" id="sign-err-text"><SendError text={errShown.text} shortfall={errShortfall} /></div>
               {/* A refusal shows what the device read, so the member can compare it with the
                   proposal as the message asks; and no Try again, because a refusal is not a failed send. */}
               {errShown.kind === 'refusal' && bg.what && <DeviceReading what={bg.what} t={t} isOurs={isOurReceiver} heading={signAgain ? 'signing.readAgainHeading' : 'signing.readRefusedHeading'} />}

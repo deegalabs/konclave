@@ -49,7 +49,7 @@ beforeEach(() => { h.sends = 0; h.toasts = []; h.bgError = ''; h.short = false }
 afterEach(() => { cleanup(); sessionStorage.clear() })
 
 for (const [locale, d] of [['en', en], ['pt-BR', ptBR]] as const) {
-  const [before, after] = d['error.insufficientReserve']!.replace('{need}', '0.0005').split('{have}') as [string, string]
+  const [before, after] = `${d['error.insufficientReserve']!} ${d['error.shortfallAtSend']!}`.replace('{need}', '0.0005').split('{have}') as [string, string]
   for (const shown of [true, false])
     it(`a send refused for lack of funds, amounts ${shown ? 'shown' : 'hidden'} (${locale})`, async () => {
       localStorage.setItem('konclave.locale', locale)

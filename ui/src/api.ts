@@ -784,7 +784,7 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   if (expired) return destinationExpiredText(t, expired.refusal, expired.lines, expired.labelOf)
   if (error === DESTINATION_EXPIRED) return t('error.destinationExpired')
   // #1016. Before every rule that reads text: what the vault has and what this needs.
-  if (shortfall) return shortfallText(t, shortfall)
+  if (shortfall) return shortfallText(t, shortfall, 'propose')
   const refused = refusalFromError(error)
   if (refused) return t(refusalKey(refused, 'payment'))
   // #1187: a refused destination, by the seal's code, before any rule that reads text. A valid
@@ -807,7 +807,7 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   // The coordinator's own refusal arrives as `shortfall`, above; this reads the two figures out of a raw
   // engine error, where nobody has parsed anything yet. The local bridge's refusal carries no figures.
   const funds = shortfallInText(`${error ?? ''} ${detail ?? ''}`)
-  if (funds) return shortfallText(t, funds)
+  if (funds) return shortfallText(t, funds, 'propose')
   if (has('insufficient') || has('saldo')) return t('error.insufficient')
   // A client-side fetch failure surfaces as 'no connection' - match it BEFORE the ceremony
   // rule below, whose bare 'connection' substring would otherwise swallow it.

@@ -117,7 +117,7 @@ export function panelStep(end: ReplyEnd, t: TFn, lines: number): PanelStep {
   // #1016: not enough to pay it any more, by the coordinator's check or found while building. Nothing
   // was published; the words carry both figures.
   const shortfall = end.shortfall ?? shortfallInText(end.raw)
-  if (shortfall) return { do: 'fail', text: shortfallText(t, shortfall), raw: end.raw, shortfall }
+  if (shortfall) return { do: 'fail', text: shortfallText(t, shortfall, 'send'), raw: end.raw, shortfall }
   // Through humanError, so the money path never shows a binary path and a Rust struct.
   return { do: 'fail', text: humanError(t, end.raw), raw: end.raw }
 }
@@ -226,7 +226,7 @@ export function netReplyText(end: ReplyEnd, lines: number): { pt: string; en: st
   const s = end.why === 'error' ? end.shortfall ?? shortfallInText(end.raw) : undefined
   if (s) {
     const from = (d: Record<string, string>): TFn => (k, vars) => interpolate(d[k] ?? k, vars)
-    return { pt: shortfallText(from(ptBR), s), en: shortfallText(from(en), s), stop: true }
+    return { pt: shortfallText(from(ptBR), s, 'send'), en: shortfallText(from(en), s, 'send'), stop: true }
   }
   const raw = end.why === 'not-sendable' ? `${end.raw} (${end.state})` : end.raw
   return { pt: `Falha ao executar: ${raw}`, en: `Execute failed: ${raw}`, stop: true }

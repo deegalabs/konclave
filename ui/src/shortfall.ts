@@ -34,8 +34,11 @@ export function shortfallInText(raw: string): Shortfall | undefined {
 const KEYS = { highest_rate: 'error.insufficientReserve', not_counted: 'error.insufficientBeforeFee' } as const
 
 /** The sentence with both figures, every zatoshi kept: the gap between them is the point of it, and it
- *  is usually the fee. ONE wording for a refused proposal, a refused send and a raw engine error. `have`
- *  and `need` replace a figure where the screen draws it itself, under the veil. */
-export function shortfallText(t: TFn, s: Shortfall, have = fmtZatExact(s.availableZat), need = fmtZatExact(s.requiredZat)): string {
-  return t(s.fee ? KEYS[s.fee] : 'error.insufficientExact', { have, need })
+ *  is usually the fee. ONE wording of the figures for a refused proposal, a refused send and a raw engine
+ *  error. What to do about it differs (`at`): a payment refused at the send is approved and holds its
+ *  amount until it expires (`reservedZatOf`), so a new proposal can only use what is left.
+ *  `have` and `need` replace a figure where the screen draws it itself, under the veil. */
+export function shortfallText(t: TFn, s: Shortfall, at: 'propose' | 'send', have = fmtZatExact(s.availableZat), need = fmtZatExact(s.requiredZat)): string {
+  const figures = t(s.fee ? KEYS[s.fee] : 'error.insufficientExact', { have, need })
+  return `${figures} ${t(at === 'send' ? 'error.shortfallAtSend' : 'error.shortfallAtPropose')}`
 }

@@ -45,7 +45,7 @@ for (const [locale, d] of [['en', en], ['pt-BR', ptBR]] as const)
       const alert = await waitFor(() => { const e = document.querySelector('.hint.err[role=alert]'); expect(e).not.toBeNull(); return e! })
       expect(!!screen.queryByText(d['proposal.planRefusedTitle']!)).toBe(refuse) // the page meant
       expect(sent.n).toBe(1)
-      const whole = d['error.insufficientExact']!.replace('{have}', '0.00049').replace('{need}', '0.0005')
+      const whole = `${d['error.insufficientExact']!} ${d['error.shortfallAtSend']!}`.replace('{have}', '0.00049').replace('{need}', '0.0005')
       if (revealed) expect(alert.textContent).toBe(whole)
       else {
         expect(document.body.innerHTML).not.toMatch(/0[.,]00049|49000/)

@@ -11,7 +11,7 @@ export function SendError({ text, shortfall }: { text: string; shortfall?: Short
   const t = useT()
   if (!shortfall) return <>{text}</>
   return (
-    <SentenceWithSecret sentence={describeSigningError(shortfallText(t, shortfall, SECRET_MARK), t).text} sm label={t('signing.balanceLabel')}>
+    <SentenceWithSecret sentence={describeSigningError(shortfallText(t, shortfall, 'send', SECRET_MARK), t).text} sm label={t('signing.balanceLabel')}>
       {fmtZatExact(shortfall.availableZat)}
     </SentenceWithSecret>
   )
@@ -22,7 +22,7 @@ export function SendError({ text, shortfall }: { text: string; shortfall?: Short
 export function ProposalError({ text, shortfall }: { text: string; shortfall?: Shortfall }) {
   const t = useT()
   if (!shortfall) return <>{text}</>
-  const sentence = shortfallText(t, shortfall, SECRET_MARK, SECRET_MARK)
+  const sentence = shortfallText(t, shortfall, 'send', SECRET_MARK, SECRET_MARK)
   // Every wording names what the vault has first, then what the payment needs.
   const cut = sentence.indexOf(SECRET_MARK) + SECRET_MARK.length
   return (
