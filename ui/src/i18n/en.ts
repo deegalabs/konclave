@@ -1002,6 +1002,7 @@ export const en: Record<string, string> = {
   'payroll.errCsvRead': 'Could not read the CSV (local bridge offline?).',
   'payroll.errCsvRows': '{count} CSV line(s) with errors were ignored (e.g. line {row}: {reason}).',
   'payroll.errNoRows': 'Add at least one valid line.',
+  'payroll.blockEmpty': 'Add a line to start.',
   'payroll.errFixRows': 'Fix the flagged lines before sending for approval.',
   'payroll.errTitleChars': "The payroll's name has a tab, a line break or a text-direction mark, often carried in from a spreadsheet. Retype it without them.",
   'payroll.errTitleTooLong': "The payroll's name (period and description together) is longer than {max} characters. Shorten it.",

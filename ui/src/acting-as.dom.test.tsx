@@ -108,7 +108,10 @@ describe('the payroll screen proposes as the seat (#591)', () => {
   it('locked: the reason is said, no member is named, and submit is closed', async () => {
     ctl.acting = { ok: false, why: 'locked' }
     render(shell(<NewPayroll />))
-    expect(await screen.findByText(en('payment.actingLocked'))).toBeTruthy()
+    // Said twice on purpose (#1214): in the notice at the top, and in the card beside Send, which
+    // on a long sheet is the only one in view.
+    expect(await screen.findAllByText(en('payment.actingLocked'))).toHaveLength(2)
+    expect(document.getElementById('payroll-block')!.textContent).toBe(en('payment.actingLocked'))
     expect(screen.queryByText('Alice')).toBeNull()
     expect((screen.getByRole('button', { name: en('payroll.submitBtn') }) as HTMLButtonElement).disabled).toBe(true)
   })
@@ -148,7 +151,7 @@ describe('a locked device unlocks right on the proposing screen (#591)', () => {
   it('the payroll screen offers it too, and offers it for no other reason', async () => {
     ctl.acting = { ok: false, why: 'list-unread' }
     const first = render(shell(<NewPayroll />))
-    await screen.findByText(en('payment.actingListUnread'))
+    expect(await screen.findAllByText(en('payment.actingListUnread'))).toHaveLength(2)
     expect(screen.queryByLabelText(en('vaults.passphrase'))).toBeNull()
     first.unmount()
     ctl.acting = { ok: false, why: 'locked' }

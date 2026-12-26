@@ -16,7 +16,7 @@ import { costZat } from '../proposal-cost'
 import { useT, useTr } from '../i18n'
 import { useToast } from '../toast'
 import {
-  previewPayroll, createPayroll, getSelectedVault, getBeneficiaries, getLedger, getProposals, getProposalDetail, getVault, health, classifyAddress, addressRefusal, humanError, IS_NET,
+  previewPayroll, createPayroll, getSelectedVault, getBeneficiaries, getLedger, getProposals, getProposalDetail, getVault, health, classifyAddress, addressRefusal, humanError, IS_NET, ACTING_KEYS,
   type Beneficiary, type Proposal, type PayrollLine,
 } from '../api'
 import { useProposer } from '../use-proposer'
@@ -414,12 +414,17 @@ export default function NewPayroll() {
   const nameIssue = name ? titleProblem(name) : null
   const nameMsg = nameIssue === 'long' ? t('payroll.errTitleTooLong', { max: PAYROLL_TITLE_MAX }) : nameIssue === 'chars' ? t('payroll.errTitleChars') : null
   const blockMsg = (() => {
+    // No proposer closes Send whatever the sheet says (#1214): the same sentence as the notice at
+    // the top of the page, which on a long sheet is out of view. While it is still asked, nothing.
+    if (acting && !acting.ok) return t(ACTING_KEYS[acting.why])
     if (nameMsg) return nameMsg
     // A flagged line disables the button too; say so here, where the button points, instead of
     // leaving a greyed button and a red line to find above it.
     if (anyBadTouched) return t('payroll.errFixRows')
     if (unvouched > 0) return t('payroll.blockUnvouched', { n: unvouched })
-    if (count === 0 || block === null) return null
+    // An empty draft closes Send too; say why, rather than leave a greyed button (#1214).
+    if (count === 0) return t('payroll.blockEmpty')
+    if (block === null) return null
     if (walletBusy && block === 'balance-unknown') return null
     // Still loading is not "could not be worked out" (see NewPayment).
     if (feeEstimate.state === 'loading' && block === 'fee-unknown') return null
@@ -428,6 +433,8 @@ export default function NewPayroll() {
     const k = blockMessageKey(block)
     return k ? t(k, moneyVars) : null
   })()
+  // The reason row is empty exactly when none of its regions has a sentence (#1214).
+  const hasWhy = walletBusy || blockMsg || error
   const canSubmit = !!proposer && count > 0 && !anyBadTouched && unvouched === 0 && !busy && block === null && !nameIssue
 
   async function submit() {
@@ -659,6 +666,19 @@ export default function NewPayroll() {
             {proposer && <span className="plf-note">{tr('payroll.pvApprovalValue', { proposer })}</span>}
           </div>
 
+          {/* The reason Send is closed, inside the sticky card, on its own row under the button
+              (#1214): after the card it fell below the fold on a long sheet, and beside the button
+              it widened that column and squeezed the document's. The two status regions stay mounted
+              and the sentence swaps inside them, so a screen reader hears the block appear, change
+              and clear. The error mounts when it appears, because role="alert" announces on
+              insertion. The busy one names the wallet's gate, which fails closed like the payment
+              screen's. */}
+          <div className={'plf-whys' + (hasWhy ? '' : ' empty')}>
+            <div role="status" id="payroll-busy">{walletBusy && <div className="hint plf-why">{t(bal ? 'wallet.busyKept' : 'wallet.busyBlocked')}</div>}</div>
+            <div role="status" id="payroll-block">{blockMsg && <div className="hint warn plf-why">{blockMsg}</div>}</div>
+            {error && <div className="hint err plf-why" role="alert">{error}</div>}
+          </div>
+
           <div className="plf-rate">
             {usdOn ? (
               <span className="payamt-rate">
@@ -672,14 +692,7 @@ export default function NewPayroll() {
           </div>
         </div>
 
-        {/* Same reason as the payment screen: the gate fails closed, so name the block. Only once
-            there is a valid row - on an empty sheet the total is 0 and would always warn. */}
-        <div role="status" id="payroll-busy">{walletBusy && <div className="hint mt-sm">{t(bal ? 'wallet.busyKept' : 'wallet.busyBlocked')}</div>}</div>
-        {/* The region stays mounted and the sentence swaps inside it, so a screen reader hears the
-            block appear, change and clear. */}
-        <div role="status" id="payroll-block">{blockMsg && <div className="hint warn mt-sm">{blockMsg}</div>}</div>
         {uncheckedCount > 0 && <div className="hint mt-sm">{uncheckedCount === 1 ? t('payroll.copiedUncheckedOne') : t('payroll.copiedUnchecked', { n: uncheckedCount })}</div>}
-        {error && <div className="hint err mt-sm" role="alert">{error}</div>}
 
         {/* THE VEIL (tarja). It hides the VAULT's own figures - its balance, its history, its pending
             payments - so a glance at the screen does not read the treasury. It does not hide the
