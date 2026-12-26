@@ -66,8 +66,8 @@ export const LEAVE_A_VAULT: Section = {
           en: '**2. Free the balance.** An open proposal reserves part of the balance. Refuse the ones that will not be paid, or wait for them to expire (72 hours).',
         },
         {
-          'pt-BR': '**3. Proponha o pagamento com Máx.** Em Propor pagamento, cole o endereço e toque em Máx. Se o coordenador recusar dizendo que o cofre tem X e o pagamento precisa de Y, diminua o valor em Y menos X e proponha de novo. Isso acontece quando o cofre recebeu vários depósitos: o pagamento gasta mais notas e a taxa de rede é maior do que a que o Máx reserva.',
-          en: '**3. Propose the payment with Max.** In Propose payment, paste the address and tap Max. If the coordinator refuses it, saying the vault holds X and the payment needs Y, lower the amount by Y minus X and propose again. This happens when the vault received several deposits: the payment spends more notes, and the network fee is higher than the one Max leaves room for.',
+          'pt-BR': '**3. Proponha o pagamento com Máx.** Em Propor pagamento, cole o endereço e toque em Máx. Se o coordenador recusar dizendo que o cofre pode gastar X e o pagamento exige uma reserva de Y, diminua o valor em Y menos X e proponha de novo. Isso acontece quando o cofre recebeu vários depósitos: o pagamento gasta mais notas e a taxa de rede é maior do que a que o Máx reserva.',
+          en: '**3. Propose the payment with Max.** In Propose payment, paste the address and tap Max. If the coordinator refuses it, saying the vault can spend X and the payment needs Y, lower the amount by Y minus X and propose again. This happens when the vault received several deposits: the payment spends more notes, and the network fee is higher than the one Max leaves room for.',
         },
         {
           'pt-BR': '**4. Aprove, assine e envie.** Os membros aprovam até o quórum, os aparelhos assinam e alguém envia pela mesa, com a confirmação de sempre.',

@@ -205,6 +205,12 @@ this section from f063376f at the latest.
 
 ### Changed
 
+- **The coordinator's "insufficient funds" refusal says how the figure it asks for counts the network
+  fee.** A new `fee` field: `highest_rate` for the funding check, which counts the higher of the two
+  fee rates whatever the send will be charged, or `not_counted` when the amount alone is above the
+  balance. The app words the message from it (#1016). No rule about what is refused changed. This takes
+  effect when the coordinator is next built and deployed.
+
 - **The message for a send that could not be recorded no longer names the coordinator.** Nothing else changes for members.
 
 - **Payments pause around the NU8 network upgrade (block 3,685,000) until the coordinator is updated for it.** From 192 blocks before the upgrade, a send or a payroll is refused before it is built (409, reason `hold`). From the upgrade block, the engine still builds for NU7, and the coordinator refuses that build before it publishes a signing request (409, reason `not_updated`), so no member signs a transaction the network refuses and nothing is broadcast. A payment that moves funds between pools is paused earlier, from 288 blocks (about two hours) before the upgrade, once built. The engine, the wallets and the light servers are unchanged. Known limit: a coordinator run for testnet with this table pauses every send, since testnet's heights fall in the NU8 row (the hosted service runs mainnet only).

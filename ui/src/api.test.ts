@@ -160,12 +160,12 @@ describe('humanError - insufficient funds carries the two figures that decide it
   it('reads the engine figures out of the raw error and formats them as ZEC', () => {
     const raw = '/usr/local/bin/konclave-signer exited with 1: Error: propose_transfer: '
       + 'InsufficientFunds { available: Zatoshis(20000), required: Zatoshis(24000) }'
-    expect(humanError(t, raw)).toBe('have 0.0002 need 0.00024')
+    expect(humanError(t, raw)).toBe('have 0.0002 need 0.00024 error.shortfallAtPropose')
   })
 
   it('reads them out of the detail as well as the error', () => {
     expect(humanError(t, 'send failed', 'InsufficientFunds { available: Zatoshis(1), required: Zatoshis(2) }'))
-      .toBe('have 0.00000001 need 0.00000002')
+      .toBe('have 0.00000001 need 0.00000002 error.shortfallAtPropose')
   })
 
   it('falls back to the generic message when the figures are not there', () => {
@@ -198,12 +198,12 @@ describe('humanError - the helper 422 and the raw engine error say the same thin
 
   it('reads the helper refusal', () => {
     expect(humanError(t, 'insufficient funds',
-      '{"available_zat":20000,"required_zat":24000,"short_zat":4000}')).toBe('have 0.0002 need 0.00024')
+      undefined, undefined, undefined, { availableZat: 20_000, requiredZat: 24_000 })).toBe('have 0.0002 need 0.00024 error.shortfallAtPropose')
   })
 
   it('still reads the raw engine error', () => {
     expect(humanError(t, 'InsufficientFunds { available: Zatoshis(20000), required: Zatoshis(24000) }'))
-      .toBe('have 0.0002 need 0.00024')
+      .toBe('have 0.0002 need 0.00024 error.shortfallAtPropose')
   })
 })
 

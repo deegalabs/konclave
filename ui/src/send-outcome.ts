@@ -1,4 +1,5 @@
 import type { DestinationExpired } from './destination-expired'
+import type { Shortfall } from './shortfall'
 // What actually happened to a send (#280, #626).
 //
 // The coordinator replies after a blocking build+prove+broadcast that routinely outlives a proxy
@@ -77,7 +78,7 @@ export type SendReply =
   /** `state` is the payment's state when the coordinator refused because it is not ready to send
    *  (`sent` when another device sent it; `ready` when it says the payment may be on the network). `txid` when
    *  it broadcast and got an error back: the payment may be on the network. */
-  | { error: string; state?: string; txid?: string; reason?: string; heldUntil?: number; busy?: 'vault' | 'service'; tooLarge?: TooLarge; expired?: DestinationExpired }
+  | { error: string; state?: string; txid?: string; reason?: string; heldUntil?: number; busy?: 'vault' | 'service'; tooLarge?: TooLarge; expired?: DestinationExpired; shortfall?: Shortfall }
   /** The coordinator did not answer, or gave a gateway error with no reason. The money may have
    *  moved. The caller MUST resolve it against the vault before saying anything (#280). */
   | { unknown: true }
@@ -91,7 +92,7 @@ export type ReplyEnd =
   | { kind: 'not-sent'; why: 'unreachable' }
   | { kind: 'not-sent'; why: 'no-txid' }
   | { kind: 'not-sent'; why: 'not-sendable'; state: string; raw: string }
-  | { kind: 'not-sent'; why: 'error'; raw: string; epoch?: EpochEnding; tooLarge?: TooLarge; expired?: DestinationExpired }
+  | { kind: 'not-sent'; why: 'error'; raw: string; epoch?: EpochEnding; tooLarge?: TooLarge; expired?: DestinationExpired; shortfall?: Shortfall }
   /** `sentElsewhere`: the coordinator refused because another device sent it. */
   | { kind: 'resolve'; sentElsewhere?: true }
   | { kind: 'held'; txid?: string }
@@ -128,6 +129,8 @@ export function readReply(r: SendReply): ReplyEnd {
     if (epoch) return { kind: 'not-sent', why: 'error', raw: r.error, epoch }
     // #1053: the address expired after the quorum approved. Nothing was built or published.
     if (r.expired) return { kind: 'not-sent', why: 'error', raw: r.error, expired: r.expired }
+    // #1016: the vault can no longer fund it. Nothing was built or published.
+    if (r.shortfall) return { kind: 'not-sent', why: 'error', raw: r.error, shortfall: r.shortfall }
     return r.tooLarge ? { kind: 'not-sent', why: 'error', raw: r.error, tooLarge: r.tooLarge } : { kind: 'not-sent', why: 'error', raw: r.error }
   }
   if (!r.txid) return { kind: 'not-sent', why: 'no-txid' }
@@ -140,7 +143,7 @@ export function readReply(r: SendReply): ReplyEnd {
  *  for). */
 export type PanelResult =
   | { txid: string | null }
-  | { error: string }
+  | { error: string; shortfall?: Shortfall }
   | { unresolved: 'lost' | 'held' | 'broadcast'; txid?: string }
   /** A send the coordinator was too busy to start: signatures kept, send again offered. */
   | { busy: true }

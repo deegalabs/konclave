@@ -219,9 +219,10 @@ export default function NewPayment() {
       nav('/proposal', { state: { id: res.proposal.id } })
     } else {
       // #1053: a payment has no lines, so a line in the refusal is not named.
-      const msg = humanError(t, res.error, res.detail, res.tooLarge, res.expired && { refusal: res.expired, lines: 0 })
+      const msg = humanError(t, res.error, res.detail, res.tooLarge, res.expired && { refusal: res.expired, lines: 0 }, res.shortfall)
       setError(msg)
-      toast.err(msg)
+      // The toast outlives this screen, so it never carries the vault's figure (#1016).
+      toast.err(res.shortfall ? t('toast.proposeShort') : msg)
     }
   }
 
