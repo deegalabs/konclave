@@ -56,7 +56,8 @@ import encodeQR from '@paulmillr/qr'
 import '../redesign.css'
 import '../net.css'
 import { CREATION_PROTOCOL, creationVerdict } from '../creation-protocol'
-import { CREATE_DEVICE_CAP, noMarginWarning } from '../create-rule'
+import { CREATE_DEVICE_CAP, creationClosed, noMarginWarning } from '../create-rule'
+import { CreationClosed } from '../CreationClosed'
 import { WALLET_BUSY } from '../helper'
 import { GOV_LABEL_KEY, GOV_NOTE_KEY } from '../governance-words'
 import { HostNotice } from '../HostNotice'
@@ -143,14 +144,15 @@ function PinErr({ id, text, pe }: { id: string; text: string; pe: (pt: string, e
   return <span className="cv-err" id={id} role="status">{text ? `${pe('Erro:', 'Error:')} ${text}` : ''}</span>
 }
 
-function Shell({ error, children, onDashboard, embedded }: { error: string; children: ReactNode; onDashboard?: () => void; embedded?: boolean }) {
+function Shell({ error, children, onDashboard, embedded, titled }: { error: string; children: ReactNode; onDashboard?: () => void; embedded?: boolean; titled?: boolean }) {
   const t = useT()
   // Embedded (inside the /vaults create modal): render just the content, no full-page wrap /
   // letterhead / frame - the Dialog is the chrome. Same DKG flow, different container.
   if (embedded) {
     return (
       <div className="rd net-embedded">
-        <span id="create-title" className="sr-only">{t('vaults.createDialogTitle')}</span>
+        {/* The closed state's own heading names the dialog. */}
+        {!titled && <span id="create-title" className="sr-only">{t('vaults.createDialogTitle')}</span>}
         <HostNotice alert={!error} />
         {error && <div className="net-error" role="alert">{error}</div>}
         {children}
@@ -714,6 +716,8 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
 
   const begin = useCallback(
     async (asRole: 'create' | 'join', code: string, total: number, threshold: number, pin: string) => {
+      // Asked again here, so no form or button starts or joins a vault while creation is closed.
+      if (creationClosed()) { setError(tt('creation.closed.title')); return }
       if (startGuardRef.current) return
       if (!testOkRef.current) return
       // A quorum the signing library would refuse never reaches the room (#589): the creator's
@@ -1102,6 +1106,13 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
   // Create modal (embedded), idle: two separate views - CREATE or JOIN - toggled, never both at
   // once, each purpose-built and on brand. Each participant gives their OWN name (travels in the
   // relay hello, so everyone's member list shows real names). DKG logic unchanged.
+  if (phase === 'idle' && embedded && creationClosed()) {
+    return (
+      <Shell error={error} embedded titled>
+        <CreationClosed as="h2" id="create-title" invited={inviteFromLink} onClose={() => onLeave?.()} />
+      </Shell>
+    )
+  }
   if (phase === 'idle' && embedded && showJoin) {
     return (
       <Shell error={error} embedded>
@@ -1301,6 +1312,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
   if (phase === 'idle') {
     return (
       <Shell error={error} embedded={embedded} onDashboard={groupVk ? openDashboard : undefined}>
+        {creationClosed() ? <CreationClosed as="h1" /> : <>
         <h1 className="net-h1">{tt('net.idle.title')}</h1>
         <p className="net-lead">{ttr('net.idle.lead')}</p>
         <p className="net-lead" style={{ fontSize: '.85rem', opacity: 0.8 }}>{ttr('net.idle.purpose')}</p>
@@ -1380,6 +1392,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             </button>
           </div>
         </div>
+        </>}
 
         {savedVaults.length > 0 && (
           <div className="net-card" style={{ marginTop: 16 }}>
@@ -1417,7 +1430,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             onRemoved={() => { setDeleting(null); void refreshSaved(); window.setTimeout(() => document.getElementById('net-restore-title')?.focus(), 0) }} />
         )}
 
-        <p className="net-tip">{ttr('net.idle.tip')}</p>
+        {!creationClosed() && <p className="net-tip">{ttr('net.idle.tip')}</p>}
       </Shell>
     )
   }
