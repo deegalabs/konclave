@@ -325,7 +325,7 @@ Cross-cutting guarantees that hold across every use case:
 
 | # | Use case | Route | Actor |
 |---|---|---|---|
-| UC-1 | Create a vault (DKG, in-vault modal) | `/vaults` (embedded `<NetVault embedded />`) | Treasurer |
+| UC-1 | Create a vault (DKG, in-vault modal); closed in the app | `/vaults` (embedded `<NetVault embedded />`) | Treasurer |
 | UC-2 | Create / join a vault across devices | `/vaults` modal (standalone `/net` is legacy/diagnostics) | 2-3 browser devices |
 | UC-3 | Fund / Receive | `/receive` | Sender / treasurer |
 | UC-4 | Propose a payment | `/pay` | A member (proposer) |
@@ -340,6 +340,9 @@ Cross-cutting guarantees that hold across every use case:
 | UC-13 | Beneficiaries registry | `/people` | Treasurer |
 
 ### UC-1 - Create a vault (DKG, in-vault modal)
+- **Status:** creating new vaults is closed in the app, on every route below. Vaults that already exist
+  keep working, and one whose keys were already made can still finish its registration. The rest of
+  this section describes the flow as built.
 - **Where:** the real create path is the embedded `<NetVault embedded />` modal launched from
   `/vaults` ([ADR-0009](adr/0009-vault-ia-restructure.md)), so creation happens inside the vault
   shell without ejecting to a separate route. The old standalone `/create` / `/net` routes remain
@@ -450,7 +453,8 @@ Cross-cutting guarantees that hold across every use case:
 - **Flow:** displays the real members (name + FROST comm pubkey), coordinator vs. signer role,
   and the quorum seal `t of n`.
 - **Honest limits:** membership is fixed at DKG; this screen is a viewer, not an editor. When a
-  member leaves, the group moves the money to a new vault: [WHEN_A_MEMBER_LEAVES.md](WHEN_A_MEMBER_LEAVES.md).
+  member leaves, the group moves the money out with a normal payment to an ordinary single-signature
+  shielded wallet, not to another vault: [WHEN_A_MEMBER_LEAVES.md](WHEN_A_MEMBER_LEAVES.md).
 
 ### UC-13 - Beneficiaries registry (address book)
 - **Flow:** list/register/edit/delete beneficiaries (name, address, default memo, public flag);
@@ -676,14 +680,14 @@ before the builder if `sum + fee > available`.
 
 ## 7. Step-by-step quick reference
 
-The everyday flow, route by route. For a group that has just created its vault, the plain-language
+The everyday flow, route by route. For a group new to its vault, the plain-language
 version, with the day-one checklist and what to do if something stops working, is
 [FIRST_DAY.md](FIRST_DAY.md).
 
-1. **Create or join a vault** - open the create modal from `/vaults` (the embedded
-   `<NetVault embedded />` flow; standalone `/create` and `/net` are legacy/diagnostics). Members +
-   quorum (defaults to 2-of-3); key born by DKG, never whole.
-2. **Fund it** (`/receive`) - share the shielded address (QR + ZIP-321) and receive ZEC.
+1. **Open your vault** (`/vaults`), or import it from a backup. Creating new vaults is closed in the
+   app; UC-1 describes how it worked.
+2. **Fund it** (`/receive`) - share the shielded address (QR + ZIP-321) and receive ZEC. Test amounts
+   only.
 3. **Propose a payment** (`/pay`) - amount + recipient; address + balance validated up front.
 4. **Approve to quorum** (`/proposals` → a proposal) - approve/refuse; nothing moves until `t`;
    proposals expire.
@@ -695,8 +699,9 @@ version, with the day-one checklist and what to do if something stops working, i
    once.
 7. **Account** (`/ledger`) - full internal ledger + itemized CSV for the accountant.
 
-Try the flow by creating a vault at [konclave-demo.vercel.app](https://konclave-demo.vercel.app)
-(there is no demo data); run it for real per the README's **Try it** section; the same walkthrough is in-app under `/docs`.
+To see FROST signing without a vault, open the
+[browser signer](https://konclave-demo.vercel.app/#/signer). To run the code locally, see the README's
+**Try it** section; the same walkthrough is in-app under `/docs`.
 
 ---
 

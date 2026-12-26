@@ -23,6 +23,11 @@
   margin: 0 0 18px;
 }
 
+/* The test amounts notice above the address card keeps its distance from it. */
+.rcv .dash-testonly {
+  margin-bottom: 18px;
+}
+
 .rcv-grid {
   display: grid;
   grid-template-columns: 220px 1fr;

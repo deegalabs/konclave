@@ -8,6 +8,9 @@ import { codeOf } from './source-scan'
 import { InviteCard } from './screens/CeremonyParts'
 
 vi.setConfig({ testTimeout: 30_000 })
+// New vaults are closed in this build (creation-closed.dom.test.tsx). These tests stand below that rule:
+// they check the creation screens the app still carries.
+vi.mock('./create-rule', async (orig) => ({ ...(await orig<typeof import('./create-rule')>()), creationClosed: () => false }))
 vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 
 const { default: NetVault } = await import('./screens/NetVault')
