@@ -154,6 +154,16 @@ pub enum SpendPlan {
     },
 }
 
+impl SpendPlan {
+    /// The address of every line the plan pays.
+    fn addresses(&self) -> Vec<&str> {
+        match self {
+            SpendPlan::Payment { to, .. } => vec![to],
+            SpendPlan::Payroll { lines } => lines.iter().map(|l| l.address.as_str()).collect(),
+        }
+    }
+}
+
 /// What the wallet says when asked whether it can fund a plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Funding {
@@ -301,7 +311,11 @@ pub fn funding_check(
     plan: &SpendPlan,
     devices: usize,
 ) -> Result<Funding, ToolError> {
-    funding_check_capped(sc, plan, net_send::max_signable_actions(devices))
+    funding_check_capped(
+        sc,
+        plan,
+        net_send::max_signable_actions_paying(devices, plan.addresses()),
+    )
 }
 
 /// [`funding_check`] against a given action cap, so the refusal can be driven with the vectors the
@@ -397,7 +411,7 @@ fn funding_check_capped(
 /// larger than the vault can sign, the same notes are asked for again with ONE change output, and the
 /// smaller build is kept. Which notes are spent never changes between the two; only how the change is
 /// paid. The cap itself is `max_actions`, which every caller reads from
-/// [`net_send::max_signable_actions`]: no number goes to the signer.
+/// [`net_send::max_signable_actions_paying`]: no number goes to the signer.
 pub(crate) fn build_within_cap(
     sc: &SendConfig,
     plan: &SpendPlan,
@@ -901,7 +915,7 @@ pub fn net_prepare_send_gated<T: Transport>(
         poll_delay,
         gate,
         // The devices this request is really sealed to (none: it goes out in plaintext).
-        net_send::max_signable_actions(device_pubs.len()),
+        net_send::max_signable_actions_paying(device_pubs.len(), plan.addresses()),
     )
 }
 
@@ -1283,12 +1297,18 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// The device the stand-in relay answers as, when a request is sealed.
+    fn room_device() -> konclave_seal::DeviceKey {
+        konclave_seal::DeviceKey::from_secret_bytes(&[7; 32])
+    }
+
     /// A relay that plays the devices: when the helper's signing request lands in the room it posts
     /// the quorum's answer (one signature per requested spend) as another party. A real `RelayState`
     /// underneath, no sockets.
     struct DevicesOnTheRelay {
         state: std::sync::Arc<crate::relay::RelayState>,
-        /// The `pczt_hex` of every signing request posted into the room, as the room saw it.
+        /// The `pczt_hex` of every signing request posted into the room, opened if it was sealed to
+        /// `room_device`; a post that cannot be read is here as it was sent.
         published: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
         /// How many other responses are posted into the room before the devices' answer.
         extra: usize,
@@ -1308,8 +1328,21 @@ mod tests {
             let posted = self.call("POST", url, body)?;
             let outer: serde_json::Value = serde_json::from_slice(body).unwrap();
             let data = outer["data"].as_str().unwrap_or_default();
-            if let Ok(req) = serde_json::from_str::<net_send::SignRequest>(data) {
-                self.published.lock().unwrap().push(req.pczt_hex.clone());
+            // Sealed or not, as a device reads it.
+            let opened = konclave_seal::envelope::open_envelope(
+                &room_device(),
+                net_send::SEALED_REQUEST_KIND,
+                data,
+            )
+            .ok();
+            let request = opened.as_deref().unwrap_or(data.as_bytes());
+            let read = serde_json::from_slice::<net_send::SignRequest>(request);
+            // What no device here can read still reached the room, so it is recorded whole.
+            self.published.lock().unwrap().push(match &read {
+                Ok(req) => req.pczt_hex.clone(),
+                Err(_) => data.to_string(),
+            });
+            if let Ok(req) = read {
                 let answer = net_send::SignResponse {
                     kind: net_send::RESPONSE_KIND.to_string(),
                     sigs: req
@@ -1386,6 +1419,7 @@ mod tests {
             device_pubs,
             max_actions,
             payroll,
+            "utest1x",
             Fault::None,
         )
     }
@@ -1438,6 +1472,7 @@ mod tests {
         device_pubs: &[String],
         max_actions: Option<usize>,
         payroll: bool,
+        to: &str,
         fault: Fault,
     ) -> (Result<SignedSend, ToolError>, Vec<String>, bool) {
         let dir =
@@ -1528,14 +1563,14 @@ mod tests {
         let plan = if payroll {
             SpendPlan::Payroll {
                 lines: vec![PayrollDest {
-                    address: "utest1x".into(),
+                    address: to.into(),
                     value_zat: 1000,
                     memo: None,
                 }],
             }
         } else {
             SpendPlan::Payment {
-                to: "utest1x".into(),
+                to: to.into(),
                 value_zat: 1000,
                 memo: None,
             }
@@ -1759,6 +1794,7 @@ mod tests {
             &[],
             None,
             false,
+            "utest1x",
             Fault::ExtractFails,
         );
         assert!(r.is_err());
@@ -1776,6 +1812,7 @@ mod tests {
             &[],
             None,
             false,
+            "utest1x",
             Fault::SignedUnreadable,
         );
         assert!(r.is_err());
@@ -1794,6 +1831,7 @@ mod tests {
             &[],
             None,
             false,
+            "utest1x",
             Fault::InjectFails,
         );
         let why = r.expect_err("no answer could be checked").to_string();
@@ -2397,57 +2435,115 @@ mod tests {
         assert!(proved);
     }
 
-    /// The send's own cap is the one for the devices it seals to. Sealed to 200 devices the
-    /// four-action transaction is over it, so it is refused before the prove; sized for no devices it
-    /// would have been proved first and refused only by the exact check.
-    #[cfg(unix)]
+    /// The device counts on either side of the point where the cap drops below the vector's four
+    /// actions: a request sealed to `LAST_FOR_FOUR` devices may carry four, one more device and it may
+    /// not. More than any vault holds, because the vector is small. `the_device_counts_straddle_the_cap`
+    /// fails when a new size model moves the point, so the tests below cannot leave it unnoticed.
+    const LAST_FOR_FOUR: usize = 372;
+    const FIRST_BELOW_FOUR: usize = LAST_FOR_FOUR + 1;
+
     #[test]
-    fn the_send_derives_its_cap_from_the_devices_it_seals_to() {
-        let pubs: Vec<String> = (0..200)
-            .map(|_| {
-                konclave_seal::DeviceKey::generate()
+    fn the_device_counts_straddle_the_cap() {
+        assert_eq!(net_send::max_signable_actions(LAST_FOR_FOUR), 4);
+        assert_eq!(net_send::max_signable_actions(FIRST_BELOW_FOUR), 3);
+    }
+
+    /// `n` device public keys, in hex: the stand-in relay's device and `n - 1` others.
+    #[cfg(unix)]
+    fn device_pubs(n: usize) -> Vec<String> {
+        std::iter::once(room_device())
+            .chain(std::iter::repeat_with(konclave_seal::DeviceKey::generate))
+            .take(n)
+            .map(|device| {
+                device
                     .public_bytes()
                     .iter()
                     .map(|b| format!("{b:02x}"))
                     .collect()
             })
-            .collect();
-        assert!(net_send::max_signable_actions(pubs.len()) < 4);
-        let (result, seen, proved) =
-            prepare_against_stand_ins_as("derived", PROVEN, 0, Some(VECTOR), &pubs, None, false);
+            .collect()
+    }
+
+    /// The send's own cap is the one for the devices it seals to: the four-action transaction is sent
+    /// at the last device count that allows four, and refused before the prove with one device more.
+    #[cfg(unix)]
+    #[test]
+    fn the_send_derives_its_cap_from_the_devices_it_seals_to() {
+        let send = |tag: &str, devices: usize| {
+            let pubs = device_pubs(devices);
+            prepare_against_stand_ins_as(tag, PROVEN, 0, Some(VECTOR), &pubs, None, false)
+        };
+        let (result, seen, proved) = send("derived-at", LAST_FOR_FOUR);
+        assert!(result.is_ok(), "{:?}", result.err());
+        assert!(proved);
+        assert_eq!(seen.len(), 1, "the sealed request reached the room");
+
+        let (result, seen, proved) = send("derived-over", FIRST_BELOW_FOUR);
         let e = result.expect_err("refused");
         assert_eq!(
-            net_send::TooLarge::of(&e).map(|t| t.max),
-            Some(net_send::max_signable_actions(pubs.len()))
+            net_send::TooLarge::of(&e),
+            Some(net_send::TooLarge {
+                actions: 4,
+                max: 3,
+                payroll: false
+            }),
+            "{e}"
         );
         assert!(!proved, "the count refused it, before the prove");
         assert!(seen.is_empty());
     }
 
-    /// The exact check: a request that does not fit the relay is refused before it is posted, even when
-    /// the count let it through. Here the count cannot read the unproven transaction (so it lets it
-    /// through, D3), and the real four-action PCZT is sealed to more devices than any vault may hold.
-    /// A payroll, so the refusal carries the plan from this site too.
+    /// The length of each address is counted in the send's own cap too, before the prove.
+    #[cfg(unix)]
+    #[test]
+    fn the_send_counts_the_length_of_the_address() {
+        let send = |tag: &str, chars: usize| {
+            prepare_against_stand_ins_faulty(
+                tag,
+                PROVEN,
+                0,
+                Some(VECTOR),
+                &device_pubs(3),
+                None,
+                false,
+                &"u".repeat(chars),
+                Fault::None,
+            )
+        };
+        let (result, seen, proved) = send("addr-covered", net_send::PCZT_ADDRESS_CHARS);
+        assert!(result.is_ok(), "{:?}", result.err());
+        assert!(proved);
+        assert_eq!(seen.len(), 1);
+
+        let (result, seen, proved) = send("addr-long", 40_227);
+        let e = result.expect_err("refused");
+        assert_eq!(
+            net_send::TooLarge::of(&e),
+            Some(net_send::TooLarge {
+                actions: 4,
+                max: 0,
+                payroll: false
+            }),
+            "{e}"
+        );
+        assert!(!proved, "the count refused it, before the prove");
+        assert!(seen.is_empty());
+    }
+
+    /// The exact check: a request that does not fit the relay is refused before it is posted, whatever
+    /// the count said. Here the cap handed to the send says four actions fit, so the count
+    /// passes and the transaction is proved, and the real four-action request is sealed to more devices
+    /// than the relay's message has room for. The most it reports is below the four that did not fit,
+    /// whatever the cap said. A payroll, so the refusal carries the plan from this site too.
     #[cfg(unix)]
     #[test]
     fn a_signing_request_larger_than_the_relay_accepts_is_never_posted() {
-        let pubs: Vec<String> = (0..200)
-            .map(|_| {
-                konclave_seal::DeviceKey::generate()
-                    .public_bytes()
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect()
-            })
-            .collect();
-        let (result, seen, _) = prepare_against_stand_ins_as(
-            "oversize",
-            PROVEN,
-            0,
-            None,
-            &pubs,
-            Some(net_send::max_signable_actions(pubs.len())),
-            true,
+        let pubs = device_pubs(440);
+        let (result, seen, proved) =
+            prepare_against_stand_ins_as("oversize", PROVEN, 0, None, &pubs, Some(4), true);
+        assert!(
+            proved,
+            "the count let it through, so the exact check answers"
         );
         let e = result.expect_err("refused");
         assert_eq!(
@@ -3020,7 +3116,7 @@ mod tests {
     }
 
     /// The cap the funding check applies is the one for the vault's devices: the four-action
-    /// transaction is signable by a 2-of-3 and not by a vault sealed to 200 devices.
+    /// transaction is signable up to the last device count that allows four, and not with one more.
     #[cfg(unix)]
     #[test]
     fn the_funding_check_sizes_the_cap_for_the_vaults_devices() {
@@ -3029,11 +3125,51 @@ mod tests {
             Funding::Ok
         );
         assert_eq!(
-            funding_with("many", |sc, plan| funding_check(sc, plan, 200)).unwrap(),
-            Funding::TooLarge {
-                actions: 4,
-                max: net_send::max_signable_actions(200)
-            }
+            funding_with("at", |sc, plan| funding_check(sc, plan, LAST_FOR_FOUR)).unwrap(),
+            Funding::Ok
+        );
+        assert_eq!(
+            funding_with("over", |sc, plan| funding_check(sc, plan, FIRST_BELOW_FOUR)).unwrap(),
+            Funding::TooLarge { actions: 4, max: 3 }
+        );
+    }
+
+    /// The length of each address is counted when a plan is proposed: one long address in a payment, or
+    /// many longer ones in a payroll, lower the cap below the four actions; ordinary ones do not.
+    #[cfg(unix)]
+    #[test]
+    fn the_funding_check_counts_the_length_of_each_address() {
+        let payroll = |lines: usize, chars: usize| SpendPlan::Payroll {
+            lines: vec![
+                PayrollDest {
+                    address: "u".repeat(chars),
+                    value_zat: 1000,
+                    memo: None,
+                };
+                lines
+            ],
+        };
+        let ask = |tag: &str, plan: SpendPlan| {
+            funding_with(tag, |sc, _| funding_check(sc, &plan, 3)).unwrap()
+        };
+        assert_eq!(
+            ask("addr-covered", payroll(20, net_send::PCZT_ADDRESS_CHARS)),
+            Funding::Ok
+        );
+        assert_eq!(
+            ask("addr-payroll", payroll(20, 1_500)),
+            Funding::TooLarge { actions: 4, max: 3 }
+        );
+        assert_eq!(
+            ask(
+                "addr-payment",
+                SpendPlan::Payment {
+                    to: "u".repeat(40_227),
+                    value_zat: 1000,
+                    memo: None,
+                }
+            ),
+            Funding::TooLarge { actions: 4, max: 0 }
         );
     }
 

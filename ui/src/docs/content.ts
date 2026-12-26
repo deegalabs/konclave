@@ -428,9 +428,9 @@ export const SECTIONS: Section[] = [
         k: 'p',
         t: {
           'pt-BR':
-            '**Folha de pagamento.** Várias pessoas podem ser pagas numa transação, aprovada uma vez. Na web, por enquanto, são umas 4 a 5 linhas por folha, menos quando o saldo do cofre é feito de muitos depósitos pequenos (#821).',
+            '**Folha de pagamento.** Várias pessoas podem ser pagas numa transação, aprovada uma vez. Na web, por enquanto, são umas 19 a 20 linhas por folha, menos quando o saldo do cofre é feito de muitos depósitos pequenos (#821).',
           en:
-            '**Payroll.** Several people can be paid in one transaction, approved once. On the web this is about 4 to 5 lines per payroll for now, fewer when the vault’s balance is made of many small deposits (#821).',
+            '**Payroll.** Several people can be paid in one transaction, approved once. On the web this is about 19 to 20 lines per payroll for now, fewer when the vault’s balance is made of many small deposits (#821).',
         },
       },
       {

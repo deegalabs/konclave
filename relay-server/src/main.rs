@@ -89,13 +89,30 @@ const PRODUCTION: Ceilings = Ceilings {
     active_floor: 384 * 1024,
 };
 
-/// What the largest signing ceremony a vault can run takes in a room, in the cost unit above,
-/// rounded up. Measured, not guessed (`relay-server/CHANGELOG.md` has the table): the largest
-/// request a post may carry (128 KiB), the coordinating device's `sreq` carrying the PCZT when not
-/// every device has registered its key (about 80 KiB), thirteen sequential spends of five devices
-/// each (about 43 KiB), the devices' answers and the arming tally (about 5 KiB). The sealed form
-/// of a request is smaller (about 152 KiB all told); this is the bigger of the two.
-const LARGEST_CEREMONY_BYTES: usize = 256 * 1024;
+/// What the largest signing ceremony a five-device vault can run takes in a room, in the cost unit
+/// above. The sizes of the messages were measured (`relay-server/CHANGELOG.md` has the table); how
+/// many spends, and how large the transaction copy is, come from the coordinator's size estimate
+/// through `konclave_http`, so a new estimate is checked against the floor when the relay is built.
+///
+/// This is the ceremony whose request is not sealed (not every device has registered its key). One
+/// sealed to the devices, in the form sent today, is held to fewer actions and is smaller.
+///
+/// It counts bytes only. A room also keeps at most `MAX_MSGS` messages, and this ceremony takes about
+/// 541 with every spend signed by five devices, so its oldest messages leave by that rule first
+/// (`relay-server/CHANGELOG.md`, Known limits).
+const LARGEST_CEREMONY_BYTES: usize = {
+    let spends = konclave_http::MAX_UNSEALED_ACTIONS;
+    // The helper's request, at the most a post may carry, and what a room counts around it.
+    let request = MAX_DATA + 256;
+    // The coordinating device's `sreq`: the transaction copy in base64, and the fields beside it.
+    let sreq = (konclave_http::MAX_UNSEALED_PCZT * 4).div_ceil(3) + 256;
+    // One spend with five devices: 5 `s1`, `sp`, 5 `s2`, `signed`.
+    let ceremony = spends * 3_400;
+    // The devices' `net-sign-response`, then `rejoin` and `armed` from five devices.
+    let response = spends * 170;
+    let tally = 3 * 1024;
+    request + sreq + ceremony + response + tally
+};
 
 /// What one message can cost at most: a post of the largest `data` and `from`, every byte of them
 /// one that JSON writes as six.

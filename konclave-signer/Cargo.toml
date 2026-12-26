@@ -51,6 +51,9 @@ zcash_client_sqlite = { version = "0.23.0", features = ["transparent-inputs", "o
 [dev-dependencies]
 # The device's own sighash, to run the signer and the device side by side on the real NU7 vector.
 konclave-wasm = { path = "../konclave-wasm" }
+# The coordinator's size model and its published copy, measured on a payroll this builder makes
+# (#1283). The orchestrator does not depend on the signer, so this adds no cycle. Test builds only.
+orchestrator = { path = "../orchestrator" }
 # The library's own wallet test harness, so a real sqlite wallet with fake blocks is driven through
 # `propose_and_build` (the note-order tests). Test builds only.
 zcash_client_backend = { version = "0.25.0", features = ["test-dependencies"] }
