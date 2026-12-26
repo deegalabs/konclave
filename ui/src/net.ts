@@ -10,6 +10,7 @@
 
 import { CROCKFORD } from './format'
 import { CREATION_PROTOCOL } from './creation-protocol'
+import { en } from './i18n/en'
 import { forgetRefusedServiceUrl, readServiceUrl, storeServiceUrl, type ServiceUrlRefusal } from './service-url'
 
 // One key at a time, never the env object (#605, src/env-reads.test.ts).
@@ -389,20 +390,18 @@ export function pinLengthNote(pin: string): number | null {
   return (n >= 10 && n <= 12) || (n >= 14 && n <= 16) ? n : null
 }
 
-/** What every form says. `check` is for joining; `own13` for the creator who chose a PIN of 13
- *  digits that does not end in its check digit. */
+/** What every form says, as dictionary keys. `check` is for joining; `own13` for the creator who
+ *  chose a PIN of 13 digits that does not end in its check digit. */
 export const PIN_MESSAGES = {
-  check: { pt: 'Confira o PIN: um dígito parece errado.', en: 'Check the PIN: a digit looks wrong.' },
-  digits: { pt: 'Digite só os dígitos do PIN.', en: 'Type only the digits of the PIN.' },
-  own13: {
-    pt: 'Um PIN de 13 dígitos precisa terminar no dígito de conferência. Escolha outro tamanho, ou use o PIN que o app gerou.',
-    en: 'A PIN of 13 digits must end in its check digit. Choose another length, or use the PIN the app made.',
-  },
-}
+  check: 'net.pin.check',
+  digits: 'net.pin.digits',
+  own13: 'net.pin.own13',
+} as const
 
-/** The one reason a form refuses a PIN that is long enough, or null. `creating` is the creator who
- *  chose the PIN: a 13-digit PIN that fails its check gets the words for that. */
-export function pinProblem(pin: string, creating: boolean): { pt: string; en: string } | null {
+/** The dictionary key of the one reason a form refuses a PIN that is long enough, or null.
+ *  `creating` is the creator who chose the PIN: a 13-digit PIN that fails its check gets the words
+ *  for that. */
+export function pinProblem(pin: string, creating: boolean): (typeof PIN_MESSAGES)[keyof typeof PIN_MESSAGES] | null {
   if (pinNeedsPlainDigits(pin)) return PIN_MESSAGES.digits
   if (pinCheckFails(pin)) return creating ? PIN_MESSAGES.own13 : PIN_MESSAGES.check
   return null
@@ -430,7 +429,7 @@ export async function deriveRoom(code: string, pin: string): Promise<string> {
   const p = canonicalPin(pin)
   if (!pinIsLongEnough(p)) throw new Error(`a PIN of at least ${MIN_PIN_LENGTH} characters is required`)
   const problem = pinProblem(p, false)
-  if (problem) throw new Error(problem.en)
+  if (problem) throw new Error(en[problem])
   const data = new TextEncoder().encode(`konclave-room-v${CREATION_PROTOCOL}\u0000${code}\u0000${p}`)
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data))
   return Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('') // 128-bit hex room id
