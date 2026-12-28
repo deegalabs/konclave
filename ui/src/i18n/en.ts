@@ -54,7 +54,7 @@ export const en: Record<string, string> = {
   'toast.vaultRemoved': '{name} removed from this device.',
   'toast.copyFailed': 'Could not copy. Select the text and copy it by hand.',
   'error.insufficient': 'The vault does not have enough balance for this amount (including the network fee).',
-  'error.sendUnclear': 'The app lost contact with the vault while sending. The payment may have reached the network; check the vault\'s history before you send it again.',
+  'error.sendUnclear': 'The app lost contact with the vault while sending. The payment may have reached the network. Before you send it again, look for a new transaction in the vault\'s history: it may be this payment, even if it does not read as sent.',
   'error.ceremony': 'The send could not be completed. Check your connection and try again in a moment; nothing was sent.',
   'error.share': 'One of the key shares failed to sign. Make sure the quorum members are available.',
   'error.expired': 'The proposal has expired. Create a new one.',
@@ -1683,6 +1683,8 @@ export const en: Record<string, string> = {
   'receive.viewTx': 'View',
   'receive.txReceived': 'received',
   'receive.txSent': 'sent',
+  'receive.txUnknown': 'not identified',
+  'receive.txUnknownNote': '"Not identified" means the app cannot tell whether that transaction brought money in or took it out. Every deposit reads this way, and so does a payment that went out without being recorded.',
 
   // Toast and Receive polish (#320)
   'toast.dismiss': 'Dismiss notice',

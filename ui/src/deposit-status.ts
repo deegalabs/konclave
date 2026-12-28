@@ -25,16 +25,30 @@ export function confirmationsOf(tip: number | null | undefined, height: number |
   return tip && height && tip >= height ? tip - height + 1 : null
 }
 
-/** `txs` newest first, as the coordinator answers; `sentIds` the vault's own payments (from the
- *  ledger), which are not deposits, or `null` until the ledger has answered. */
+/** Which way a transaction of the vault's history went, as far as the app can prove it. */
+export type TxDirection = 'sent' | 'received' | 'unknown'
+
+/** The one rule for a row's direction: the history's labels and the band's count both read it.
+ *  `sentIds` are the txids the ledger holds, or `null` until it has answered.
+ *
+ *  A txid in the ledger proves "sent". Nothing the app reads proves "received": the coordinator
+ *  answers a transaction's id and block and no direction, and a txid the ledger lacks is a deposit
+ *  or a payment that went out and was not recorded. So the answer is "unknown" there, and
+ *  "received" waits for a source that proves it (#125). */
+export function directionOf(txid: string, sentIds: ReadonlySet<string> | null): TxDirection {
+  return sentIds?.has(txid) ? 'sent' : 'unknown'
+}
+
+/** `txs` newest first, as the coordinator answers; `sentIds` as `directionOf` takes them. */
 export function depositStatus(bal: Balance | null, txs: WalletTx[] | null, sentIds: ReadonlySet<string> | null): DepositStatus {
   if (!bal || !txs) return { kind: 'unknown' }
   if (txs.length === 0) return (bal.total_zat ?? 0) > 0 ? { kind: 'unknown' } : { kind: 'empty' }
   if ((confirmingZatOf(bal) ?? 0) > 0) {
-    // Counted only from a deposit (the newest row with a block, when the ledger says it is not the
-    // vault's own payment), and only while it is under what a deposit needs.
+    // Counted from the newest row with a block, unless the ledger names it as the vault's own
+    // payment or has not answered yet, and only while it is under what a deposit needs. The
+    // sentence says "money is confirming" and claims no direction, so an unknown row counts.
     const newest = txs.find((x) => !!x.mined_height)
-    const n = newest && sentIds && !sentIds.has(newest.txid) ? confirmationsOf(bal.chain_tip_height, newest.mined_height) : null
+    const n = newest && sentIds && directionOf(newest.txid, sentIds) !== 'sent' ? confirmationsOf(bal.chain_tip_height, newest.mined_height) : null
     return { kind: 'confirming', confirmations: n !== null && n < CONFIRMATIONS_UNTRUSTED ? n : null, needed: CONFIRMATIONS_UNTRUSTED }
   }
   if ((bal.spendable_zat ?? 0) > 0) return { kind: 'ready' }

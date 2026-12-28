@@ -54,7 +54,7 @@ export const ptBR: Record<string, string> = {
   'toast.vaultRemoved': 'Cofre removido deste aparelho: {name}.',
   'toast.copyFailed': 'Não deu para copiar. Selecione o texto e copie à mão.',
   'error.insufficient': 'Saldo insuficiente no cofre para este valor (somando a taxa de rede).',
-  'error.sendUnclear': 'O app perdeu o contato com o cofre durante o envio. O pagamento pode ter chegado à rede; confira o histórico do cofre antes de enviar de novo.',
+  'error.sendUnclear': 'O app perdeu o contato com o cofre durante o envio. O pagamento pode ter chegado à rede. Antes de enviar de novo, procure uma transação nova no histórico do cofre: pode ser este pagamento, mesmo que não apareça como enviado.',
   'error.ceremony': 'Não foi possível concluir o envio. Verifique sua conexão e tente de novo em instantes; nada foi enviado.',
   'error.share': 'Uma das partes da chave falhou ao assinar. Confira se os membros do quórum estão disponíveis.',
   'error.expired': 'A proposta expirou. Crie uma nova.',
@@ -1679,6 +1679,8 @@ export const ptBR: Record<string, string> = {
   'receive.viewTx': 'Ver',
   'receive.txReceived': 'recebido',
   'receive.txSent': 'enviado',
+  'receive.txUnknown': 'não identificado',
+  'receive.txUnknownNote': '"Não identificado" quer dizer que o app não sabe se aquela transação trouxe dinheiro ou levou. Todo depósito aparece assim, e também um pagamento que saiu sem ficar registrado.',
 
   // Toast and Receive polish (#320)
   'toast.dismiss': 'Fechar aviso',
