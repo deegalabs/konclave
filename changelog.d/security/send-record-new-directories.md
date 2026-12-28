@@ -1,1 +1,0 @@
-- **The record the coordinator keeps of each payment it sends is kept more durably.** Nothing changes for members in ordinary use. The full account is published once the hosted coordinator runs this.

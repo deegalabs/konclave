@@ -1,1 +1,0 @@
-- **The local bridge's send is more careful.** The full account is published with the disclosure of this fix.
