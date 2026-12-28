@@ -739,8 +739,8 @@ out **sealed** to the vault's devices, with the plaintext path closing per vault
   line was then pczt 0.9.3 / `zcash_client_backend` 0.24.0 / `zcash_primitives` 0.30.1 / orchard 0.15.5;
   since #744 (2026-10-30) `Cargo.lock` pins orchard 0.16.0 / pczt 0.10.0 / `zcash_client_backend`
   0.25.0 / `zcash_primitives` 0.31.0, the line `[deploy_build]` in `engine/versions.lock` records as
-  deployed. Since v0.27.2 (2026-12-17) the librustzcash crates come from git at one rev,
-  for NU8. The coordinator and the relay now run commit `1cd9cb41` (v0.28.0, deployed 2026-12-28); the lock holds the current deploy record and every
+  deployed. Since v0.27.2 (released 2026-12-16, deployed 2026-12-17) the librustzcash crates come
+  from git at one rev, for NU8. The coordinator and the relay now run commit `1cd9cb41` (v0.28.0, deployed 2026-12-28); the lock holds the current deploy record and every
   earlier one as comments. This line named commit `aa778cd` (2026-10-31) until 2026-12-15, twelve
   deploys late.
   **What it replaced, and why that matters.** The released line had run in production from 2026-08-24
