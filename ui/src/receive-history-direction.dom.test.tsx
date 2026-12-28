@@ -70,6 +70,12 @@ describe('the history says which way a transaction went only when something prov
     getLedger.mockResolvedValue(null)
     mount()
     await waitFor(() => expect(labels()).toEqual([say(dictEn, 'receive.txUnknown'), say(dictEn, 'receive.txUnknown')]))
+    // The line explains the label here too, and does not call a payment unrecorded: its record may
+    // only be unread. It stands above the list, so a long list does not push it off the screen.
+    expect(note()).toBe(say(dictEn, 'receive.txUnknownNote'))
+    for (const d of [dictEn, ptBR]) expect(say(d, 'receive.txUnknownNote')).not.toMatch(/recorded|registrad/i)
+    const list = document.querySelector('.rcv-hist-list')!
+    expect(document.querySelector('.rcv-hist-unknown')!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('when every row is known to be sent, nothing explains a label that is not there', async () => {

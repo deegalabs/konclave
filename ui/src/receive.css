@@ -109,8 +109,8 @@
 }
 .rcv-hist-state.ok { color: var(--success); border-color: var(--success-line); }
 .rcv-history .rcv-note { border-top: 0; padding-top: 8px; margin-top: 10px; }
-/* What "not identified" means, right under the list it explains. */
-.rcv-history .rcv-hist-unknown { margin-top: 12px; }
+/* What the unknown label means, above the list so a long one does not hide it. */
+.rcv-history .rcv-hist-unknown { margin: 0 0 12px; padding-top: 0; }
 
 /* Direction chip: received, sent (the ledger holds the txid), or unknown (nothing proves either). */
 .rcv-hist-dir {

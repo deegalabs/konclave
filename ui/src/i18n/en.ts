@@ -54,7 +54,7 @@ export const en: Record<string, string> = {
   'toast.vaultRemoved': '{name} removed from this device.',
   'toast.copyFailed': 'Could not copy. Select the text and copy it by hand.',
   'error.insufficient': 'The vault does not have enough balance for this amount (including the network fee).',
-  'error.sendUnclear': 'The app lost contact with the vault while sending. The payment may have reached the network. Before you send it again, look for a new transaction in the vault\'s history: it may be this payment, even if it does not read as sent.',
+  'error.sendUnclear': 'The app lost contact with the vault while sending. The payment may have reached the network. Do not send it again or make a new payment for it yet. Reload this page: the proposal shows whether a send is on record. A new transaction in the Vault history, under Add funds, may be this payment even if it does not read as sent. If you see none, it may still have gone out.',
   'error.ceremony': 'The send could not be completed. Check your connection and try again in a moment; nothing was sent.',
   'error.share': 'One of the key shares failed to sign. Make sure the quorum members are available.',
   'error.expired': 'The proposal has expired. Create a new one.',
@@ -1152,7 +1152,7 @@ export const en: Record<string, string> = {
   'proposal.sendPendingUnreadable': 'This device holds a record of a send of this payment that it cannot read, so it may already be on the network. Nothing will send it again until the record is resolved.',
   'proposal.sendPendingDirectory': 'This device could not read its send records, so it cannot rule out that a send of this payment is on the network, and it holds every payment of this vault until it can. Nothing will send it again.',
   'proposal.settleStill': 'It is not in a block yet, and it can still be mined until block {height}. Nothing was changed and it is not sent again. Check again after that block, and wait a few more blocks before you trust the answer.',
-  'proposal.settleUnreadable': 'The record of this send cannot be read, so this device cannot tell what was sent. Nothing was changed and nothing will send it while the record cannot be read. Look for this payment in the vault\'s history or on an explorer; if it is not there, ask whoever looks after this computer to check the send records folder.',
+  'proposal.settleUnreadable': 'The record of this send cannot be read, so this device cannot tell what was sent. Nothing was changed and nothing will send it while the record cannot be read. Look for this payment in the vault\'s history, where it may not read as sent, or on an explorer; if it is not there, ask whoever looks after this computer to check the send records folder.',
   'proposal.settleWalletUnread': 'This device could not read the vault\'s wallet, so nothing was learned about this send. Nothing was changed and it is not sent again. Try again.',
   'proposal.settleArchiveFailed': 'The send can no longer be mined, but this device could not close its record. Nothing was changed and it is not sent again. Checking again will not change this until the record can be written.',
   'proposal.settledNeedsSignature': 'The earlier send was not mined and can no longer be. Nothing left the vault. This payment needs a new signature after block {height}.',
@@ -1683,8 +1683,8 @@ export const en: Record<string, string> = {
   'receive.viewTx': 'View',
   'receive.txReceived': 'received',
   'receive.txSent': 'sent',
-  'receive.txUnknown': 'not identified',
-  'receive.txUnknownNote': '"Not identified" means the app cannot tell whether that transaction brought money in or took it out. Every deposit reads this way, and so does a payment that went out without being recorded.',
+  'receive.txUnknown': 'in or out',
+  'receive.txUnknownNote': '"In or out" means the app cannot tell whether the transaction was a deposit or a payment. Every deposit shows this, and so does a payment the app has not found in the Ledger. The label does not affect the balance.',
 
   // Toast and Receive polish (#320)
   'toast.dismiss': 'Dismiss notice',

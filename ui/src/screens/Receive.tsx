@@ -321,6 +321,9 @@ export default function Receive() {
           <span className="klab">{t('receive.historyTitle')}</span>
           {txLoaded && <HistoryStatus checking={checking} checkedAt={checkedAt} failed={failed} />}
         </div>
+        {txs?.some((x) => directionOf(x.txid, sentIds) === 'unknown') && (
+          <p className="rcv-note rcv-hist-unknown">{t('receive.txUnknownNote')}</p>
+        )}
         {!txLoaded ? (
           failed && !checking ? <p className="rcv-note">{t('receive.historyUnreadable')}</p> : <SkeletonRows n={3} compact />
         ) : !txs || txs.length === 0 ? (
@@ -341,9 +344,6 @@ export default function Receive() {
               )
             })}
           </div>
-        )}
-        {txs?.some((x) => directionOf(x.txid, sentIds) === 'unknown') && (
-          <p className="rcv-note rcv-hist-unknown">{t('receive.txUnknownNote')}</p>
         )}
         <p className="rcv-note dim">{tr('receive.historyNote')}</p>
       </section>
