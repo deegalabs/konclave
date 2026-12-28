@@ -44,6 +44,12 @@ describe('a send that does not come back clean', () => {
       const s = translateStatic('error.sendUnclear', undefined, lang)
       expect(s).not.toBe('error.sendUnclear')
       expect(s.toLowerCase()).not.toMatch(/nothing was sent|nada foi enviado/)
+      // It names the list by its own title, says a row there may not read as sent, and that an
+      // empty list proves nothing.
+      expect(s).toContain(translateStatic('receive.historyTitle', undefined, lang))
+      expect(s).toMatch(/may be this payment even if it does not read as sent|pode ser este pagamento, mesmo que não apareça como enviado/)
+      expect(s).toMatch(/If you see none, it may still have gone out|Se não houver nenhuma, ele ainda pode ter saído/)
+      expect(s).toMatch(/Do not send it again or make a new payment|Não envie de novo nem faça um pagamento novo/)
     }
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmationsOf, depositStatus, DEPOSIT_STATUS_KEY } from './deposit-status'
+import { confirmationsOf, depositStatus, directionOf, DEPOSIT_STATUS_KEY } from './deposit-status'
 import { codeOf } from './source-scan'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
@@ -10,6 +10,24 @@ import { ptBR } from './i18n/pt-BR'
 
 const tx = (txid: string, mined_height: number | null) => ({ txid, mined_height })
 const bal = (total: number, spendable: number, tip = 1_000) => ({ configured: true, total_zat: total, spendable_zat: spendable, chain_tip_height: tip })
+
+describe('which way a transaction went', () => {
+  it('a transaction the ledger holds was sent', () => {
+    expect(directionOf('own', new Set(['own']))).toBe('sent')
+  })
+  it('a transaction the ledger does not hold is unknown, never received', () => {
+    expect(directionOf('x', new Set())).toBe('unknown')
+    expect(directionOf('x', new Set(['own']))).toBe('unknown')
+  })
+  it('until the ledger answers, every transaction is unknown', () => {
+    expect(directionOf('own', null)).toBe('unknown')
+  })
+  it('the history screen has no rule of its own', () => {
+    const src = codeOf('./screens/Receive.tsx')
+    expect(src).toMatch(/directionOf\(/)
+    expect(src).not.toMatch(/sentIds\s*[?!]?\.\s*has\(/)
+  })
+})
 
 describe('how far a deposit has got (#310)', () => {
   it('nothing read yet says nothing', () => {
