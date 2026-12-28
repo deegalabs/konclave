@@ -5,16 +5,16 @@
 
 ---
 
-## Status - 2026-12-15 (v0.27.0)
+## Status - 2026-12-28 (v0.28.0)
 
 This file is the strategic history of the build. **The live roadmap is the one the app shows**
 (`ui/src/docs/roadmap.ts`, the Roadmap page of the in-app docs): the steps in order, each pointing
 at its GitHub issues, with their states read from GitHub by `scripts/roadmap-sync.mjs`. The sections
 below are kept as written at their dates.
 
-What shipped after 0.23.0 (the coordinator runs the v0.27.1 commit `0fe26198` since 2026-12-15 and the
-relay the v0.27.0 commit `f063376f` since 2026-12-14, recorded in `engine/versions.lock`; the web app
-runs v0.27.1, deployed from its merge commit `529412a7` on 2026-12-16; each release's entries are in `CHANGELOG.md` and `ui/CHANGELOG.md`):
+What shipped after 0.23.0 (the coordinator, the relay and the web app run the v0.28.0 commit
+`1cd9cb41` since 2026-12-28; the coordinator and the relay are recorded in `engine/versions.lock`;
+each release's entries are in `CHANGELOG.md` and `ui/CHANGELOG.md`):
 
 - **0.24.0 and 0.25.0 (2026-11-23, 2026-11-25):** stricter shared server code and a stricter rule for
   the actions members sign; the device bounds the actions a payment may carry to what its spends and
@@ -27,6 +27,14 @@ runs v0.27.1, deployed from its merge commit `529412a7` on 2026-12-16; each rele
   not reach); the fee estimate counts a payment from one note as
   two actions (#918); a device whose seat did not register says so, with a Try again (#588); and
   fixes to the local bridge and to how the coordinator chooses among light-client servers.
+- **0.27.1 and 0.27.2 (2026-12-15, 2026-12-16):** payments paused around the NU8 network upgrade
+  (mainnet block 3,685,000), and resumed with the coordinator and the app updated for it.
+- **0.27.3 (2026-12-23):** creating new vaults is closed in the app; vaults that already exist keep
+  working, except that the app cannot sign a payment from one marked Open. Every mainnet vault says
+  it is for test amounts only.
+- **0.28.0 (2026-12-28):** the record of each payment the coordinator sends is kept more durably;
+  Receive says where you can send from and how far money coming in has got; and the local bridge can
+  check the network for a send whose answer was lost.
 
 What is next is unchanged: our own defects (#577, #567, #605), and, at the same time, measuring and
 designing the move of the viewing key off the coordinator (#516). A plan, not a promise.
