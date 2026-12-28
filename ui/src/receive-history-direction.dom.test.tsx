@@ -85,4 +85,64 @@ describe('the history says which way a transaction went only when something prov
     await waitFor(() => expect(labels()).toEqual([say(dictEn, 'receive.txSent'), say(dictEn, 'receive.txSent')]))
     expect(note()).toBeUndefined()
   })
+
+  it('an unknown row does not wear the look of money that came in', async () => {
+    localStorage.setItem('konclave.locale', 'en')
+    getLedger.mockResolvedValue([{ txid: OWN }])
+    mount()
+    await waitFor(() => expect(labels()[0]).toBe(say(dictEn, 'receive.txSent')))
+    const looks = [...document.querySelectorAll('.rcv-hist-dir')].map((e) => e.className)
+    expect(looks).toEqual(['rcv-hist-dir out', 'rcv-hist-dir unknown'])
+  })
+
+  it.each([['no transactions', []], ['no answer', null]])('with %s there is no row, so no line explains a label', async (_, txs) => {
+    localStorage.setItem('konclave.locale', 'en')
+    readTransactions.mockResolvedValue(txs)
+    getLedger.mockResolvedValue([])
+    mount()
+    await waitFor(() => expect(document.body.textContent).toContain(say(dictEn, txs ? 'receive.historyEmpty' : 'receive.historyUnreadable')))
+    expect(labels()).toEqual([])
+    expect(note()).toBeUndefined()
+  })
+})
+
+describe('the history reads the ledger again as time passes', () => {
+  const flush = (ms = 50) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  const SENT = say(dictEn, 'receive.txSent'), UNKNOWN = say(dictEn, 'receive.txUnknown')
+  const band = () => document.querySelector('.rcv-status')?.textContent
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.setItem('konclave.locale', 'en')
+    getVault.mockReset(); getVault.mockResolvedValue(VAULT)
+    getLedger.mockReset()
+    readBalance.mockReset(); readBalance.mockResolvedValue({ configured: true, total_zat: 10, spendable_zat: 4, chain_tip_height: 1_002 })
+    readTransactions.mockReset()
+    readTransactions.mockResolvedValue([{ txid: OWN, mined_height: 1_001 }, { txid: OTHER, mined_height: 1_000 }])
+  })
+  afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear() })
+
+  it('a ledger that could not be read is not an empty one: the band gives no count', async () => {
+    getLedger.mockResolvedValue(null)
+    mount(); await flush()
+    expect(labels()).toEqual([UNKNOWN, UNKNOWN])
+    expect(band()).toBeTruthy()
+    expect(band()).not.toMatch(/\d/)
+  })
+
+  it('pair: a ledger that answered without the newest transaction leaves the count on the band', async () => {
+    getLedger.mockResolvedValue([])
+    mount(); await flush()
+    expect(band()).toMatch(/2.*10/)
+  })
+
+  it('a payment recorded later reads sent, and a failed read after that does not undo it', async () => {
+    getLedger.mockResolvedValueOnce([]).mockResolvedValueOnce([{ txid: OWN }]).mockResolvedValue(null)
+    mount(); await flush()
+    expect(labels()).toEqual([UNKNOWN, UNKNOWN])
+    await flush(15_100)
+    expect(labels()).toEqual([SENT, UNKNOWN])
+    await flush(15_100)
+    expect(getLedger.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(labels()).toEqual([SENT, UNKNOWN])
+  })
 })
