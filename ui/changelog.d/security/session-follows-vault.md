@@ -1,1 +1,1 @@
-- **The session is more careful with the material of a vault that is removed from this device.** The full account is published with the disclosure of this fix.
+- **The session is more careful with a vault's material.** The full account is published with the disclosure of this fix.
