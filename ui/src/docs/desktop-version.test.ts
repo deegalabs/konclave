@@ -44,8 +44,8 @@ describe('the desktop version the docs name', () => {
     expect(intro).not.toMatch(/=\s*'\d+\.\d+\.\d+'/)
   })
 
-  it('is the latest published pre-release, 0.27.0 (published 2026-12-14)', () => {
-    expect(DESKTOP_VERSION).toBe('0.27.0')
+  it('is the latest published pre-release, 0.27.3 (published 2026-12-24)', () => {
+    expect(DESKTOP_VERSION).toBe('0.27.3')
   })
 
   it('the scans below find what they look for (a positive control)', () => {
@@ -70,10 +70,10 @@ describe('the desktop version the docs name', () => {
     expect(offenders).toEqual([])
   })
 
-  it('builds the installer names the 0.27.0 release carries', () => {
+  it('builds the installer names the 0.27.3 release carries', () => {
     const intro = codeOf('./screens/Intro.tsx')
-    // The asset names as published (gh release view v0.27.0, 2026-12-14).
-    const published = ['Konclave_0.27.0_x64-setup.exe', 'Konclave_0.27.0_aarch64.dmg', 'Konclave_0.27.0_amd64.AppImage']
+    // The asset names as published (gh release view v0.27.3, 2026-12-24).
+    const published = ['Konclave_0.27.3_x64-setup.exe', 'Konclave_0.27.3_aarch64.dmg', 'Konclave_0.27.3_amd64.AppImage']
     const built = [...intro.matchAll(/file: `(Konclave_\$\{VER\}_[^`]+)`/g)].map((m) => m[1]!.replace('${VER}', DESKTOP_VERSION))
     expect(built.sort()).toEqual([...published].sort())
   })

@@ -1,1 +1,1 @@
-- **The session keeps a vault's material only while the vault is on this device.** The full account is published with the disclosure of this fix.
+- **The session is more careful with a vault's material.** The full account is published with the disclosure of this fix.

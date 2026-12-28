@@ -283,9 +283,9 @@ export const SECTIONS: Section[] = [
     title: { 'pt-BR': 'Seu primeiro dia com um cofre', en: 'Your first day with a vault' },
     lead: {
       'pt-BR':
-        'Para um grupo que acabou de criar um cofre, e para quem vai cuidar dele: o que fazer no primeiro dia, como o dinheiro entra, como um pagamento sai e o que fazer se algo parar de funcionar.',
+        'Para um grupo que tem um cofre, e para quem vai cuidar dele: o que fazer no primeiro dia, como o dinheiro entra, como um pagamento sai e o que fazer se algo parar de funcionar.',
       en:
-        'For a group that has just created a vault, and for the treasurer who will run it: what to do on day one, how money comes in, how a payment goes out, and what to do if something stops working.',
+        'For a group that has a vault, and for the treasurer who will run it: what to do on day one, how money comes in, how a payment goes out, and what to do if something stops working.',
     },
     blocks: [
       {
