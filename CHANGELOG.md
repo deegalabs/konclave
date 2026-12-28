@@ -56,6 +56,13 @@ explicitly accepted.
 
 ## [Unreleased]
 
+## [0.28.1] 2026-12-28
+
+> **Services deployed when this was cut (2026-12-28):** coordinator `1cd9cb41`, relay `831d7896324dda41`.
+> The web app is this release's own commit. The two services are deployed by hand and may be
+> older than it - recording what they were ANSWERING is the point, not what they should have been.
+
+
 ## [0.28.0] 2026-12-28
 
 > **Services deployed when this was cut (2026-12-28):** coordinator `2b2082c1`, relay `245cfd461bec2828`.
