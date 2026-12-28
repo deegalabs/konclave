@@ -39,9 +39,10 @@ This file starts on 2026-09-20. Relay changes before that date are in the root
 
 ## [Unreleased]
 
-Production runs the relay built from commit f063376f (v0.27.0, source_digest 245cfd461bec2828)
-since 2026-12-14, deployed between 23:14 and 23:31 UTC (`engine/versions.lock`). Every entry in this
-section was in that build, so each is live from then at the latest.
+Production runs the relay built from commit 1cd9cb41 (v0.28.0, source_digest 831d7896324dda41)
+since 2026-12-28 at 16:01 UTC (`engine/versions.lock`). It ran f063376f (v0.27.0) from 2026-12-14,
+deployed between 23:14 and 23:31 UTC. Every entry in this section was in that build, so each is live from
+then at the latest.
 
 ### Security
 

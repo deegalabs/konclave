@@ -202,7 +202,7 @@ lockfile        = "engine/patches/zcash-devtool-0b3436bb-nu8-lrz3676.Cargo.lock"
 lockfile_sha256 = "a1f6fdda73e14a0b98d8b7ef0afc8a0c280d1d11a3c90fc0e6688966f5f740a0"
 librustzcash_rev  = "39f34953b88c54302d71ee3a1aae5140a28f3bdd"
 librustzcash_tree = "845ea988d15c66ab1cafb2920cb8513522f5bc06"
-status       = "built 2026-12-16 from the recorded inputs, rustc 1.99.0, own target directory; not deployed"
+status       = "built 2026-12-16 from the recorded inputs, rustc 1.99.0, own target directory; on production since 2026-12-17 (v0.27.2)"
 built_sha256 = "24a301b4a0e74e33f379a172afba119b48930d0682eaa639fe98f97e133f5311"
 built_bytes  = 104009384
 
@@ -264,20 +264,20 @@ zcash_client_backend = "0.24.0-rc.1"
 # engine is not a binary swap (deploy/helper/README.md, "the upgrade is one-way").
 # The `konclave` bridge is not part of the helper image, so it has no entry here.
 [deploy_build]
-date        = "2026-12-17"
-commit      = "2b2082c1"
+date        = "2026-12-28"
+commit      = "1cd9cb41"
 line        = "crates.io versions with the librustzcash crates from git rev 39f34953 through [patch.crates-io] (NU8 at 3,685,000, branch id 0x42e13092)"
 
 [[deploy_binary]]
 name   = "konclave-signer"
-sha256 = "55306cbf1cc0a5903cdf368b52c95fc96075d8e943fb7b55ebce3c04c74be96c"
-bytes  = 8377544
-role   = "FROST<->PCZT bridge: extract shielded sighash + per-spend randomizers; inject the aggregate signature (pool-aware: Orchard pre-NU6.3, Ironwood post-NU6.3); builds the vault's transactions from the fewest notes (build-payroll); built from commit 2b2082c1 (v0.27.2)"
+sha256 = "c3adee8dac42ebea902fec0d8bc31c5344f3a5147073b9c22b647e692ed72457"
+bytes  = 8392880
+role   = "FROST<->PCZT bridge: extract shielded sighash + per-spend randomizers; inject the aggregate signature (pool-aware: Orchard pre-NU6.3, Ironwood post-NU6.3); builds the vault's transactions from the fewest notes (build-payroll); built from commit 1cd9cb41 (v0.28.0)"
 
 [[deploy_binary]]
 name   = "helper-server"
-sha256 = "2e9d651f9c66e67124ce63db0e8340312e0124e804b6254a972179f80c43053e"
-bytes  = 4379024
+sha256 = "3d2e2b372d80d88aaec936f770b8f6cd77fea123314d8410ca4b8b4417bbb154"
+bytes  = 4435952
 role   = "hosted BLIND helper (ADR-0006 Rung A): registers a vault by group key, keeps a view-only wallet, builds/proves/broadcasts while the browsers sign. Never receives, derives, or stores a share"
 
 # The external tools used alongside them in the helper image. zcash-devtool is the NU8 build recorded
@@ -295,7 +295,30 @@ sha256 = "27f58e7ceb6aa0405cc3d6e0947f999c21d1157206401b24fb71faddb02be5f1"
 bytes  = 2793296
 role   = "register: derive the Orchard address + UFVK from the group key (`generate --ak`)"
 
-# The current [deploy_build] is the coordinator of v0.27.1, commit 0fe26198: the head of the hotfix #1319
+# The current [deploy_build] is the coordinator of v0.28.0, commit 1cd9cb41: the merge commit of #1391
+# (staging -> main, tagged v0.28.0), built on 2026-12-28 from a clean worktree at that commit and deployed to
+# production by the maintainer on 2026-12-28 at 15:40:58 UTC (Railway deployment 5910e1af; `/api/health` reports
+# 1cd9cb41, built 2026-12-28T15:21:10Z, client.creation 4) after two volume backups (12:30 and 12:39 BRT, 1.35 GB
+# each; no restore of them was tested). Boot: 9 vaults, 0 held. helper-server and konclave-signer are NEW, both from
+# that commit; zcash-devtool and zcash-sign are unchanged since v0.27.2, and so are the deploy folder's Dockerfile
+# (sha256 a98d77fd…) and entrypoint.sh (sha256 a7fdde14…). The sha256 above are those of the files in the deploy
+# folder (`sha256sum -c` before the `railway up`); inside the running container the four sizes were read by `stat`
+# and match. The relay was redeployed from the same commit (Railway deployment e4db1566, 2026-12-28 16:01:28 UTC) and
+# reports source_digest 831d7896324dda41. Confirmed by a two-line payroll from production
+# (txid 63dcb993966a65c547c3ed1b7086efdec803aaee1391bd457f1fdabf09046415, block 3,724,869, v6, fee 3,000).
+# PREVIOUS DEPLOY RECORD (v0.27.2, commit 2b2082c1, 2026-12-17), kept as comments: helper-server sha256
+# 2e9d651f9c66e67124ce63db0e8340312e0124e804b6254a972179f80c43053e, 4379024 bytes; konclave-signer sha256
+# 55306cbf1cc0a5903cdf368b52c95fc96075d8e943fb7b55ebce3c04c74be96c, 8377544 bytes; zcash-devtool and zcash-sign
+# the same as at v0.28.0. It was the head of the hotfix #1323 (merged into main as 3ec505e5, the same tree, tagged
+# v0.27.2), the first deploy of the NU8 zcash-devtool. The relay was not redeployed with it.
+# PREVIOUS DEPLOY RECORD (v0.27.1, commit 0fe26198, 2026-12-15), kept as comments: helper-server sha256
+# 29c0de7dee74a5c596c10fcefd78023838c372c9b61376d379e4cf52fce4eb7a, 4378504 bytes; konclave-signer sha256
+# fb20e134a406c2a6e70d619f03bd29657c072ee9afdcbac474b553a8f48f9212, 8374040 bytes; zcash-devtool sha256
+# 5df38d2cd1aa857ab6fc83d7b57769da389c47c015d8971562ed071b9f743c08, 103881728 bytes (the build under
+# [source.zcash-devtool-stable]); zcash-sign the same as at v0.28.0. In the records below, down to the hotfix of
+# 2026-10-31, "the same as today" was written before v0.27.2 and means this zcash-devtool, not the current one.
+# Its own record read:
+# The [deploy_build] then was the coordinator of v0.27.1, commit 0fe26198: the head of the hotfix #1319
 # (merged into main as 529412a7, the same tree, tagged v0.27.1), built on 2026-12-15 from a clean worktree at that
 # commit and deployed to production on 2026-12-15 at about 23:59 UTC on the maintainer's word (Railway deployment
 # fc7824d9; `/api/health` reports 0fe26198, built 2026-12-15T23:53:00Z, client.creation 4) after a volume backup

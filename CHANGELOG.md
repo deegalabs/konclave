@@ -66,7 +66,7 @@ explicitly accepted.
 ### Security
 
 - **The local bridge's send is more careful.** The full account is published with the disclosure of this fix.
-- **The record the coordinator keeps of each payment it sends is kept more durably.** Nothing changes for members in ordinary use. The full account is published once the hosted coordinator runs this.
+- **The record the coordinator keeps of each payment it sends is kept more durably.** Nothing changes for members in ordinary use. The hosted coordinator has run this since 2026-12-28. The full account is published with the disclosure of this fix.
 
 ### Added
 

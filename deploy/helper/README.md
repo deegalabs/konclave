@@ -71,9 +71,9 @@ rm -rf ~/konclave-helper-deploy/bin && mkdir -p ~/konclave-helper-deploy/bin
 cp ~/ktarget-$REV/release/helper-server   ~/konclave-helper-deploy/bin/
 cp ~/ktarget-$REV/release/konclave-signer ~/konclave-helper-deploy/bin/
 
-# The two external tools that ship are the ones engine/versions.lock records: from v0.27.2 the
-# zcash-devtool is the NU8 build under [source.zcash-devtool-nu8] (built_sha256), NOT the NU7 one
-# still under [[deploy_binary]] until this deploy is recorded; zcash-sign is the one under [[binary]]. If no file on this host has that sha256, rebuild it from the
+# The two external tools that ship are the ones engine/versions.lock records under
+# [[deploy_binary]]: since v0.27.2 the zcash-devtool is the NU8 build of [source.zcash-devtool-nu8];
+# zcash-sign is also under [[binary]]. If no file on this host has that sha256, rebuild it from the
 # recorded source; do not ship a near match.
 cp <zcash-devtool with the recorded sha256> ~/konclave-helper-deploy/bin/zcash-devtool
 cp <zcash-sign with the recorded sha256>    ~/konclave-helper-deploy/bin/zcash-sign

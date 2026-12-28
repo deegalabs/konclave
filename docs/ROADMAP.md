@@ -5,16 +5,15 @@
 
 ---
 
-## Status - 2026-12-15 (v0.27.0)
+## Status - 2026-12-28 (v0.28.0)
 
 This file is the strategic history of the build. **The live roadmap is the one the app shows**
 (`ui/src/docs/roadmap.ts`, the Roadmap page of the in-app docs): the steps in order, each pointing
 at its GitHub issues, with their states read from GitHub by `scripts/roadmap-sync.mjs`. The sections
 below are kept as written at their dates.
 
-What shipped after 0.23.0 (the coordinator runs the v0.27.1 commit `0fe26198` since 2026-12-15 and the
-relay the v0.27.0 commit `f063376f` since 2026-12-14, recorded in `engine/versions.lock`; the web app
-runs v0.27.1, deployed from its merge commit `529412a7` on 2026-12-16; each release's entries are in `CHANGELOG.md` and `ui/CHANGELOG.md`):
+What shipped after 0.23.0 (the coordinator, the relay and the web app run the v0.28.0 commit
+`1cd9cb41` since 2026-12-28; the coordinator and the relay are recorded in `engine/versions.lock`; each release's entries are in `CHANGELOG.md` and `ui/CHANGELOG.md`):
 
 - **0.24.0 and 0.25.0 (2026-11-23, 2026-11-25):** stricter shared server code and a stricter rule for
   the actions members sign; the device bounds the actions a payment may carry to what its spends and
