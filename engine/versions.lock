@@ -254,11 +254,12 @@ zcash_client_backend = "0.24.0-rc.1"
 # WHAT PRODUCTION RAN ON 2026-10-04 (v0.10.0). What it runs now is [deploy_build] below and the record
 # that follows its binaries. The hosted coordinator then ran commit b62a7f0
 # (its health answer reads `helper_commit` b62a7f0, checked 2026-10-04; the code is identical to
-# 195e80f on `main`, #631) with the engine below, the RELEASED line this file then pinned (pczt 0.9.3 /
+# 195e80f on `main`, #631) with the RELEASED line this file then pinned (pczt 0.9.3 /
 # zcash_client_backend 0.24.0). The July engine is gone from production: the deploy of 2026-10-04
 # replaced it, and a first transaction on the new engine is `1c53fe50...` (docs/PROOF.md).
 # The binaries were copied from one set directory, `bin.release-v0.10.0-b62a7f0` on the deploy host
-# (SHA256SUMS inside), after `sha256sum -c`, and the container was checked by `stat` (sizes in the v0.10.0 record below).
+# (SHA256SUMS inside), after `sha256sum -c`, and the container was checked by `stat` (sizes in
+# the commented records below).
 # Before this deploy production ran the JULY builds (konclave-signer 2026-07-28, zcash-devtool
 # 2026-07-26, both on librustzcash 42ffd0d; zcash-sign 2026-07-09 at frost-tools #587), put back
 # on 2026-09-21 by assembly steps that copied from long-lived target directories (#522). #608

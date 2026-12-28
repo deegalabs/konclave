@@ -30,7 +30,8 @@ each release's entries are in `CHANGELOG.md` and `ui/CHANGELOG.md`):
 - **0.27.1 and 0.27.2 (2026-12-15, 2026-12-16):** payments paused around the NU8 network upgrade
   (mainnet block 3,685,000), and resumed with the coordinator and the app updated for it.
 - **0.27.3 (2026-12-23):** creating new vaults is closed in the app; vaults that already exist keep
-  working. Every mainnet vault says it is for test amounts only.
+  working, except that the app cannot sign a payment from one marked Open. Every mainnet vault says
+  it is for test amounts only.
 - **0.28.0 (2026-12-28):** the record of each payment the coordinator sends is kept more durably;
   Receive says where you can send from and how far money coming in has got; and the local bridge can
   check the network for a send whose answer was lost.
