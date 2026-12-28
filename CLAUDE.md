@@ -731,7 +731,7 @@ out **sealed** to the vault's devices, with the plaintext path closing per vault
 **Ops + hardening (2026-08).**
 - **The engine: production runs the released line since 2026-10-04 (v0.10.0).** #608 re-cut that line
   onto `main` (#120) and the deploy of 2026-10-04 put it in production, after a staging run and a live
-  mainnet send there. The hosted coordinator reports commit `b62a7f0` (checked on its health answer
+  mainnet send there. The hosted coordinator then reported commit `b62a7f0` (checked on its health answer
   the same day; built from the branch that was squash-merged as `195e80f` on `main`, with the same
   coordinator code), with `konclave-signer`, `helper-server`,
   `zcash-devtool` and `zcash-sign` recorded by sha256 and size in `engine/versions.lock`. The first

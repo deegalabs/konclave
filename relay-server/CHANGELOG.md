@@ -46,8 +46,8 @@ then at the latest.
 
 ### Security
 
-- **The relay reads requests more strictly.** Nothing changes for members. The full account follows
-  once the hosted relay runs this.
+- **The relay reads requests more strictly.** Nothing changes for members. The hosted relay runs this. The
+  full account is published with the disclosure of this fix.
 
 - **A client could use up another client's request budget at the relay.** The relay refuses a
   sender that makes too many requests in a short window (`429`). That budget was counted under a key

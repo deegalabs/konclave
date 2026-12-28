@@ -22,11 +22,11 @@ maintainer's machine, instead of compiling them in-image:
 | `zcash-devtool` | register: view-only wallet init; send: prove the PCZT and broadcast |
 | `konclave-signer` | send: build the transaction (a payment or a payroll), extract the sighash, inject the browsers' aggregate signature |
 
-**Engine pins - deployed vs `engine/versions.lock`.** Since 2026-10-04 (v0.10.0) the **deployed**
-helper runs the **released line** that `engine/versions.lock` pins (pczt 0.9.3 /
-`zcash_client_backend` 0.24.0): coordinator commit `b62a7f0`, with the four binaries and sizes
-recorded in `engine/versions.lock` (`[deploy_build]` and its `[[deploy_binary]]` entries), and checked in the container by the `stat`
-line below. #608 moved the assembly onto the steps in this file and #120 re-cut the pins onto `main`.
+**Engine pins - deployed vs `engine/versions.lock`.** The commit the **deployed** helper runs, its
+crate line and its four binaries are recorded in `engine/versions.lock` (`[deploy_build]` and its
+`[[deploy_binary]]` entries); the sizes are checked in the container by the `stat` line below.
+Production has run a **released line** since 2026-10-04 (v0.10.0, commit `b62a7f0`, then pczt 0.9.3 /
+`zcash_client_backend` 0.24.0). #608 moved the assembly onto the steps in this file and #120 re-cut the pins onto `main`.
 Production ran the **July** engine from 2026-09-21 to 2026-10-04: the released line had run from
 2026-08-24 to 2026-09-21 and was replaced by `cp` steps that copied from directories still holding
 July builds (#522). Those steps are gone; what protects the next deploy is the comparison below, not

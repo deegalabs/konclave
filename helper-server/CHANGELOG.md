@@ -54,8 +54,8 @@ boot, the case of a refused destination, and the expired address. "Payments work
   published with the disclosure of this fix.
 
 - **The coordinator checks requests, and the actions members sign, more strictly.** Nothing
-  changes for members in ordinary use. The full account follows once the hosted coordinator runs
-  this.
+  changes for members in ordinary use. The hosted coordinator runs this. The full account is
+  published with the disclosure of this fix.
 
 - **The copy of a transaction the coordinator shares for signing no longer carries what finishes
   it.** The copy each device receives to check and sign a payment also carried each action's

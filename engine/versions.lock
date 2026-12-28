@@ -126,7 +126,7 @@ patch        = "engine/patches/zcash-devtool-0b3436bb-stable-crates.patch"
 patch_sha256 = "7fa2670a2d2418ea7aaa8f7b3413dedc1d627d0d407aaddfa9891c4ae6f19d0c"
 lockfile        = "engine/patches/zcash-devtool-0b3436bb-stable-crates.Cargo.lock"
 lockfile_sha256 = "250569dfaab9520804b0b76b251635c54d860d0ea7949eb4f97f76ff8c5dfe18"
-status       = "built 2026-10-26 from the recorded inputs; on staging since 2026-10-30 15:00 BRT (deployment 80e5a9ed) and on production since 2026-10-30 19:28 BRT (deployment f6553ee8, engine B); unchanged by the coordinator hotfix of 2026-10-31"
+status       = "built 2026-10-26 from the recorded inputs; on staging since 2026-10-30 15:00 BRT (deployment 80e5a9ed) and on production since 2026-10-30 19:28 BRT (deployment f6553ee8, engine B); unchanged by the coordinator hotfix of 2026-10-31; replaced on production by the NU8 build below on 2026-12-17 (v0.27.2)"
 built_sha256 = "5df38d2cd1aa857ab6fc83d7b57769da389c47c015d8971562ed071b9f743c08"
 built_bytes  = 103881728
 # Built from an export of 0b3436bb (the full id in `rev`; a rebuild checks out that id and confirms
@@ -193,6 +193,8 @@ built_bytes  = 103881728
 # NOT shown yet: a mainnet wallet syncing and scanning notes past the activation (the block has not
 # been mined when this is written); the wallet migrations are those of zcash_client_sqlite 0.23.0 at
 # that rev, to be checked on a copy before staging.
+# Since shown (2026-12-28): it has run on production since 2026-12-17, and payments built with it past the
+# activation were mined: 30ca322c… (block 3,687,557, docs/PROOF.md) and 63dcb993… (block 3,724,869).
 [source.zcash-devtool-nu8]
 repo         = "https://github.com/zcash/zcash-devtool"
 rev          = "0b3436bb8d235c67cd36b800cb45a7b1b489c415"
@@ -249,13 +251,14 @@ zcash_client_backend = "0.24.0-rc.1"
 # PCZT wire level, and only for the paths we do not use).
 
 # ---------------------------------------------------------------------------------------------
-# WHAT PRODUCTION RUNS (recorded 2026-10-04, v0.10.0). The hosted coordinator runs commit b62a7f0
+# WHAT PRODUCTION RAN ON 2026-10-04 (v0.10.0). What it runs now is [deploy_build] below and the record
+# that follows its binaries. The hosted coordinator then ran commit b62a7f0
 # (its health answer reads `helper_commit` b62a7f0, checked 2026-10-04; the code is identical to
-# 195e80f on `main`, #631) with the engine below, the RELEASED line this file pins (pczt 0.9.3 /
+# 195e80f on `main`, #631) with the engine below, the RELEASED line this file then pinned (pczt 0.9.3 /
 # zcash_client_backend 0.24.0). The July engine is gone from production: the deploy of 2026-10-04
 # replaced it, and a first transaction on the new engine is `1c53fe50...` (docs/PROOF.md).
 # The binaries were copied from one set directory, `bin.release-v0.10.0-b62a7f0` on the deploy host
-# (SHA256SUMS inside), after `sha256sum -c`, and the container was checked by `stat` (sizes below).
+# (SHA256SUMS inside), after `sha256sum -c`, and the container was checked by `stat` (sizes in the v0.10.0 record below).
 # Before this deploy production ran the JULY builds (konclave-signer 2026-07-28, zcash-devtool
 # 2026-07-26, both on librustzcash 42ffd0d; zcash-sign 2026-07-09 at frost-tools #587), put back
 # on 2026-09-21 by assembly steps that copied from long-lived target directories (#522). #608
@@ -316,7 +319,9 @@ role   = "register: derive the Orchard address + UFVK from the group key (`gener
 # fb20e134a406c2a6e70d619f03bd29657c072ee9afdcbac474b553a8f48f9212, 8374040 bytes; zcash-devtool sha256
 # 5df38d2cd1aa857ab6fc83d7b57769da389c47c015d8971562ed071b9f743c08, 103881728 bytes (the build under
 # [source.zcash-devtool-stable]); zcash-sign the same as at v0.28.0. In the records below, down to the hotfix of
-# 2026-10-31, "the same as today" was written before v0.27.2 and means this zcash-devtool, not the current one.
+# 2026-10-31, "the same as today" was written before v0.27.2. For zcash-devtool it means this build, not the
+# current one; for zcash-sign it is still the current file; for konclave-signer it means the file of the nearest
+# newer record that gives its sha256.
 # Its own record read:
 # The [deploy_build] then was the coordinator of v0.27.1, commit 0fe26198: the head of the hotfix #1319
 # (merged into main as 529412a7, the same tree, tagged v0.27.1), built on 2026-12-15 from a clean worktree at that
