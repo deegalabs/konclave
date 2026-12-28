@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, beforeAll } from 'vitest'
 import { loadPrfWrap, savePrfWrap, clearPrfWrap } from './prf-store'
 import type { PrfWrap } from './prf-wrap'
+const KEPT = () => true // nothing removed while these were read
 
 // vitest runs in node, where there is no `localStorage`. A minimal in-memory one, so these tests
 // exercise the real module rather than a version of it written to be testable.
@@ -23,7 +24,7 @@ describe('the PRF wrap store (#446 C)', () => {
   beforeEach(() => localStorage.clear())
 
   it('round-trips per vault, and one vault never sees another', () => {
-    savePrfWrap('vault-a', wrap)
+    savePrfWrap('vault-a', wrap, KEPT)
     expect(loadPrfWrap('vault-a')).toEqual(wrap)
     expect(loadPrfWrap('vault-b')).toBeNull()
   })
@@ -41,7 +42,7 @@ describe('the PRF wrap store (#446 C)', () => {
   })
 
   it('clearing removes it', () => {
-    savePrfWrap('vault-a', wrap)
+    savePrfWrap('vault-a', wrap, KEPT)
     clearPrfWrap('vault-a')
     expect(loadPrfWrap('vault-a')).toBeNull()
   })
@@ -54,14 +55,14 @@ describe('the PRF wrap store (#446 C)', () => {
       configurable: true,
       get() { throw new DOMException('blocked') },
     })
-    expect(() => savePrfWrap('v', wrap)).not.toThrow()
+    expect(() => savePrfWrap('v', wrap, KEPT)).not.toThrow()
     expect(loadPrfWrap('v')).toBeNull()
     expect(() => clearPrfWrap('v')).not.toThrow()
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: real })
   })
 
   it('stores the four wrap fields only, never what enrolment said about the passkey', () => {
-    savePrfWrap('vault-a', { ...wrap, backupEligible: true } as PrfWrap)
+    savePrfWrap('vault-a', { ...wrap, backupEligible: true } as PrfWrap, KEPT)
     expect(JSON.parse(localStorage.getItem('konclave.prf.vault-a')!)).toEqual(wrap)
   })
 })

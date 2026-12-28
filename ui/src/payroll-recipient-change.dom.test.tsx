@@ -9,6 +9,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
 import { mockFeeEstimate } from './fee-estimate-mock'
+import { U1 } from './test-addresses'
 
 const createPayroll = vi.hoisted(() => vi.fn())
 const health = vi.hoisted(() => vi.fn())
@@ -37,10 +38,10 @@ const { setSelectedVault } = await import('./api')
 const { draftKey } = await import('./payroll-draft')
 const DRAFT = draftKey('v')
 
-const B = 'u1' + 'b'.repeat(76)
-const C = 'u1' + 'c'.repeat(76)
-const D = 'u1' + 'd'.repeat(76)
-const SAVED = 'u1' + 's'.repeat(76)
+const B = U1[1]
+const C = U1[2]
+const D = U1[3]
+const SAVED = U1[10]
 
 const mount = async () => {
   // A seeded draft is restored asynchronously (through the vault's own storage): wait for its rows.

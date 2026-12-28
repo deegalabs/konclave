@@ -3,6 +3,10 @@
 > For a treasurer deciding whether to use Konclave. One page, three lists. It repeats the
 > [README](../README.md), [SECURITY.md](../SECURITY.md#known-limitations), [PROOF.md](PROOF.md) and
 > [CLAIMS.md](CLAIMS.md); where they say more, they win.
+>
+> The app carries this page in English and Portuguese, under **Docs → What you can check**
+> ([konclave-demo.vercel.app/#/docs/what-you-can-check](https://konclave-demo.vercel.app/#/docs/what-you-can-check)),
+> linked from the trust and first-day sections. This file stays its English source.
 
 ## What you can check today
 
@@ -18,7 +22,8 @@
   anyone with Node 22 or later can check from outside the app that the web app the site serves is
   that release, file by file: `node scripts/verify-web.mjs`
   ([VERIFY-WEB.md](VERIFY-WEB.md)). That is detection, for whoever runs it, at that moment: it does
-  not stop a compromised host ([SECURITY.md](../SECURITY.md#known-limitations)).
+  not stop a compromised host and does not prove what another member received
+  ([SECURITY.md](../SECURITY.md#known-limitations)).
 - **The tools we build on.** Konclave does not reimplement cryptography. It stands on the Zcash
   Foundation's [frost-tools](https://github.com/ZcashFoundation/frost-tools) (`frostd`,
   `frost-client`, `zcash-sign`) and the reference [`frost`](https://github.com/ZcashFoundation/frost)

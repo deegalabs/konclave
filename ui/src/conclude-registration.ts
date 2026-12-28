@@ -11,7 +11,7 @@ import { getVaultResult, helperConfigured, registerVaultResult, setMembersResult
 import { ownPkpDigest } from './pin-digest'
 import { adoptVaultReceivers } from './vault-receivers'
 import { listVaults, updateVaultMeta } from './storage'
-import { getUnlockedShare, setUnlockedShare } from './session'
+import { getUnlockedShare, rewriteUnlockedShare } from './session'
 import { registerThisDevice } from './device-registration'
 import { depositAddress } from './api'
 import { addressText } from './approved-payment'
@@ -207,10 +207,10 @@ export async function concludeRegistration(vaultId: string): Promise<Concluded> 
     if (verdict.state === 'refused') return { refused: 'coded', code: 'address_mismatch' }
     if (verdict.state === 'unavailable') return { refused: 'unreachable' }
     await updateVaultMeta(vaultId, { pending: false }).catch(() => {})
-    setUnlockedShare(vaultId, { ...session, address: verdict.address })
+    rewriteUnlockedShare(vaultId, (s) => ({ ...s, address: verdict.address }))
     return { address: verdict.address }
   }
   await updateVaultMeta(vaultId, { pending: false, address: allowed.address }).catch(() => {})
-  setUnlockedShare(vaultId, { ...session, address: allowed.address })
+  rewriteUnlockedShare(vaultId, (s) => ({ ...s, address: allowed.address }))
   return { address: allowed.address }
 }

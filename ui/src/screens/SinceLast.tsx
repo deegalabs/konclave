@@ -16,6 +16,7 @@ import { fmtDateTime, fmtZec } from '../format'
 import { useI18n, useT, useTr } from '../i18n'
 import { changeLabelKey, changesSince, snapshotOf, type Change } from '../since-last'
 import { readSeen, writeSeen, type Seen } from '../seen-store'
+import { whileKept, type Kept } from '../vault-local'
 
 export default function SinceLast() {
   const t = useT()
@@ -34,8 +35,13 @@ export default function SinceLast() {
   const [retrying, setRetrying] = useState(false)
   // Two reads in a row failed after a good one: the list on screen is no longer current, and says so.
   const [stale, setStale] = useState(false)
+  // A mark a removal stopped (in another tab, any vault: the tabs are not told which) is said, and the
+  // list is read again so the next click is checked against that read instead of failing again.
+  const [markStopped, setMarkStopped] = useState(false)
   const misses = useRef(0)
   const loadRef = useRef<(() => Promise<void>) | null>(null)
+  // Taken when the rows on screen were read: marking them seen does not write back a vault removed since.
+  const rowsKept = useRef<Kept | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
 
   // Who this device is in the vault, read once: it does not change between two reads of the list.
@@ -57,9 +63,10 @@ export default function SinceLast() {
       if (inFlight) return
       inFlight = true
       try {
+        const kept = whileKept(vault)
         const ps = await getProposals()
         if (!on) return
-        if (ps) { setRows(ps); good = true; misses.current = 0; setStale(false) }
+        if (ps) { rowsKept.current = kept; setRows(ps); good = true; misses.current = 0; setStale(false) }
         else if (good) { misses.current += 1; if (misses.current >= 2) setStale(true) }
       } finally {
         inFlight = false
@@ -83,15 +90,18 @@ export default function SinceLast() {
   // "Seen": the snapshot becomes the list as it is now. On a first look there is nothing to compare,
   // so the snapshot is taken at once and said so; from then on the member decides when the list
   // was read, with the button, instead of it clearing itself the moment the tab opens.
-  function snapshot(now: Proposal[]) {
-    if (!vault) return
+  function snapshot(now: Proposal[]): boolean {
+    const kept = rowsKept.current
+    if (!vault || !kept) return false
     const next = { at: Math.floor(Date.now() / 1000), states: snapshotOf(now) }
-    writeSeen(vault, next)
+    if (!writeSeen(vault, next, kept)) return false
     setSeen(next)
+    return true
   }
   function markSeen() {
     if (!canMark || !rows) return
-    snapshot(rows)
+    if (!snapshot(rows)) { setMarkStopped(true); void loadRef.current?.(); return }
+    setMarkStopped(false)
     setFirst(false)
     heading.current?.focus()
   }
@@ -169,6 +179,7 @@ export default function SinceLast() {
           <button type="button" className="btn ghost sm-btn" onClick={markSeen} aria-disabled={!canMark} aria-describedby={canMark ? undefined : 'since-hint'}>
             {t('since.markSeen')}
           </button>
+          {markStopped && <div className="unlock-err" role="alert">{t('error.storageRemoved')}</div>}
         </div>
       )}
     </section>

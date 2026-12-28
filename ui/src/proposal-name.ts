@@ -14,6 +14,16 @@ export function proposalName(p: { title?: string | null; memo?: string | null },
   return p.title?.trim() || p.memo?.trim() || fallback
 }
 
+/** A payroll's name from its period and description (#1212), in ONE place: the summary card shows it
+ *  and the save sends it, so the card a member checks is the name the co-signers and the ledger get.
+ *  `prefix` is the dictionary's word for a payroll. No period and no description: no name. */
+export function payrollName(prefix: string, period: string, description: string): string | undefined {
+  const p = period.trim()
+  const d = description.trim()
+  if (p) return `${prefix} · ${p}${d ? ` · ${d}` : ''}`
+  return d || undefined
+}
+
 /** The direction marks, embeddings, overrides and isolates the coordinator refuses, as inclusive
  *  code point ranges. Read against `payroll_title` in `orchestrator/src/helper.rs` by a test. */
 export const TITLE_BIDI_RANGES: readonly (readonly [number, number])[] = [

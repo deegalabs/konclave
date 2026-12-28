@@ -1,3 +1,5 @@
+import { destinationRefusalKey, useDestinationReader } from '../destination'
+import { expiredOnScreen } from '../destination-expired'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePoll } from '../usePoll'
 import { confirmingZatOf, freeZatOf, reservedZatOf, shortfallIsConfirming } from '../balance-parts'
@@ -7,7 +9,7 @@ import { useNavigate, useOutletContext } from 'react-router-dom'
 import type { VaultLockContext } from '../Layout'
 import { Secret, Soon } from '../components'
 import { PageHeader } from '../page'
-import { proposalName, titleProblem, PAYROLL_TITLE_MAX } from '../proposal-name'
+import { payrollName, proposalName, titleProblem, PAYROLL_TITLE_MAX } from '../proposal-name'
 import { amountAmbiguous, amountTyped, fmtZec, fmtZecExact, typedAmountZat, zatToZec } from '../format'
 import { estimatorOf, useFeeEstimate } from '../fee-estimate'
 import { costZat } from '../proposal-cost'
@@ -74,10 +76,8 @@ export function rowIssue(r: Row, isOwn?: IsOwnAddress): string | null {
   // (#294): the coordinator refuses a line it cannot pay for the whole sheet. Said on the line,
   // before the sheet is composed, by the same rule the payment screen asks.
   const refused = addressRefusal(r.address.trim(), undefined, isOwn)
-  if (refused === 'unknown') return 'payroll.issueUnknown'
-  if (refused === 'own') return 'payroll.cellOwnVault'
-  if (refused === 'sapling') return 'payroll.cellSapling'
-  if (refused === 'transparent') return 'payroll.cellTransparent'
+  // #1187: each case its own words, from one table shared with the payment field.
+  if (refused) return destinationRefusalKey(refused, 'cell')
   if (amountAmbiguous(r.value)) return 'money.blockAmountAmbiguous'
   const zat = typedAmountZat(r.value)
   if (zat === null || zat <= 0) return 'payroll.issueInvalid'
@@ -193,6 +193,18 @@ export default function NewPayroll() {
   // A protected vault's draft is in memory only: the mark says it is kept for this session, not "on this device".
   const [kept, setKept] = useState(false)
   const [pastFolhas, setPastFolhas] = useState<Proposal[]>([])
+  // A ledger read that failed (#1215): said where the previous payrolls would be, with a retry, so a
+  // vault with past payrolls does not look like one with none.
+  const [pastFailed, setPastFailed] = useState(false)
+  const [pastRetrying, setPastRetrying] = useState(false)
+  const takeLedger = (led: Proposal[] | null) => {
+    if (led) setPastFolhas(led.filter((x) => x.kind === 'payroll'))
+    setPastFailed(!led)
+  }
+  const retryPast = () => {
+    setPastRetrying(true)
+    void getLedger().catch(() => null).then((led) => { takeLedger(led); setPastRetrying(false) })
+  }
   const [copiedFrom, setCopiedFrom] = useState<string | null>(null)
   const [pendingFrom, setPendingFrom] = useState<Proposal | null>(null)
   const competenceRef = useRef<HTMLInputElement>(null)
@@ -241,6 +253,8 @@ export default function NewPayroll() {
   const [draftVault] = useState(() => getSelectedVault())
   // #691: the vault's own address, refused on the line by the gate's own receivers.
   const isOwn = useOwnAddress(draftVault)
+  // The verdict comes from the wasm; this re-renders the sheet once it is loaded (#1187).
+  useDestinationReader()
   // The restore is an asynchronous read now: nothing is written back until it has finished (and had its say).
   const [restored, setRestored] = useState(false)
   // Locked behind the overlay: `Layout` decides the lock after this screen mounted and clears the
@@ -291,12 +305,13 @@ export default function NewPayroll() {
     let on = true
     void (async () => {
       if (await health()) {
-        const [bs, led, got] = await Promise.all([getBeneficiaries(draftVault), getLedger(), getVault()])
+        // The ledger may fail on its own; the registry and the vault still load (#1215).
+        const [bs, led, got] = await Promise.all([getBeneficiaries(draftVault), getLedger().catch(() => null), getVault()])
         const v = pinnedAnswer(draftVault, got)
         if (!on) return
         void getProposals().then((ps) => { if (on) setOpenProps(ps) })
         if (bs) setBenefs(bs)
-        if (led) setPastFolhas(led.filter((x) => x.kind === 'payroll'))
+        takeLedger(led)
         if (v) {
           setVaultName(v.name)
           setVaultRef({ id: v.id, roster_differs: v.roster_differs, own_members: v.own_members })
@@ -394,7 +409,12 @@ export default function NewPayroll() {
   const moneyVars = { free: fmtZecExact((balanceZat ?? 0) / 1e8), reserved: fmtZecExact((reservedZat ?? 0) / 1e8), held: String(openHolding) }
   const anyBadTouched = rows.some((r) => rowTouched(r) && rowIssue(r, isOwn) !== null)
   const unvouched = unvouchedCount(rows, benefs)
+  // The payroll's name (#296, #1212): one string for the card and the save, checked as it is typed.
+  const name = payrollName(t('payroll.docPrefix'), competencia, description)
+  const nameIssue = name ? titleProblem(name) : null
+  const nameMsg = nameIssue === 'long' ? t('payroll.errTitleTooLong', { max: PAYROLL_TITLE_MAX }) : nameIssue === 'chars' ? t('payroll.errTitleChars') : null
   const blockMsg = (() => {
+    if (nameMsg) return nameMsg
     // A flagged line disables the button too; say so here, where the button points, instead of
     // leaving a greyed button and a red line to find above it.
     if (anyBadTouched) return t('payroll.errFixRows')
@@ -408,7 +428,7 @@ export default function NewPayroll() {
     const k = blockMessageKey(block)
     return k ? t(k, moneyVars) : null
   })()
-  const canSubmit = !!proposer && count > 0 && !anyBadTouched && unvouched === 0 && !busy && block === null
+  const canSubmit = !!proposer && count > 0 && !anyBadTouched && unvouched === 0 && !busy && block === null && !nameIssue
 
   async function submit() {
     setError(null)
@@ -416,17 +436,16 @@ export default function NewPayroll() {
     if (anyBadTouched) { setError(t('payroll.errFixRows')); return }
     if (unvouched > 0) { setError(t('payroll.blockUnvouched', { n: unvouched })); return }
     // The payroll's name (#296): on the web it travels as its own `title`, bounded by the coordinator.
-    const desc = competencia.trim()
-      ? `${t('payroll.docPrefix')} · ${competencia.trim()}${description.trim() ? ` · ${description.trim()}` : ''}`
-      : (description.trim() || undefined)
+    const desc = name
     const titleIssue = desc ? titleProblem(desc) : null
     if (titleIssue === 'long') { setError(t('payroll.errTitleTooLong', { max: PAYROLL_TITLE_MAX })); return }
     if (titleIssue === 'chars') { setError(t('payroll.errTitleChars')); return }
     setBusy(true)
+    const sent = validRows
     const res = await createPayroll(
       vaultRef?.id ?? '',
       proposer ?? '', // what the screen showed; the name sent is the seat's, read at send time
-      validRows.map((r) => ({ label: r.label || undefined, address: r.address.trim(), value_zec: amountTyped(r.value), memo: r.memo || undefined })),
+      sent.map((r) => ({ label: r.label || undefined, address: r.address.trim(), value_zec: amountTyped(r.value), memo: r.memo || undefined })),
       desc,
     )
     setBusy(false)
@@ -436,7 +455,9 @@ export default function NewPayroll() {
       toast.ok(t('toast.payrollSent'))
       nav('/proposal', { state: { id: res.proposal.id } })
     } else {
-      const msg = humanError(t, res.error, res.detail, res.tooLarge)
+      // #1053: an expired address is named by the row the member sees, and by its label.
+      const expired = res.expired && expiredOnScreen(res.expired, sent, rows)
+      const msg = humanError(t, res.error, res.detail, res.tooLarge, expired && { refusal: expired, lines: rows.length, labelOf: (n) => rows[n - 1]?.label })
       setError(msg)
       toast.err(msg)
     }
@@ -597,8 +618,8 @@ export default function NewPayroll() {
         <div className={'payroll-foot' + (overBalance ? ' over' : '')}>
           <div className="plf-doc">
             <span className="pv-tag">◆ {t('payroll.reviewTag')}</span>
-            <span className="plf-title"><b>{competencia ? `${t('payroll.docPrefix')} · ${competencia}` : t('payroll.docPrefix')}</b></span>
-            <span className="plf-sub"><b>{count}</b> {t('payroll.pvPaymentsSuffix')}</span>
+            <span className="plf-title"><b>{proposalName({ title: name }, t('kind.payroll'))}</b></span>
+            <span className="plf-sub">{count === 1 ? tr('payroll.pvPaymentsOne') : tr('payroll.pvPaymentsMany', { n: count })}</span>
           </div>
 
           <div className="plf-figs">
@@ -666,6 +687,12 @@ export default function NewPayroll() {
             bar over the total bought no privacy and cost you the ability to check your own
             arithmetic. The list below is the vault's history, not your draft, so it stays veiled -
             the rule is about what the figure IS, not which screen it happens to be on. */}
+        {pastFailed && pastFolhas.length === 0 && (
+          <div className="hint mt" role="status">
+            {t('payroll.pastFailed')}{' '}
+            <button type="button" className="linkbtn" onClick={retryPast} disabled={pastRetrying}>{pastRetrying ? t('read.retrying') : t('read.retry')}</button>
+          </div>
+        )}
         {pastFolhas.length > 0 && (
           <div className="past-folhas mt">
             <span className="klab">{t('payroll.pastPayrolls')}</span>

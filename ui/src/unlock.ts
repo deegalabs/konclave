@@ -15,6 +15,7 @@ import { StorageError, failureOf, isWrongPassphrase } from './storage-errors'
 // which unlock.ts imports, can read a failure the same way without an import cycle.
 export { failureOf, isWrongPassphrase }
 import { setUnlockedShare, getUnlockedShare } from './session'
+import { whileKept } from './vault-local'
 import { noteSeatRefused, noteSeatRegistered } from './seat-registration'
 import { registerThisDevice } from './device-registration'
 import { adoptVaultReceivers } from './vault-receivers'
@@ -30,7 +31,7 @@ export type VaultSrc = 'net' | 'local'
  */
 /** `damaged`: the saved record names something this app never writes (#1075, #1084), so neither
  *  retyping nor retrying opens it; the member is told the record is damaged, as a backup is. */
-export type UnlockResult = { ok: true } | { ok: false; wrong: boolean; notThisSeat?: boolean; damaged?: boolean }
+export type UnlockResult = { ok: true } | { ok: false; wrong: boolean; notThisSeat?: boolean; damaged?: boolean; removed?: boolean }
 
 /** The side of the app `unlockWith` touches, named so a test can drive it without a browser - the
  *  same shape `prf-wrap.ts` uses for `Authenticator`, and for the same reason. */
@@ -46,7 +47,8 @@ export interface UnlockDeps {
 
 /** The sentence a screen shows when a vault did not open: the one decision. On a local vault the
  *  fallback names the bridge; on a device vault nothing is offline, so it must not say so. */
-export function openFailKey(wrong: boolean, src: VaultSrc = 'net', notThisSeat = false, damaged = false): string {
+export function openFailKey(wrong: boolean, src: VaultSrc = 'net', notThisSeat = false, damaged = false, removed = false): string {
+  if (removed) return 'vaults.openRemoved'
   if (notThisSeat) return 'vaults.openWrongSeat'
   if (damaged) return 'vaults.openDamaged'
   return wrong ? 'vaults.unlockWrong' : src === 'net' ? 'vaults.openFailed' : 'vaults.unlockFail'
@@ -56,7 +58,7 @@ export function openFailKey(wrong: boolean, src: VaultSrc = 'net', notThisSeat =
  *  `notThisSeat` and told the member to retry a passphrase that may be right (#965). Screens holding a
  *  result call this, and a caught error goes through `failureOf` first; `openFailKey` is this function's own step. */
 export function unlockFailKey(r: Extract<UnlockResult, { ok: false }>, src: VaultSrc = 'net'): string {
-  return openFailKey(r.wrong, src, r.notThisSeat === true, r.damaged === true)
+  return openFailKey(r.wrong, src, r.notThisSeat === true, r.damaged === true, r.removed === true)
 }
 
 /**
@@ -75,7 +77,9 @@ export async function unlockWith(
   if (!pass) return { ok: false, wrong: true }
   try {
     if (src === 'net') {
+      const here = whileKept(id)
       const share = await deps.loadVault(id, pass)
+      if (!here()) return { ok: false, wrong: false, removed: true }
       deps.setUnlockedShare(id, share)
       deps.markVaultUnlocked(id)
       // The seat's write key registers HERE, and nowhere else. This is the one moment the device
@@ -167,8 +171,9 @@ export function unlockOnDevice(id: string, src: VaultSrc, pass: string): Promise
  * omission cannot be guarded reliably; a uniqueness rule can. So the pairing is made structural
  * rather than asserted.
  */
-export async function importAndUnlock(bundle: VaultExport, passphrase: string): Promise<VaultPublic> {
+export async function importAndUnlock(bundle: VaultExport, passphrase: string): Promise<VaultPublic & { unlock: UnlockResult }> {
   const meta = await importVault(bundle, passphrase)
-  await unlockOnDevice(meta.id, 'net', passphrase)
-  return meta
+  // The opening is returned, not dropped: a vault written but left locked is said by the screen.
+  const unlock = await unlockOnDevice(meta.id, 'net', passphrase)
+  return { ...meta, unlock }
 }

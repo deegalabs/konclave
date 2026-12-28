@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import encodeQR from '@paulmillr/qr'
 import { InviteCard } from './screens/CeremonyParts'
+import { I18nProvider } from './i18n'
 import { codeOf } from './source-scan'
 import { formatInvite, formatRoomPin, inviteLink, spokenRoomPin } from './net'
 
@@ -17,7 +18,6 @@ vi.mock('@paulmillr/qr', async (orig) => {
 
 const CODE = '0123456789ABCDEFGHJKMNPQRS'
 const PIN = '482193' // not a substring of CODE, the link or its formatted forms
-const pe = (_pt: string, en: string) => en
 const qr = vi.mocked(encodeQR)
 
 const flat = (s: string) => s.replace(/[\s,-]/g, '').toUpperCase()
@@ -42,7 +42,7 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.useRealTimers(); Reflect.deleteProperty(navigator, 'share') })
 
-const card = () => render(<InviteCard code={CODE} pin={PIN} pe={pe} />).container
+const card = () => render(<I18nProvider><InviteCard code={CODE} pin={PIN} /></I18nProvider>).container
 const statusText = () => document.querySelector('.cv-status')!.textContent
 const showCode = () => screen.getByRole('button', { name: /show the invite code/i })
 

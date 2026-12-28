@@ -110,11 +110,12 @@ fn the_dummy_rule_is_unchanged_and_answers_first() {
     assert_eq!(check(&d, Pool::Ironwood, &[0u8; 32]).unwrap_err(), plain);
 }
 
-// Real vectors, each with the key of the vault it came from as a LITERAL. Where the repo records
-// the vault (docs/HISTORY.md) the literal is that group key; the Ironwood and ZF vectors record
-// none, so theirs was computed once, offline, and is pinned here.
+// Vectors, each with the key it was made for as a LITERAL. The seeded Orchard v5 vectors are made
+// for the keys of seeds 41 and 42 (`orchestrator/tests/seeded_orchard_vectors.rs`, which checks the
+// same literals); the Ironwood and ZF vectors record no key, so theirs was computed once, offline,
+// and is pinned here.
 #[test]
-fn real_vectors_pass_with_their_own_vault_key_and_refuse_another() {
+fn committed_vectors_pass_with_their_own_vault_key_and_refuse_another() {
     let cases: [(&str, Pool, &str); 5] = [
         (
             "ironwood_single_spend.proven.pczt",
@@ -126,17 +127,17 @@ fn real_vectors_pass_with_their_own_vault_key_and_refuse_another() {
             Pool::Ironwood,
             "0a05787d30adc74909647d026a9034bf86399363ba230189cd187869d2935e1b",
         ),
-        // The evidence vault, group `a25c53f7...` (docs/HISTORY.md, Phase 5).
+        // The two-spend vector, made for the key of seed 41.
         (
-            "orchard_mainnet_two_spend.proven.pczt",
+            "orchard_v5_two_spend.proven.pczt",
             Pool::Orchard,
-            "a25c53f7bf9a6f68b8b105503b23e6e22dd4033b00f5f9e6bb35b4bcd709a73a",
+            "85a30d8d8e17df32724d45f20be9e1e888d7d813e244dd1539b3ae385f65162f",
         ),
-        // The DKG vault, group `6b207009...` (docs/HISTORY.md, Phase 11); action 0 is a signed pad.
+        // The single-spend vector, made for the key of seed 42; one action is a signed pad.
         (
-            "orchard_mainnet_dkg_single_spend.proven.pczt",
+            "orchard_v5_single_spend.proven.pczt",
             Pool::Orchard,
-            "6b207009592233c7ab835765f35093ed357380589a4380a4d0cfd3c9d0c00c0b",
+            "c605c0eb00d6bb40b6d058a7308f85883a9b589feb7c4d07265951d415fb1e34",
         ),
         // The Foundation's fixture: one action awaits a signature, the other four are signed.
         (

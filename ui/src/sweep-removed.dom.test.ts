@@ -13,6 +13,7 @@ import { defaultSources, sweepRemovedVaults, tracedVaultIds, type HeldSources } 
 import { setSelectedVault, getSelectedVault } from './api'
 import { savePrfWrap } from './prf-store'
 import { writeSeen } from './seen-store'
+const KEPT = () => true // nothing removed while these were read
 
 const HELD = 'aa'.repeat(32)
 const GONE = 'bb'.repeat(32)
@@ -22,11 +23,11 @@ const data = (name: string, gk: number): VaultData => ({
 })
 function seed(id: string) {
   localStorage.setItem(`konclave.benef.${id}`, '[]')
-  savePrfWrap(id, { credentialId: 'cred', salt: 'salt', iv: 'iv', ct: 'ct' } as never)
+  savePrfWrap(id, { credentialId: 'cred', salt: 'salt', iv: 'iv', ct: 'ct' } as never, KEPT)
   localStorage.setItem(`konclave.folha.rascunho.${id}`, '{"lines":[]}')
   localStorage.setItem(`konclave.recentPayees.${id}`, '["u1x"]')
   localStorage.setItem(`konclave.status.${id}`, '{}')
-  writeSeen(id, { at: 1, states: {} })
+  writeSeen(id, { at: 1, states: {} }, KEPT)
   localStorage.setItem(`konclave.signed.${id}`, '[]')
 }
 // A source that holds `ids` in its records, on the web (no bridge asked) unless said otherwise.

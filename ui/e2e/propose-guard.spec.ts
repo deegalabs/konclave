@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test'
 import { en } from '../src/i18n/en'
 import { ptBR } from '../src/i18n/pt-BR'
 import { blockMessageKey, type ProposeBlock } from '../src/propose-guard'
+import { U1 } from '../src/test-addresses'
 
 // The propose gate, driven through the real screen in a browser.
 //
@@ -32,8 +33,10 @@ function message(dict: Record<string, string>, block: ProposeBlock): string {
   return text
 }
 
-const RECIPIENT =
-  'u1exampledeadbeefcafe000000000000000000000000000000000000000000000000000000000000000000000000d406dr'
+// The field reads an address through the seal's verdict, so both must decode (#1187), and the
+// recipient is not the vault's own address, which the field refuses.
+const VAULT_ADDRESS = U1[0]
+const RECIPIENT = U1[1]
 
 const VAULT = {
   id: 'demo',
@@ -47,7 +50,7 @@ const VAULT = {
     { name: 'Carol', pubkey: 'c' },
   ],
   group_pubkey: '',
-  orchard_address: RECIPIENT,
+  orchard_address: VAULT_ADDRESS,
   locked: false,
 }
 

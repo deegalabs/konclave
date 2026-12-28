@@ -7,6 +7,7 @@ import { PROOF_TXS, proofOriginCounts } from '../proof-record'
 import { DESKTOP_VERSION } from '../desktop-release'
 import { ROADMAP_AS_OF, ROADMAP_LATER, ROADMAP_NOW, ROADMAP_STEPS, type Stage } from './roadmap'
 import { REFS_AS_OF } from './roadmap-refs'
+import { SEND_FROM_CHECKED, checkedOn } from './send-from'
 
 export type Locale = 'pt-BR' | 'en'
 export type L = { 'pt-BR': string; en: string }
@@ -34,6 +35,51 @@ export type Section = {
   title: L
   lead: L
   blocks: Block[]
+}
+
+// How to leave a vault today, step by step. Written now and held from the help until it is cleared
+// for publication: flip LEAVE_A_VAULT_PUBLISHED and the page joins the list after "Security", with
+// nothing else to change. Step 3 is there because Max leaves room for the
+// fee of a payment that spends one or two notes, and a vault that received several deposits needs a
+// higher one; a dedicated "move everything out" action is planned to replace it.
+export const LEAVE_A_VAULT_PUBLISHED = false
+
+export const LEAVE_A_VAULT: Section = {
+  id: 'leave-a-vault',
+  nav: { 'pt-BR': 'Sair de um cofre', en: 'Leave a vault' },
+  title: { 'pt-BR': 'Como tirar os fundos de um cofre hoje', en: 'How to move the funds out of a vault today' },
+  lead: {
+    'pt-BR': 'Um pagamento normal, aprovado pelo quórum como qualquer outro, para uma carteira blindada comum, de uma só assinatura. Mandá-los para outro cofre Konclave não adianta.',
+    en: 'A normal payment, approved by the quorum like any other, to an ordinary single-signature shielded wallet. Moving them to another Konclave vault does not help.',
+  },
+  blocks: [
+    { k: 'h', t: { 'pt-BR': 'Passo a passo', en: 'Step by step' } },
+    {
+      k: 'ul',
+      items: [
+        {
+          'pt-BR': '**1. Pegue um endereço blindado.** Na carteira que vai receber, copie o endereço de recebimento blindado. Ele não pode ser o endereço de outro cofre.',
+          en: '**1. Get a shielded address.** In the wallet that will receive the funds, copy its shielded receiving address. It must not be another vault\u2019s address.',
+        },
+        {
+          'pt-BR': '**2. Libere o saldo.** Uma proposta aberta reserva parte do saldo. Recuse as que não vão ser pagas, ou espere que expirem (72 horas).',
+          en: '**2. Free the balance.** An open proposal reserves part of the balance. Refuse the ones that will not be paid, or wait for them to expire (72 hours).',
+        },
+        {
+          'pt-BR': '**3. Proponha o pagamento com Máx.** Em Propor pagamento, cole o endereço e toque em Máx. Se o coordenador recusar dizendo que o cofre tem X e o pagamento precisa de Y, diminua o valor em Y menos X e proponha de novo. Isso acontece quando o cofre recebeu vários depósitos: o pagamento gasta mais notas e a taxa de rede é maior do que a que o Máx reserva.',
+          en: '**3. Propose the payment with Max.** In Propose payment, paste the address and tap Max. If the coordinator refuses it, saying the vault holds X and the payment needs Y, lower the amount by Y minus X and propose again. This happens when the vault received several deposits: the payment spends more notes, and the network fee is higher than the one Max leaves room for.',
+        },
+        {
+          'pt-BR': '**4. Aprove, assine e envie.** Os membros aprovam até o quórum, os aparelhos assinam e alguém envia pela mesa, com a confirmação de sempre.',
+          en: '**4. Approve, sign and send.** The members approve up to the quorum, their devices sign, and one member sends it from the desk, with the usual confirmation.',
+        },
+        {
+          'pt-BR': '**5. Confira.** Quando a transação entrar num bloco, a carteira que recebeu mostra os fundos. Quando o envio é montado na taxa menor, parte do que foi reservado para a taxa fica no cofre como resto: 8,000 zatoshis (0.00008 ZEC) quando o envio gasta uma ou duas notas, e 4,000 a mais para cada nota além disso, ou seja 20,000 (0.0002 ZEC) para cinco. Todo envio é conferido na taxa antiga, que pede o valor mais pelo menos 10,000 zatoshis, então 8,000 zatoshis desse resto não podem ser retirados depois. Um resto maior pode sair num segundo pagamento, até sobrarem esses 8,000. Uma ação que tira tudo do cofre está planejada e ainda não existe (#1355).',
+          en: '**5. Check.** Once the transaction is in a block, the receiving wallet shows the funds. Where the send is built at the lower fee, part of what was set aside for the fee stays in the vault as a remainder: 8,000 zatoshis (0.00008 ZEC) when the send spends one or two notes, and 4,000 more for each note after that, so 20,000 (0.0002 ZEC) for five. Every send is checked at the old fee, which needs the amount plus at least 10,000 zatoshis, so 8,000 zatoshis of that remainder cannot be moved out afterwards. A larger remainder can be sent out with a second payment, down to those 8,000. An action that moves everything out is planned and not built yet (#1355).',
+        },
+      ],
+    },
+  ],
 }
 
 export const SECTIONS: Section[] = [
@@ -207,6 +253,10 @@ export const SECTIONS: Section[] = [
             en: '**5. Sign and send.** At quorum, a FROST ceremony signs with the shares of the members who press Sign (any `t` of them, whether or not they approved) and broadcasts one shielded transaction (the Ironwood pool, since NU6.3). A preview and an explicit confirmation guard the broadcast: one click never moves money, and the key is never reassembled.',
           },
           {
+            'pt-BR': '**Pode estar na rede** (só no bridge local, `konclave serve`; o coordenador hospedado não mostra esse estado). Se um envio foi iniciado e este dispositivo não conseguiu fechar o registro dele, a proposta aparece como "Pode estar na rede" e o Enviar some: o pagamento pode já ter saído, e enviá-lo de novo o pagaria duas vezes. Aperte **Conferir a rede**. Isso só lê a rede e o registro, não envia nada: se o pagamento for encontrado, é marcado como enviado; se não puder mais ser minerado, o registro é encerrado e, se o pagamento ainda estiver no prazo, o Enviar volta, com a prévia e a confirmação de sempre. Enquanto isso, o valor continua reservado.',
+            en: '**May be on the network** (only on the local bridge, `konclave serve`; the hosted coordinator does not show this state). If a send was started and this device could not close its record, the proposal reads "May be on the network" and Send is gone: the payment may already have left, and sending it again would pay it twice. Press **Check the network**. It only reads the network and the record and sends nothing: if the payment is found it is marked sent; if it can no longer be mined, the record is closed and, if the payment is still within its deadline, Send returns, with its usual preview and confirmation. Meanwhile the amount stays reserved.',
+          },
+          {
             'pt-BR': '**6. Folha de pagamento, opcional** (Folha). Digite os beneficiários na tabela, ou escolha da sua lista salva, numa única transação blindada com N saídas, aprovada **uma vez**. Importar CSV por enquanto só funciona na versão local. Cada contracheque vai num memo cifrado, que o destinatário, os membros do cofre e o coordenador leem, e ninguém de fora lê.',
             en: '**6. Payroll, optional** (Payroll). Type the beneficiaries in the table, or pick them from your saved list, into one shielded transaction with N outputs, approved **once**. Importing a CSV works only in the local build for now. Each payslip goes in an encrypted memo that the recipient, the vault’s members and the coordinator can read, and no outsider can.',
           },
@@ -233,18 +283,18 @@ export const SECTIONS: Section[] = [
     title: { 'pt-BR': 'Seu primeiro dia com um cofre', en: 'Your first day with a vault' },
     lead: {
       'pt-BR':
-        'Para um grupo que acabou de criar um cofre, e para quem vai cuidar dele: o que fazer no primeiro dia, como o dinheiro entra, como um pagamento sai e o que fazer se algo parar de funcionar.',
+        'Para um grupo que tem um cofre, e para quem vai cuidar dele: o que fazer no primeiro dia, como o dinheiro entra, como um pagamento sai e o que fazer se algo parar de funcionar.',
       en:
-        'For a group that has just created a vault, and for the treasurer who will run it: what to do on day one, how money comes in, how a payment goes out, and what to do if something stops working.',
+        'For a group that has a vault, and for the treasurer who will run it: what to do on day one, how money comes in, how a payment goes out, and what to do if something stops working.',
     },
     blocks: [
       {
         k: 'note',
         t: {
           'pt-BR':
-            'Comece pequeno: o Konclave roda na rede principal da Zcash, com ZEC de verdade. Ele não passou por auditoria independente, e, até a #567 ser resolvida, um pagamento que o grupo assina é tão seguro quanto o nosso coordenador hospedado. Não guarde valores significativos nele ainda.',
+            'Comece pequeno: o Konclave roda na rede principal da Zcash, com ZEC de verdade. Ele não passou por auditoria independente, e, até a #567 ser resolvida, um pagamento que o grupo assina é tão seguro quanto o nosso coordenador hospedado. Não guarde valores significativos nele ainda. [O que dá para conferir, e o que está em aberto](#/docs/what-you-can-check).',
           en:
-            'Start small: Konclave runs on the Zcash main network, with real ZEC. It has not been independently audited, and until #567 is fixed a payment the group signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet.',
+            'Start small: Konclave runs on the Zcash main network, with real ZEC. It has not been independently audited, and until #567 is fixed a payment the group signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet. [What you can check, and what is open](#/docs/what-you-can-check).',
         },
       },
       { k: 'h', t: { 'pt-BR': '1. Antes de colocar dinheiro', en: '1. Before you put money in' } },
@@ -254,9 +304,9 @@ export const SECTIONS: Section[] = [
         items: [
           {
             'pt-BR':
-              '**Compare a impressão.** Todo membro deve ver o mesmo código curto. Se o código de alguém for diferente, essa pessoa não está neste cofre. O código confirma que vocês estão no mesmo cofre, não quem é cada membro: confira também com cada pessoa que ela entrou, e que o cofre tem tantos membros quanto pessoas. O código fica de novo em **Ajustes**.',
+              '**Compare a impressão do cofre.** Todo membro deve ver o mesmo código curto. Se o código de alguém for diferente, essa pessoa não está neste cofre. O código confirma que vocês estão no mesmo cofre, não quem é cada membro: confira também com cada pessoa que ela entrou, e que o cofre tem tantos membros quanto pessoas. O código fica de novo em **Ajustes**.',
             en:
-              '**Compare the fingerprint.** Every member should see the same short code. If one person’s code differs, that person is not in this vault. The code confirms you are all in the same vault, not who each member is, so also check with each person that they joined, and that the vault has as many members as there are people. You can find the code again in **Settings**.',
+              '**Compare the vault fingerprint.** Every member should see the same short code. If one person’s code differs, that person is not in this vault. The code confirms you are all in the same vault, not who each member is, so also check with each person that they joined, and that the vault has as many members as there are people. You can find the code again in **Settings**.',
           },
           {
             'pt-BR':
@@ -311,16 +361,16 @@ export const SECTIONS: Section[] = [
             en: 'Open **Add funds**. If the app first shows a **Viewing code**, compare it as in section 1. Then the screen shows the vault’s address (it starts with `u1`), a QR code and a payment link.',
           },
           {
-            'pt-BR': 'Envie ZEC para esse endereço de qualquer carteira Zcash. Receber não precisa de aprovação nem de assinatura.',
-            en: 'Send ZEC to that address from any Zcash wallet. Receiving needs no approval and no signature.',
+            'pt-BR': 'Envie ZEC para esse endereço de uma carteira Zcash blindada ([De onde enviar](#/docs/send-from) diz quais). Receber não precisa de aprovação nem de assinatura.',
+            en: 'Send ZEC to that address from a shielded Zcash wallet ([Where to send from](#/docs/send-from) says which). Receiving needs no approval and no signature.',
           },
           {
             'pt-BR': 'O endereço é blindado: valores e partes ficam cifrados na rede. O dinheiro novo chega blindado, e o saldo aparece depois que o cofre sincroniza.',
             en: 'The address is shielded: amounts and parties are encrypted on the chain. New funds arrive shielded, and the balance appears after the vault syncs.',
           },
           {
-            'pt-BR': 'Confira a lista **Histórico do cofre** na mesma tela. Um depósito aparece como "recebido", primeiro "pendente" e depois com o número do bloco; pode levar alguns minutos para aparecer. Ele pode ser gasto alguns blocos depois de minerado.',
-            en: 'Check the **Vault history** list on the same screen. A deposit shows as "received", first as "pending" and then with its block number; it can take a few minutes to appear. It can be spent a few blocks after it is mined.',
+            'pt-BR': 'A linha acima do QR diz até onde o dinheiro chegou: confirmando, com quantas das 10 confirmações de que um depósito precisa, e depois confirmado. Um depósito aparece na lista **Histórico do cofre** só depois de entrar num bloco, o que pode levar alguns minutos, e pode ser gasto 10 confirmações depois.',
+            en: 'The line above the QR says how far money coming in has got: confirming, with how many of the 10 confirmations a deposit needs it has, then confirmed. A deposit shows in the **Vault history** list only once it is in a block, which can take a few minutes, and it can be spent 10 confirmations later.',
           },
         ],
       },
@@ -430,6 +480,60 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
+    // #310: the wallets that send to a vault, dated. A list like this goes stale, so it lives here,
+    // where it can be corrected without touching a screen, and says when it was checked
+    // (`SEND_FROM_CHECKED`). Receive links to it. No exchange is named: which exchanges withdraw
+    // shielded changes too often to keep, and the two-step fallback is true for every one of them.
+    id: 'send-from',
+    nav: { 'pt-BR': 'De onde enviar', en: 'Where to send from' },
+    title: { 'pt-BR': 'De onde dá para enviar ZEC ao cofre', en: 'Where you can send ZEC to the vault from' },
+    lead: {
+      'pt-BR': 'O cofre só recebe ZEC blindado, no endereço que começa com `u1`. Esta página diz de quais carteiras dá para enviar, e quando a lista foi conferida.',
+      en: 'The vault only receives shielded ZEC, at the address that starts with `u1`. This page says which wallets can send to it, and when the list was checked.',
+    },
+    blocks: [
+      { k: 'h', t: { 'pt-BR': 'Carteiras que enviam para o cofre', en: 'Wallets that send to the vault' } },
+      {
+        k: 'ul',
+        items: [
+          { 'pt-BR': '**Zodl** (Android e iOS), antes chamada Zashi.', en: '**Zodl** (Android and iOS), formerly Zashi.' },
+          { 'pt-BR': '**Zingo** (Android e iOS).', en: '**Zingo** (Android and iOS).' },
+          { 'pt-BR': '**Zkool** (computador e celular), a sucessora da Ywallet.', en: '**Zkool** (desktop and mobile), the successor to Ywallet.' },
+        ],
+      },
+      {
+        k: 'note',
+        t: {
+          'pt-BR': `Lista conferida em ${checkedOn(SEND_FROM_CHECKED, 'pt-BR')}, nas notas de versão de cada carteira, depois da atualização da rede Zcash de 17 de dezembro de 2026. Use a versão mais recente da carteira. Uma carteira que não está aqui pode funcionar, e uma que está pode mudar: antes de um valor grande, envie um valor pequeno e confira que ele chegou.`,
+          en: `List checked on ${checkedOn(SEND_FROM_CHECKED, 'en')}, against each wallet's release notes, after the Zcash network upgrade of December 17, 2026. Use the wallet's latest version. A wallet not listed here may work, and one that is listed may change: before a large amount, send a small one and check that it arrived.`,
+        },
+      },
+      { k: 'h', t: { 'pt-BR': 'Carteiras que não enviam mais', en: 'Wallets that no longer send' } },
+      {
+        k: 'ul',
+        items: [
+          { 'pt-BR': 'A Ywallet não foi atualizada para a rede atual. Quem a usava pode passar para a Zkool, do mesmo desenvolvedor.', en: 'Ywallet was not updated for the current network. Its users can move to Zkool, by the same developer.' },
+          { 'pt-BR': 'A Nighthawk deixou de enviar ZEC.', en: 'Nighthawk no longer sends ZEC.' },
+        ],
+      },
+      { k: 'h', t: { 'pt-BR': 'Corretoras', en: 'Exchanges' } },
+      {
+        k: 'p',
+        t: {
+          'pt-BR': 'A maioria das corretoras só envia ZEC transparente, e muitas recusam um endereço blindado no formulário de saque.',
+          en: 'Most exchanges send only transparent ZEC, and many refuse a shielded address in their withdrawal form.',
+        },
+      },
+      {
+        k: 'p',
+        t: {
+          'pt-BR': 'Vindo de uma corretora: envie primeiro para a sua carteira blindada e de lá para o cofre. A corretora nunca fica sabendo o endereço do cofre.',
+          en: 'Coming from an exchange: send to your own shielded wallet first, then from there to the vault. The exchange never learns the vault’s address.',
+        },
+      },
+    ],
+  },
+  {
     id: 'use-cases',
     nav: { 'pt-BR': 'Casos de uso', en: 'Use cases' },
     title: { 'pt-BR': 'Casos de uso', en: 'Use cases' },
@@ -482,7 +586,7 @@ export const SECTIONS: Section[] = [
     blocks: [
       { k: 'h', t: { 'pt-BR': 'Ciclo de vida da proposta', en: 'Proposal lifecycle' } },
       { k: 'img', src: 'diagrams/proposal-states.svg', alt: { 'pt-BR': 'Máquina de estados da proposta: rascunho, aguardando, pronta, enviada, confirmada, e os terminais', en: 'Proposal state machine: draft, awaiting, ready, sent, confirmed, and the terminal states' } },
-      { k: 'p', t: { 'pt-BR': '9 estados, cada transição guardada. `Superseded` (invalidada) é o único que não vem dos métodos da proposta - é aplicado pela reconciliação quando a cadeia não pode mais financiar a reserva.', en: "9 states, every transition guarded. `Superseded` is the only one not reachable from the proposal's own methods - reconciliation applies it when the chain can no longer fund the reservation." } },
+      { k: 'p', t: { 'pt-BR': '9 estados, transições guardadas pelos métodos da própria proposta, com uma exceção: um pagamento achado minerado é gravado como enviado se estava pronto, invalidado ou expirado. `Superseded` (invalidada) é o único que não vem dos métodos da proposta - é aplicado pela reconciliação quando a cadeia não pode mais financiar a reserva.', en: "9 states, transitions guarded by the proposal's own methods, with one exception: a payment found mined is recorded as sent if it read ready, superseded or expired. `Superseded` is the only one not reachable from the proposal's own methods - reconciliation applies it when the chain can no longer fund the reservation." } },
       { k: 'h', t: { 'pt-BR': 'Processos-chave', en: 'Key processes' } },
       {
         k: 'ul',
@@ -490,7 +594,7 @@ export const SECTIONS: Section[] = [
           { 'pt-BR': '**Bridge FROST↔PCZT** - o FROST assina um *sighash*; o gasto vive numa *PCZT*. O `konclave-signer` extrai o sighash + randomizers e injeta as assinaturas de volta, verificando cada uma.', en: '**FROST↔PCZT bridge** - FROST signs a *sighash*; the spend lives in a *PCZT*. `konclave-signer` extracts the sighash + randomizers and injects the signatures back, verifying each.' },
           { 'pt-BR': '**Custódia selada** - a parte nunca é guardada em claro. Na versão local ela é selada com XChaCha20-Poly1305 e só é aberta durante uma cerimônia, num arquivo temporário privado que é apagado em seguida (em tmpfs, isto é, na memória, quando o sistema tem um). No navegador e no app de mesa ela fica cifrada com AES-256-GCM sob a sua frase-senha e só é decifrada na memória.', en: '**Sealed custody** - a share is never stored in the clear. In the local build it is sealed with XChaCha20-Poly1305 and opened only for the length of a ceremony, into a private temporary file that is deleted afterwards (in tmpfs, that is in memory, where the system has one). In the browser and in the desktop app it is stored encrypted with AES-256-GCM under your passphrase and decrypted only in memory.' },
           { 'pt-BR': '**Relay cego** - carrega pacotes públicos de DKG e mensagens cifradas. Um pedido de assinatura vai cifrado para os aparelhos dos membros depois que todos eles registram uma chave pública própria; antes disso ele passa pelo relay sem selo.', en: '**Blind relay** - carries public DKG packages and encrypted messages. A signing request is encrypted to the members’ devices once every one of them has registered a public key of its own; before that it crosses the relay unsealed.' },
-          { 'pt-BR': '**Reconciliação** - motor puro "a cadeia manda": promove Enviada para Confirmada pelos txids minerados e invalida reservas que a cadeia não financia mais.', en: '**Reconciliation** - a pure "on-chain wins" engine: promotes Sent to Confirmed by mined txids and invalidates reservations the chain can no longer fund.' },
+          { 'pt-BR': '**Reconciliação** - motor puro "a cadeia manda": promove Enviada para Confirmada pelos txids minerados e invalida reservas que a cadeia não financia mais. No bridge local (`konclave serve`), um pagamento cujo envio está registrado e ainda não foi concluído fica retido (nunca é invalidado), e um que a carteira do envio mostra minerado é gravado como enviado antes.', en: '**Reconciliation** - a pure "on-chain wins" engine: promotes Sent to Confirmed by mined txids and invalidates reservations the chain can no longer fund. On the local bridge (`konclave serve`), a payment whose send is on record and not settled is held (never invalidated), and one the send\'s wallet shows mined is recorded as sent first.' },
         ],
       },
       { k: 'h', t: { 'pt-BR': 'Dicas', en: 'Tips' } },
@@ -680,6 +784,104 @@ export const SECTIONS: Section[] = [
         },
       },
       { k: 'img', src: 'diagrams/trust-boundary.svg', alt: { 'pt-BR': 'Fronteira de confiança: o que fica no dispositivo, o que o relay vê, o que a rede vê', en: 'Trust boundary: what stays on the device, what the relay sees, what the chain sees' } },
+      {
+        k: 'p',
+        t: {
+          'pt-BR': 'Numa página só: [o que dá para conferir, o que está em aberto e o que não afirmamos](#/docs/what-you-can-check).',
+          en: 'On one page: [what you can check, what is open, and what we do not claim](#/docs/what-you-can-check).',
+        },
+      },
+    ],
+  },
+  ...(LEAVE_A_VAULT_PUBLISHED ? [LEAVE_A_VAULT] : []),
+  // What you can check, what is open, and what we do not claim, in both languages: docs/WHAT_IS_PROVEN.md
+  // is its English source in the repository, and this section says the same thing (#1041). A claim
+  // changed there is changed here, no softer: the open limits keep the README's and SECURITY.md's words.
+  {
+    id: 'what-you-can-check',
+    nav: { 'pt-BR': 'O que dá para conferir', en: 'What you can check' },
+    title: { 'pt-BR': 'O que dá para conferir, o que está em aberto e o que não afirmamos', en: 'What you can check, what is open, and what we do not claim' },
+    lead: {
+      'pt-BR':
+        'Para quem cuida do dinheiro e está decidindo se usa o Konclave. Uma página, três listas. Ela repete o README, o SECURITY.md, o PROOF.md e o CLAIMS.md; onde eles dizem mais, valem eles.',
+      en:
+        'For a treasurer deciding whether to use Konclave. One page, three lists. It repeats the README, SECURITY.md, PROOF.md and CLAIMS.md; where they say more, they win.',
+    },
+    blocks: [
+      { k: 'h', t: { 'pt-BR': 'O que dá para conferir hoje', en: 'What you can check today' } },
+      {
+        k: 'ul',
+        items: [
+          {
+            'pt-BR': `**As transações na rede principal são reais.** A tela [/proof](#/proof) e o [PROOF.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md) listam as ${PROOF_COUNT} transações do Konclave na rede principal da Zcash, cada uma a primeira vez que o Konclave provou uma capacidade na rede de verdade. Rode \`node scripts/verify-proof.mjs\` (Node 18 ou mais novo, sem instalar nada): ele pergunta a exploradores de blocos públicos se cada uma existe e foi minerada, e só termina com \`0\` se todas foram ([PROOF.md, How to run (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#how-to-run)).`,
+            en: `**The mainnet transactions are real.** The [/proof](#/proof) page and [PROOF.md](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md) list Konclave's ${PROOF_COUNT} Zcash mainnet transactions, each the first time Konclave proved one capability on the live network. Run \`node scripts/verify-proof.mjs\` (Node 18 or newer, no install): it asks public block explorers whether each one exists and is mined, and exits \`0\` only if every one is ([PROOF.md, How to run](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#how-to-run)).`,
+          },
+          {
+            'pt-BR': '**O que a cadeia não mostra.** Na cadeia, uma assinatura FROST não se distingue da assinatura de uma pessoa só, então a cadeia não prova que um quórum assinou. O que atesta isso está escrito no [PROOF.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#what-on-chain-verification-cannot-prove-alone).',
+            en: '**What the chain cannot show.** A FROST signature is indistinguishable on chain from one person’s signature, so the chain cannot prove that a quorum signed. What attests it instead is written down in [PROOF.md](https://github.com/deegalabs/konclave/blob/main/docs/PROOF.md#what-on-chain-verification-cannot-prove-alone).',
+          },
+          {
+            'pt-BR': '**O app web que o site serve.** Cada versão publica um `web-manifest.json`, então quem tem o Node 22 ou mais novo consegue conferir, de fora do app, que o app web servido pelo site é aquela versão, arquivo por arquivo: `node scripts/verify-web.mjs` ([VERIFY-WEB.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/VERIFY-WEB.md)). Isso é detecção, para quem roda a verificação, naquele momento: não impede um servidor comprometido e não prova o que outro membro recebeu ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+            en: '**The web app the site serves.** Each release publishes a `web-manifest.json`, so anyone with Node 22 or later can check from outside the app that the web app the site serves is that release, file by file: `node scripts/verify-web.mjs` ([VERIFY-WEB.md](https://github.com/deegalabs/konclave/blob/main/docs/VERIFY-WEB.md)). That is detection, for whoever runs it, at that moment: it does not stop a compromised host and does not prove what another member received ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+          },
+          {
+            'pt-BR': '**As ferramentas em que nos apoiamos.** O Konclave não reimplementa criptografia. Ele se apoia nas [frost-tools](https://github.com/ZcashFoundation/frost-tools) da Zcash Foundation (`frostd`, `frost-client`, `zcash-sign`) e na biblioteca de referência [`frost`](https://github.com/ZcashFoundation/frost), e no [zcash-devtool](https://github.com/zcash/zcash-devtool) e na [librustzcash](https://github.com/zcash/librustzcash) ([README (em inglês)](https://github.com/deegalabs/konclave/blob/main/README.md#built-on-zcashs-open-source-tools)).',
+            en: '**The tools we build on.** Konclave does not reimplement cryptography. It stands on the Zcash Foundation’s [frost-tools](https://github.com/ZcashFoundation/frost-tools) (`frostd`, `frost-client`, `zcash-sign`) and the reference [`frost`](https://github.com/ZcashFoundation/frost) crate, and on [zcash-devtool](https://github.com/zcash/zcash-devtool) and [librustzcash](https://github.com/zcash/librustzcash) ([README](https://github.com/deegalabs/konclave/blob/main/README.md#built-on-zcashs-open-source-tools)).',
+          },
+          {
+            'pt-BR': '**O que o aparelho de um membro confere antes de assinar.** Um aparelho só assina a mensagem que ele mesmo tira da sua cópia da transação, nas duas rodadas da assinatura, então outro membro não consegue trocar a transação por baixo dele. Ele lê o pagamento na transação, confere com o pagamento aprovado, memos incluídos, e recusa uma taxa que não seja exatamente a da ZIP 317 para as ações dela, a um valor por ação que o aparelho aceita. O coordenador ainda escolhe quais notas um pagamento gasta e como o troco é dividido, então pode fazer um pagamento pagar mais taxa do que precisa, dentro dessa regra; o excedente vai para a rede ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations), "Changing what a payment pays"). Isso protege contra um membro, não contra o coordenador, que é quem monta a transação: até a #567 ser resolvida, um pagamento que o quórum assina é tão seguro quanto o nosso coordenador hospedado.',
+            en: '**What a member’s device checks before it signs.** A device signs only the message it derives from its own copy of the transaction, in both signing rounds, so another member cannot swap the transaction under it. It reads the payment from the transaction, checks it against the approved payment, memos included, and refuses a fee that is not exactly ZIP 317’s fee for its actions at a rate the device accepts. The coordinator still chooses which notes a payment spends and how its change is split, so it can make a payment pay more fee than it needs, within that rule; the extra goes to the network ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations), "Changing what a payment pays"). That guards against a member, not against the coordinator, which builds the transaction to begin with: until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator.',
+          },
+        ],
+      },
+      { k: 'h', t: { 'pt-BR': 'Em aberto e acompanhado', en: 'Open and tracked' } },
+      {
+        k: 'note',
+        t: {
+          'pt-BR': 'O README diz com estas palavras: "O Konclave não passou por auditoria independente e, até a #567 ser resolvida, um pagamento que o quórum assina é tão seguro quanto o nosso coordenador hospedado. Não guarde valores significativos nele ainda." (No original, em inglês: "Konclave has not been independently audited, and until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet.")',
+          en: 'The README says it in these words: "Konclave has not been independently audited, and until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator. Do not keep significant funds in it yet."',
+        },
+      },
+      {
+        k: 'ul',
+        items: [
+          {
+            'pt-BR': '**Nenhuma auditoria independente.** O Konclave não passou por auditoria independente. A auditoria parcial do FROST feita pela Zcash Foundation deixa de fora o FROST rerandomizado, a variante que a Zcash usa ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+            en: '**No independent audit.** Konclave has not been independently audited. The Zcash Foundation’s partial audit of FROST excludes rerandomized FROST, the variant Zcash uses ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+          },
+          {
+            'pt-BR': '**Uma aprovação ainda não está presa ao conteúdo exato que ela aprova (#567).** Até a #567 ser resolvida, um pagamento que o quórum assina é tão seguro quanto o nosso coordenador hospedado. O que está em aberto: "uma aprovação ainda não está presa ao conteúdo exato da proposta, e o pagamento aprovado com que o aparelho compara é buscado no coordenador na hora de assinar" ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). O plano, no título da issue (título original em inglês): "Prender cada aprovação ao conteúdo que ela aprova, e fazer o aparelho conferir isso antes de assinar". O escopo, desde o comentário de 16/10/2026: cada voto assina o conteúdo da proposta, e o aparelho confere esse conteúdo antes de assinar.',
+            en: '**An approval is not yet tied to the exact content it approves (#567).** Until #567 is fixed a payment the quorum signs is only as safe as our hosted coordinator. What is open: "an approval is not yet tied to the exact content of the proposal, and the approved payment a device compares with is fetched from the coordinator when it signs" ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). The plan, in the issue’s title: "Bind each approval to the content it approves, and have the device check it before signing". Its scope, since the 2026-10-16 comment: every vote signs the proposal’s content, and the device checks that content before it signs.',
+          },
+          {
+            'pt-BR': '**O nosso coordenador hospedado lê os livros do cofre: valores, destinatários e memos (#516).** "O coordenador guarda a chave de visualização de cada cofre e lê os seus livros" ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). O plano, no título da issue (título original em inglês): "Provar no aparelho: tirar a chave de visualização do servidor e medir quanto custa". A situação, nas palavras da issue (em inglês no original): em aberto, "com a metade barata agora medida, e não mais estimada".',
+            en: '**Our hosted coordinator reads the vault’s books: amounts, recipients and memos (#516).** "The coordinator holds each vault’s viewing key and reads its books" ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)). The plan, in the issue’s title: "Prove on the device: remove the viewing key from the server, and measure what it costs". Its status, in the issue’s words: open, "with the cheap half now measured rather than estimated".',
+          },
+          {
+            'pt-BR': '**O nosso servidor web poderia servir um app modificado.** "Todo membro que usa o app web o carrega do nosso servidor web, então um servidor comprometido poderia servir a todos eles um app modificado de uma vez, e o quórum não impediria isso." A conferência acima detecta isso para quem a roda; um app instalado ainda não recusa uma atualização que não seja uma versão publicada (#605), e os instaladores de mesa não têm assinatura de código (#606) ([SECURITY.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+            en: '**Our web host could serve a modified app.** "Every member using the web app loads it from our web host, so a compromised host could serve all of them a modified app at once, and the threshold would not stop that." The check above detects it for whoever runs it; an installed app does not yet refuse an update that is not a release (#605), and the desktop installers are not code-signed (#606) ([SECURITY.md](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations)).',
+          },
+          {
+            'pt-BR': '**Todo o resto.** O [SECURITY.md, Known limitations (em inglês)](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations) lista os outros itens em aberto por tipo de ataque, cada um com a sua issue.',
+            en: '**Everything else.** [SECURITY.md, Known limitations](https://github.com/deegalabs/konclave/blob/main/SECURITY.md#known-limitations) lists the other open items by kind of attack, each with its issue.',
+          },
+        ],
+      },
+      { k: 'h', t: { 'pt-BR': 'O que não afirmamos', en: 'What we do not claim' } },
+      {
+        k: 'ul',
+        items: [
+          { 'pt-BR': '**Uma auditoria independente.** Nenhuma foi feita.', en: '**An independent audit.** None has been done.' },
+          {
+            'pt-BR': '**Que o Konclave está pronto para valores significativos.** O README diz: "Não guarde valores significativos nele ainda."',
+            en: '**That Konclave is ready for significant funds.** The README says: "Do not keep significant funds in it yet."',
+          },
+          {
+            'pt-BR': '**Qualquer função que não foi entregue.** Um item do roadmap, uma função planejada ou uma issue aberta não é uma afirmação. O [CLAIMS.md (em inglês)](https://github.com/deegalabs/konclave/blob/main/docs/CLAIMS.md#status-labels-use-them-everywhere) tem os rótulos que toda capacidade anunciada carrega: `proven on-chain`, `dry-run`, `by test` ou `roadmap`.',
+            en: '**Any feature that is not shipped.** A roadmap item, a planned feature or an open issue is not a claim. [CLAIMS.md](https://github.com/deegalabs/konclave/blob/main/docs/CLAIMS.md#status-labels-use-them-everywhere) has the labels every stated capability carries: `proven on-chain`, `dry-run`, `by test` or `roadmap`.',
+          },
+        ],
+      },
     ],
   },
   {
@@ -898,8 +1100,8 @@ export const SECTIONS: Section[] = [
             en: '**5.** The vault appears under **On this device**, tagged **Shared**, already unlocked. Press its card to go in. From now on, this device opens the vault with the passphrase you just typed.',
           },
           {
-            'pt-BR': '**6.** Confira que é o mesmo cofre: em Ajustes, na seção **Este cofre**, leia o código da linha **Impressão** para outro membro. Os dois devem ver o mesmo código.',
-            en: '**6.** Check it is the same vault: in Settings, in the section **This vault**, read the code on the **Fingerprint** row to another member. You should both see the same code.',
+            'pt-BR': '**6.** Confira que é o mesmo cofre: em Ajustes, na seção **Este cofre**, leia o código da linha **Impressão do cofre** para outro membro. Os dois devem ver o mesmo código.',
+            en: '**6.** Check it is the same vault: in Settings, in the section **This vault**, read the code on the **Vault fingerprint** row to another member. You should both see the same code.',
           },
           {
             'pt-BR': '**7.** Opcional: em Ajustes, em **Acesso neste aparelho**, toque de novo em **Criar passkey**. A passkey nunca vai junto na exportação.',

@@ -186,3 +186,9 @@ describe('what an unlock records about this device', () => {
   })
 })
 
+describe('an unlock a removal stopped says so', () => {
+  it('names the removal, not a vault that does not open', () => {
+    expect(unlockFailKey({ ok: false, wrong: false, removed: true })).toBe('vaults.openRemoved')
+    expect(unlockFailKey({ ok: false, wrong: false })).toBe('vaults.openFailed')
+  })
+})

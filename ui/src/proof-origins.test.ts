@@ -38,7 +38,7 @@ describe('the proof page contacts nothing the policy refuses (#615)', () => {
   it('offers the explorer links and the script instead of a button that cannot run', () => {
     expect(src).not.toMatch(/proof-verify|verifyAll|checkBlockchair/)
     expect(src).toContain('scripts/verify-proof.mjs')
-    expect(src).toContain('explorerZec(t.txid)')
-    expect(src).toContain('explorerBlockchair(t.txid)')
+    expect(src).toContain('explorerTxUrl(t.txid)')
+    expect(src).toContain('blockchairTxUrl(t.txid)')
   })
 })

@@ -5,7 +5,7 @@
 > processes explained, and honest tips. Everything here is grounded in the real
 > code (`orchestrator/src/*`, `ui/src/*`, `konclave-wasm/`, `konclave-signer/`).
 
-**Konclave** is a local-first app that lets a group create and operate a **collective,
+**Konclave** is a local-first app that lets a group operate a **collective,
 private, single-person-proof fund vault** on Zcash using **threshold signatures (FROST)**.
 Two equally weighted faces: **quorum-approved payment** and **private payroll**. The
 signing and transaction cryptography is the Zcash ecosystem's own: the Zcash Foundation's FROST
@@ -230,7 +230,7 @@ classDiagram
 
     Store *-- "0..*" Proposal : caches
     SendConfig *-- "1..*" CeremonyMember
-    SpendPlan ..> SendOutcome : orchestrate_send
+    SpendPlan ..> SendOutcome : rehearse_send / send_with
     SigningInput *-- "1..*" Randomizer
     ReconcileReport *-- "0..*" Outcome
     SignResponse ..> SignRequest : validates against
@@ -253,7 +253,7 @@ classDiagram
 | `SigningInput`, `Randomizer`, `inject` | `signer.rs` | Bridge to `konclave-signer`: extract sighash + randomizers, inject FROST sigs. |
 | `pczt::prove/send` | `pczt.rs` | Drive `zcash-devtool pczt` (building is `konclave-signer build-payroll`, for a payment as one line); validate broadcast output (reject expired even on exit 0). |
 | `Frostd`, `run_coordinator`, `run_participant` | `ceremony.rs` | `frostd` lifecycle (killed on drop) + coordinator/participant FROST roles. |
-| `SendConfig`, `SpendPlan`, `SendOutcome`, `orchestrate_send` | `send.rs` | End-to-end Ready→Sent: build/prove PCZT → ceremony → inject → broadcast (dry-run capable). The ceremony file's `network` (`main` or `test`, default `main`) is handed to the builder, so a payment on a testnet wallet needs `"network": "test"`. |
+| `SendConfig`, `SpendPlan`, `SendOutcome`, `rehearse_send` | `send.rs` | Build/prove PCZT → ceremony → inject, and stop (the dry run). A real send of a proposal goes through `send_record::send_with`, which records the attempt before the broadcast; `orchestrate_send_untracked` is the operator CLI's, with no proposal and no record. The ceremony file's `network` (`main` or `test`, default `main`) is handed to the builder, so a payment on a testnet wallet needs `"network": "test"`. |
 | `DkgVault`, `create_vault_dkg` | `dkg.rs` | Create a vault by real DKG through the app; shares sealed, key never reconstituted. |
 | `ReconcileReport`, `Outcome`, `reconcile` | `reconcile.rs` | Pure "on-chain wins" engine: confirm sent txids, invalidate underfunded reservations (FIFO). |
 | `InheritancePolicy`, `SwitchState`, `evaluate` | `inheritance.rs` | Pure dead-man's-switch policy: heartbeat → lapse → grace → release-authorized. |
@@ -266,7 +266,7 @@ classDiagram
 
 ## 3. The proposal state machine
 
-The domain's spine: 9 states, every transition guarded. `Superseded` is the newest terminal
+The domain's spine: 9 states, transitions guarded by `Proposal`'s methods, with the one exception below. `Superseded` is the newest terminal
 state and is the **only** one not reachable from `Proposal`'s own methods - it is applied
 exclusively by reconciliation (`Store::reconcile_proposals` mapping `Outcome::Invalidate`).
 
@@ -285,6 +285,9 @@ stateDiagram-v2
     Ready --> Sent : "broadcast (FROST ceremony signed & sent)"
     Ready --> Superseded : "reconcile: chain can no longer fund it"
 
+    Superseded --> Sent : "its send is found mined"
+    Expired --> Sent : "its send is found mined"
+
     Sent --> Confirmed : "confirm (txid mined)"
 
     Rejected --> [*]
@@ -294,6 +297,13 @@ stateDiagram-v2
     Confirmed --> [*]
 ```
 
+- **One exception to "terminal admits no transition":** a proposal that reads `Superseded` or
+  `Expired` goes to `Sent` when a send of it is found mined (as does a `Ready` one whose broadcast
+  answer was lost). On the local bridge those three are the only source states: a rejected, cancelled,
+  awaiting or already finished proposal is left as it is. The hosted coordinator promotes from any
+  state but `sent`, since a payment that went out is sent, whatever the book said. The send record
+  decides it (`send_record::promote_from`), not a method of `Proposal`. And reconciliation leaves out of its funding walk any proposal whose send is on
+  record and not yet settled, since that payment may already be on the network.
 - `propose` sets `Ready` immediately when `threshold == 1`, otherwise `Awaiting`.
 - `approve`/`refuse` only act from `Awaiting`; a conflicting vote errors; votes are idempotent.
 - `refuse` auto-rejects when `total - refusals < threshold`.
@@ -469,6 +479,7 @@ sequenceDiagram
     participant KS as konclave-signer
     participant FD as frostd + frost-client
     participant DB as Store (SQLite)
+    participant R as Send record (file beside the store)
     participant Z as Zcash mainnet
 
     U->>S: POST /api/proposals {amount, to, memo}
@@ -483,8 +494,8 @@ sequenceDiagram
     S-->>U: 200 (ready at quorum)
 
     U->>S: POST /api/proposals/{id}/send {dry_run}
-    Note over S: guards - ceremony configured, state Ready, vault group matches
-    S->>O: orchestrate_send (signers are who approved, shares unsealed to tmpfs 0600)
+    Note over S: guards - ceremony configured, vault group matches, a dry run needs state Ready, a real send first settles an earlier attempt
+    S->>O: send_with, or rehearse_send for a dry run (signers are who approved, shares unsealed to tmpfs 0600)
     O->>KS: build-payroll --spec (one line for a payment)
     O->>DT: pczt prove (local ZK proofs)
     O->>KS: extract yields SIGHASH and a RANDOMIZER per real spend
@@ -497,10 +508,11 @@ sequenceDiagram
     alt dry-run
         O-->>U: signed + sighash, NO broadcast (no funds moved)
     else real send
+        O->>R: record the attempt (txid, expiry) before anything leaves
         O->>DT: pczt send (broadcast)
         DT-->>Z: transaction
         Z-->>O: txid
-        O->>DB: Proposal.broadcast() Ready becomes Sent, save txid
+        O->>DB: mark Sent with the txid (whatever the state: the payment is on the network)
         O-->>U: sent + txid (explorer link)
     end
     Note over O,DB: later, reconcile promotes Sent to Confirmed from confirmed_txids
@@ -654,7 +666,11 @@ bridge; the standalone hosted version adds CORS + rate-limit + presence pruning.
 **Reconciliation (`reconcile.rs`).** A pure "on-chain wins" engine: given the freshly-synced
 spendable balance and the wallet's confirmed txids, it promotes a `Sent` proposal whose txid
 mined to `Confirmed`, and invalidates (→ `Superseded`) live reservations the chain can no longer
-fund, FIFO by `created_at` so every device agrees. Triggered by `POST /api/vault/reconcile`.
+fund, FIFO by `created_at` so every device agrees. Triggered by `POST /api/vault/reconcile`. On the
+local bridge the route first reads the send records beside the database: a payment whose send is on
+record and not settled is *held* (left out of the funding walk, never superseded), and one whose
+transaction the wallet the send used shows mined is recorded as `Sent` first, so it is confirmed in
+the same pass.
 
 **ZIP-317 validation (`validation.rs`).** Every value crossing a boundary funnels through the
 checked `Zatoshis` type; the fee is estimated per ZIP-317, and a payment/payroll is rejected
@@ -733,7 +749,7 @@ What is shipped, dry-run-only, or roadmap - validated against the code (not just
 | Multi-note signing over the live relay | **Wired + unit-tested; live proof pending** |
 | On-device share persistence + sign-after-restore | **Wired + live-exercised; `storage.ts` lacks a direct unit test** |
 | Social recovery (RTS) / Inheritance policy engine | **Core proven by tests; not yet wired into a live vault UI** |
-| Tauri single desktop binary | **Shipped** (first released as **v0.2.0** on 2026-08-03, now **v0.26.0**, a pre-release; `src-tauri/`: Windows, Linux and Apple Silicon macOS installers, not code-signed or notarized). Open: embedding the orchestrator and the OS keychain (#212), live per-platform hardware validation, and signed installers (#606). The loopback bridge remains the local delivery form; see [ADR-0004](adr/0004-local-http-bridge.md) |
+| Tauri single desktop binary | **Shipped** (first released as **v0.2.0** on 2026-08-03, now **v0.27.3**, a pre-release; `src-tauri/`: Windows, Linux and Apple Silicon macOS installers, not code-signed or notarized). Open: embedding the orchestrator and the OS keychain (#212), live per-platform hardware validation, and signed installers (#606). The loopback bridge remains the local delivery form; see [ADR-0004](adr/0004-local-http-bridge.md) |
 
 See [CLAIMS.md](CLAIMS.md) and [PROOF.md](PROOF.md) for the authoritative, evidence-linked ladder.
 

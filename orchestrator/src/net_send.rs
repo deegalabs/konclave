@@ -85,7 +85,7 @@ pub const RELAY_MAX_DATA: usize = konclave_http::RELAY_MAX_DATA;
 ///
 /// An UPPER bound on every vector in the repo, fitted on the LARGEST per-action size seen
 /// (`nu7_testnet.proven.pczt`: 5 actions, 25,679 bytes published, so (25,679 - 3,150) / 5 rounded up).
-/// A fit through the two mainnet vectors alone (4,390 a action) undershoots that vector by 579 bytes,
+/// A fit through the two Orchard v5 vectors alone (4,390 a action) undershoots that vector by 579 bytes,
 /// which is why it is not used. Pinned by `the_size_model_bounds_every_vector_in_the_repo`.
 pub const PCZT_FIXED_BYTES: usize = 3_150;
 pub const PCZT_BYTES_PER_ACTION: usize = 4_506;
@@ -1519,15 +1519,15 @@ mod tests {
                 ),
             ),
             (
-                "orchard_mainnet_two_spend",
+                "orchard_v5_two_spend",
                 include_bytes!(
-                    "../../konclave-wasm/tests/vectors/orchard_mainnet_two_spend.proven.pczt"
+                    "../../konclave-wasm/tests/vectors/orchard_v5_two_spend.proven.pczt"
                 ),
             ),
             (
-                "orchard_mainnet_dkg_single_spend",
+                "orchard_v5_single_spend",
                 include_bytes!(
-                    "../../konclave-wasm/tests/vectors/orchard_mainnet_dkg_single_spend.proven.pczt"
+                    "../../konclave-wasm/tests/vectors/orchard_v5_single_spend.proven.pczt"
                 ),
             ),
             (

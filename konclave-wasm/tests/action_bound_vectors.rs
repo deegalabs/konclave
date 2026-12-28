@@ -33,9 +33,9 @@ const CLOCK: i64 = TABLE.anchor.unix + 86_400;
 const HONEST: &[(&str, u64, u64)] = &[
     ("ironwood_single_spend.proven.pczt", 20_000, 4),
     ("ironwood_single_spend.published.pczt", 20_000, 4),
-    ("orchard_mainnet_dkg_single_spend.proven.pczt", 10_000, 2),
-    ("orchard_mainnet_two_spend.proven.pczt", 10_000, 2),
-    ("orchard_mainnet_two_spend.published.pczt", 10_000, 2),
+    ("orchard_v5_single_spend.proven.pczt", 10_000, 2),
+    ("orchard_v5_two_spend.proven.pczt", 10_000, 2),
+    ("orchard_v5_two_spend.published.pczt", 10_000, 2),
     ("zf_zcash_sign_ironwood_v6.pczt", 25_000, 5),
 ];
 
@@ -201,7 +201,7 @@ fn the_published_vectors_read_with_the_vaults_key_and_without_one_they_do_not() 
     // Without that key it refuses, with its own code, not as a fee.
     for name in [
         "ironwood_single_spend.published.pczt",
-        "orchard_mainnet_two_spend.published.pczt",
+        "orchard_v5_two_spend.published.pczt",
     ] {
         let bytes = vector(name);
         read_payment_with(&MAINNET, &bytes, CLOCK, None, vault_fvk(name).as_ref()).expect(name);
@@ -228,8 +228,8 @@ fn a_spend_awaiting_a_signature_with_no_value_is_refused_with_or_without_a_key()
     // not bound to what the transaction carries; with none, as a key the device lacks.
     for name in [
         "ironwood_single_spend.published.pczt",
-        "orchard_mainnet_two_spend.published.pczt",
-        "orchard_mainnet_two_spend.proven.pczt",
+        "orchard_v5_two_spend.published.pczt",
+        "orchard_v5_two_spend.proven.pczt",
     ] {
         let bytes = without_spend_values(&vector(name));
         let e =
@@ -248,8 +248,8 @@ fn a_key_that_is_not_the_vaults_only_refuses_the_vectors() {
     for name in [
         "ironwood_single_spend.proven.pczt",
         "ironwood_single_spend.published.pczt",
-        "orchard_mainnet_two_spend.proven.pczt",
-        "orchard_mainnet_two_spend.published.pczt",
+        "orchard_v5_two_spend.proven.pczt",
+        "orchard_v5_two_spend.published.pczt",
     ] {
         let e = read_payment_with(&MAINNET, &vector(name), CLOCK, None, Some(&other)).unwrap_err();
         assert!(e.starts_with("[commitment]"), "{name}: {e}");

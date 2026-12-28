@@ -105,8 +105,8 @@ describe('no fee arithmetic outside the rule', () => {
   const PATTERNS = [
     /\b5_?000\s*\*|\*\s*5_?000\b/,
     /\bfee\w*\s*[=:]\s*\d[\d_]{3,}/i,
-    // (a ZIP number is a name, not an amount: "ZIP 2009")
-    /(fee|marginal)[^\n]*(?<![\w.])(?<!ZIP )\d{1,3}_?\d{3}(?![\w.])/i,
+    // (a ZIP or issue number is a name, not an amount: "ZIP 2009", "#1355")
+    /(fee|marginal)[^\n]*(?<![\w.#])(?<!ZIP )\d{1,3}_?\d{3}(?![\w.])/i,
     /SINGLE_PAYMENT_FEE_ZAT|GRACE_ACTIONS|MARGINAL_FEE/,
     // The height ZIP 2009 switches on (#847): a seat reports it from the table, through the wasm.
     /(?<![\w.])3_?590_?000(?![\w.])/,
@@ -129,8 +129,9 @@ describe('no fee arithmetic outside the rule', () => {
     expect(hits, 'a fee rule is written here; it lives in konclave_seal (read it through fee-estimate.ts)').toEqual([])
   })
 
-  it('and does not take a ZIP number for a fee', () => {
+  it('and does not take a ZIP or issue number for a fee', () => {
     expect(PATTERNS.some((p) => p.test('the fee drops under ZIP 2009 at a later height'))).toBe(false)
+    expect(PATTERNS.some((p) => p.test('part of the fee stays; an exit action is planned (#1355)'))).toBe(false)
   })
 
   it('and does not take a longer number or a property for the height', () => {
@@ -147,6 +148,7 @@ describe('no fee arithmetic outside the rule', () => {
       'const feeZat = feeEstimator ? feeEstimator(1) : 15000',
       'const feeZat = est(1) ?? 10_000',
       'const marginalFee = 1_000',
+      'the fee is 15000 (#1355)',
       'return 5000 * Math.max(2, n)',
       'return 3590000',
       '}, proof, 3_590_000)',

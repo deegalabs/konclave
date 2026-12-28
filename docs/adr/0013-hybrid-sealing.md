@@ -540,3 +540,154 @@ box differ. Each is decided here rather than left to the code.
   `konclave-wasm` module, and `hmac` and `sha2` have one version there, so the module's duplicates
   stay the three Amendment 1 names, and the test that fails on any other copy in the module is
   unchanged.
+
+## Amendment 3: the Konclave fields, the envelope and the commit (slice 3b-1, 2026-12-10)
+
+**Status:** ratified by the maintainer, 2026-12-21. The rest of this ADR keeps its own status above.
+
+Amendment 2 left three things to 3b: the label's bytes, the encoding of each field, and the body AAD
+and key commitment of D-B. This amendment fixes them. A reader can rebuild every byte of a Konclave
+box, an envelope's body, its associated data and its commit from this text and Amendment 2 alone;
+the second reader is written that way. It also refines D-B in the places named below.
+
+- **Slice 3b is two PRs.** 3b-1 is this text, the adapter in `konclave-seal`, the Konclave vector and
+  the second reader of the whole envelope. 3b-2 is the `kat` split of `konclave-wasm`, the box
+  vectors on wasm32 and the `HYBRID_PRIMITIVES` walk. The adapter is behind a `hybrid` feature of
+  `konclave-seal` that no product crate turns on, so 3b-1 changes no production wire and no existing
+  vault. Product use starts with the family writers of slices 8 to 11.
+  This refines Amendment 2: the slice 3 column of the gates is met when 3b-2 merges; until then 3b-1
+  is held by the interim gate of Amendment 1, which also covers the Konclave vector file. It refines
+  Amendment 1: the test that the module carries no `xwing-box` stays until a product crate turns on
+  `konclave-seal`'s `hybrid` feature, and is then replaced by the test that `xwing-box` resolves
+  without `kat`; the `HYBRID_PRIMITIVES` walk starts in 3b-2.
+- **The label** is 22 bytes: the 21 ASCII bytes `konclave-xwing-box-v1` and one zero byte, the
+  `konclave_seal::domains::XWING_BOX_V1` constant passed to the encoder as it stands, terminator
+  included. The length prefix already ends the label; the terminator is kept so the constant has one
+  spelling everywhere. This refines D-B, which writes the label without it.
+- **The fields, in order,** each passed to the one encoder of Amendment 2 (4-byte big-endian length,
+  then the bytes), with `fp` after them:
+  1. **family**: the family's registry name in ASCII (`sign-request`, `ufvk-answer`, ...), the name
+     `Family::from_name` reads and `Family::name` writes, from one table; for creation boxes the
+     ASCII word `creation`.
+  2. **version**: the family's registry version number (Version numbers in this ADR are always the
+     registry's), or the creation protocol, as a 4-byte big-endian integer, never 0. The adapter
+     checks the family by its type and refuses version 0; whether a version is one the registry
+     lists for that family is checked by the family writers of slices 8 and 9, which hold the
+     registry's floor.
+  3. **recipient id**: 32 raw bytes. After creation it is the recipient device's comms key (the
+     X25519 public key the classical box seals to); for creation boxes it is `SHA-256(xwing_pk)` of
+     the key sealed to, computed by the sealer from that key and by the opener from its own key,
+     never passed in. This refines D-B, which names the comms key in its 64-hex wire spelling: the
+     field is the key, the hex is how JSON carries it.
+  4. for creation boxes only: **kind**, the payload kind in ASCII (`r2` for a round-2 package,
+     `vsec` for the vault secret), then **from** and **to**, the sending and receiving seats, each a
+     2-byte big-endian integer.
+  Every value the classical sealing binds through its associated data is one of these: the key
+  box's associated data (the recipient's public key) is the recipient id; the creation sealing's
+  (`konclave-dkg-v2 {kind} ` then from and to) is the label, family, version, kind, from and to.
+- **The hybrid envelope** carries one body to several devices. The sealer draws a random 32-byte body
+  key `K` and computes `commit = SHA-256(c || K)`, where `c` is 24 bytes: the 23 ASCII bytes
+  `konclave-body-commit-v1` and one zero byte (`konclave_seal::domains::BODY_COMMIT_V1`). This refines
+  D-B, which writes the domain without the terminator. The body is XChaCha20-Poly1305 under `K` with
+  a random 24-byte nonce, written `nonce (24) || AEAD output (ciphertext, then the 16-byte tag)`,
+  with associated data `enc(kind) || enc(id_1) || ... || enc(id_n) || enc(commit)`: `kind` is the
+  envelope's kind string in ASCII, `id_1 < ... < id_n` are the recipient ids of its boxes as raw 32
+  bytes in unsigned lexicographic byte order, and `enc` is the same encoder. This refines D-B's
+  "sorted box keys": the raw ids, not their hex. Each recipient gets the box of Amendment 2 over the
+  32-byte plaintext `K`, a 1,200-byte box, with the device fields above. The envelope is the kind,
+  the body, the commit and the boxes keyed by recipient id; its JSON spelling belongs to each
+  family's writer (slice 8 and on), which refuses, as `tampered`, box keys that are not 64 lower-case
+  hex or that name one id twice.
+- **Opening an envelope**, in this order: an envelope with no box for this device is refused as
+  `not-a-recipient` before anything is opened; check the kind by the sealer's rule (not empty, ASCII,
+  else `tampered`); open this device's box under the one set of fields its family fixes, which gives
+  `K` (32 bytes, else `tampered`); recompute the commit from `K` and compare it with the carried one
+  in constant time, refusing a difference as `tampered`, before the body is touched; rebuild the
+  associated data from the kind, the ids of the boxes the envelope carries and the commit; open the
+  body. A body moved under another box set, another kind or another commit does not open. Past the
+  first answer, every refusal that comes from what the envelope carries is `tampered`. A context the
+  caller passes wrong (a version 0, a field too long) is a caller error, `context`, checked after
+  the kind: a wrong context with a bad kind answers `tampered`, which tells the caller nothing it
+  does not hold.
+- **Opening a creation box:** the opener computes its recipient id from its own key, as it does `fp`,
+  and takes `from` from the room sender, never from a field it is handed. Every refusal of the box
+  (length, small order, tag) is `tampered` to the caller, as in D-C.
+- **Key commitment rules.** (a) The box opener has exactly two callers,
+  both in `konclave-seal`: the envelope opener, which checks the commit, and the creation opener,
+  typed to creation fields only (rule c). A scan over every workspace crate, `konclave-wasm`
+  included, refuses any other call to the box opener, by name, alias, glob import or a renamed
+  dependency. The deterministic entry points behind the `kat` feature, which open a key box without a
+  commit, are reached only from tests and the wasm32 vector runner of slice 3b-2, which may call them
+  and nothing else of the box. (b) A caller never opens one
+  box under more than one candidate set of fields: the fields come from the family's type, never
+  tried in turn. (c) A creation box carries its payload directly, with no body and no commit, decided
+  here and re-checked in slice 11. That is acceptable only because creation protocol 5 has no phase
+  that reveals a box key to a third party, so a box that opens two ways under two field sets gives a
+  dishonest sender nothing it could not send openly.
+- **The box does not authenticate its sender.** The from and to seats in a creation box, like every
+  field, say what the box is for, not who sealed it. Whoever holds the recipient's public key can seal
+  under any from. Origin never comes from the box. For `vsec` it comes from the creator's share
+  signature over the box; for `r2`, which no share can sign yet, from the check of the share against
+  the sender's revealed round-1 commitment (`SecretShare::verify`); after creation, from the room's
+  signed messages (ADR-0012). The envelope does not authenticate its sender either: whoever holds the
+  recipients' public keys can build one, and any recipient, who holds `K`, can re-seal another body
+  under the same commit. A family the coordinator writes (the signing request, the viewing-key
+  answer) has no origin at all; what a device trusts in it comes from its own checks (the sighash it
+  recomputes), never from the envelope opening. The commit keeps one envelope from carrying two
+  bodies; it does not keep two envelopes sent to different devices alike.
+- **Two limits of the box, written down.** A degenerate ML-KEM key (all-zero
+  `t`) passes the FIPS 203 §7.2 check, so a box sealed to it is only as strong as its X25519 half,
+  and an envelope is as confidential as its weakest box. That is no escalation: whoever can register
+  such a key for a seat can register a sound one and leak the plaintext. Authority over a seat's key
+  comes from the statements its share signs (D-E), and during creation from the code the members
+  confirm (ADR-0007), until the pin; the key check replaces neither. And what the hybrid protects
+  against a recorder with a future quantum computer is privacy, not funds, and only the part of it
+  the chain does not already give away. Orchard's proof system and note commitments rest on discrete
+  logarithms over the Pasta curves, so such an adversary could forge spends without any key. The same
+  adversary reads the vault's incoming notes, with their amounts and memos, from the chain alone: the
+  incoming viewing key is a discrete logarithm of any of the vault's addresses, and the receive
+  address is published. A payment the vault makes is readable the same way whenever the payee's
+  address is known. What hybrid sealing keeps from such a recorder is `S`, the parts of the viewing
+  key no address reveals (which notes the vault spent, and its payments to addresses the recorder
+  does not know), and the content of signing requests and memos that never reach the chain.
+- **The Konclave vector's bytes, for a reader to check against** (`box-konclave.json`, inputs in its
+  file). The device box's derivation info, for family `sign-request`, version 3, recipient id the
+  bytes `0x20` to `0x3f`, and the `fp` of the first neutral vector's key:
+  ```
+  00000016 6b6f6e636c6176652d7877696e672d626f782d763100   label (22)
+  0000000c 7369676e2d72657175657374                       family "sign-request"
+  00000004 00000003                                       version 3
+  00000020 202122232425262728292a2b2c2d2e2f
+           303132333435363738393a3b3c3d3e3f               recipient id
+  00000008 2e816deebcd76c5c                               fp
+  ```
+  The creation box's, for protocol 5, kind `r2`, from 1, to 2, sealed to the second neutral key:
+  ```
+  00000016 6b6f6e636c6176652d7877696e672d626f782d763100   label (22)
+  00000008 6372656174696f6e                               family "creation"
+  00000004 00000005                                       version 5
+  00000020 c42ba5f8430d7d2c83739338203819f0
+           90e8303ce9c8b02107c272bfa5376916               SHA-256(xwing_pk)
+  00000002 7232                                           kind "r2"
+  00000002 0001                                           from 1
+  00000002 0002                                           to 2
+  00000008 c42ba5f8430d7d2c                               fp
+  ```
+  The envelope's body associated data, for kind `net-sign-request-v3`, two ids (the bytes `0x00` to
+  `0x1f` sorts before `0x20` to `0x3f`) and the commit to the body key `0x60` to `0x7f`:
+  ```
+  00000013 6e65742d7369676e2d726571756573742d7633         kind
+  00000020 000102030405060708090a0b0c0d0e0f
+           101112131415161718191a1b1c1d1e1f               id 1
+  00000020 202122232425262728292a2b2c2d2e2f
+           303132333435363738393a3b3c3d3e3f               id 2
+  00000020 810a7530892932a65453ef1c8598a97e
+           60abaadc3a5d455fd44560bb49577c11               commit
+  ```
+- **A refinement of D-B, recorded late.** D-B says the carried `fp` "is bound by the derivation, so a
+  changed `fp` makes the box fail to open". The effect holds; since Amendment 2 the mechanism on the
+  opening side is that the opener derives with its own key's `fp` and refuses a carried one that
+  differs. The sealer still binds `fp` through the derivation.
+- **Not changed:** the box itself (Amendment 2), its size, and every classical form. The opener of
+  Amendment 2 derives the public key from the seed on each open; a caller that opens many boxes may
+  keep its own key's `fp`, which is public.

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { en as dict } from './i18n/en'
 import { mockFeeEstimate } from './fee-estimate-mock'
+import { U1 } from './test-addresses'
 const en = (k: string): string => dict[k] ?? k
 
 // #591: the proposing screens say WHO proposes from `actingAs` (the seat's name, as the coordinator
@@ -40,7 +41,7 @@ vi.mock('./useVaultBalance', async (orig) => ({
   ...(await orig<typeof import('./useVaultBalance')>()),
   useVaultBalance: () => ({ bal: { total_zat: 100_000_000, spendable_zat: 100_000_000 }, busy: false }),
 }))
-const U = 'u1' + 'q'.repeat(76)
+const U = U1[9]
 const { default: NewPayment } = await import('./screens/NewPayment')
 const { default: NewPayroll } = await import('./screens/NewPayroll')
 const { I18nProvider } = await import('./i18n')

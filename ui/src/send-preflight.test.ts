@@ -41,7 +41,7 @@ describe('send preflight', () => {
     // What the reply means is one rule (readReply, send-outcome.test.ts); a refusal for a payment that
     // is not sendable is worded by notSendableText (below).
     // Each ending is routed by panelStep (tested below), and each step to the one call that does it.
-    expect(send).toMatch(/const step = panelStep\(readReply\(r\), t\)\s*if \(step\.do === 'resolve'\) await resolveUnknown\(vault\.group_pubkey, pid\)\s*else apply\(pid, step\)/)
+    expect(send).toMatch(/const step = panelStep\(readReply\(r\), t, plan\?\.kind === 'payroll' \? plan\.lines\.length : 0\)\s*if \(step\.do === 'resolve'\) await resolveUnknown\(vault\.group_pubkey, pid\)\s*else apply\(pid, step\)/)
     expect(panel).toMatch(/apply\(proposalId, resolvedStep\(r\)\)/)
     expect(panel).not.toMatch(/function unknown\(/)
     // apply: every step, a failure included, goes through one rule for what it does to the send
@@ -219,15 +219,15 @@ describe('executeProposal passes the state of a refused send', () => {
 describe('panelStep', () => {
   const t = (k: string, v?: Record<string, string | number>) => (v ? `${k}${JSON.stringify(v)}` : k)
   it('a send that may be on the network, or a broadcast that errored, is unknown, never a failure, each with its note', () => {
-    expect(panelStep({ kind: 'held' }, t)).toEqual({ do: 'unknown', why: 'held' })
-    expect(panelStep({ kind: 'held', txid: 'f00d' }, t)).toEqual({ do: 'unknown', why: 'broadcast', txid: 'f00d' })
+    expect(panelStep({ kind: 'held' }, t, 0)).toEqual({ do: 'unknown', why: 'held' })
+    expect(panelStep({ kind: 'held', txid: 'f00d' }, t, 0)).toEqual({ do: 'unknown', why: 'broadcast', txid: 'f00d' })
     expect(unresolvedNoteKey('held')).toBe('signing.heldNote')
     expect(unresolvedNoteKey('broadcast')).toBe('signing.broadcastNote')
     expect(unresolvedNoteKey('lost')).toBe('signing.unresolvedNote')
   })
   it('a lost reply or a payment another device sent is asked of the record', () => {
-    expect(panelStep({ kind: 'resolve' }, t)).toEqual({ do: 'resolve' })
-    expect(panelStep({ kind: 'resolve', sentElsewhere: true }, t)).toEqual({ do: 'resolve' })
+    expect(panelStep({ kind: 'resolve' }, t, 0)).toEqual({ do: 'resolve' })
+    expect(panelStep({ kind: 'resolve', sentElsewhere: true }, t, 0)).toEqual({ do: 'resolve' })
   })
   // The record's answer after a lost reply: sent, or unknown. Never a failure: a
   // failure withdraws and offers Try again over a payment that may be on the network (#280).
@@ -236,13 +236,13 @@ describe('panelStep', () => {
     expect(resolvedStep({ kind: 'unresolved' })).toEqual({ do: 'unknown', why: 'lost' })
   })
   it('a send is shown sent', () => {
-    expect(panelStep({ kind: 'sent', txid: 'ab' }, t)).toEqual({ do: 'sent', txid: 'ab' })
+    expect(panelStep({ kind: 'sent', txid: 'ab' }, t, 0)).toEqual({ do: 'sent', txid: 'ab' })
   })
   it('only a send that went nowhere fails, with its reason', () => {
-    expect(panelStep({ kind: 'not-sent', why: 'unreachable' }, t)).toEqual({ do: 'fail', text: 'signing.errUnreachable' })
-    expect(panelStep({ kind: 'not-sent', why: 'no-txid' }, t)).toEqual({ do: 'fail', text: 'signing.errNoTxid' })
-    expect(panelStep({ kind: 'not-sent', why: 'not-sendable', state: 'expired', raw: 'r' }, t)).toEqual({ do: 'fail', text: notSendableText(t, 'expired'), raw: 'r' })
-    const e = panelStep({ kind: 'not-sent', why: 'error', raw: 'insufficient funds' }, t)
+    expect(panelStep({ kind: 'not-sent', why: 'unreachable' }, t, 0)).toEqual({ do: 'fail', text: 'signing.errUnreachable' })
+    expect(panelStep({ kind: 'not-sent', why: 'no-txid' }, t, 0)).toEqual({ do: 'fail', text: 'signing.errNoTxid' })
+    expect(panelStep({ kind: 'not-sent', why: 'not-sendable', state: 'expired', raw: 'r' }, t, 0)).toEqual({ do: 'fail', text: notSendableText(t, 'expired'), raw: 'r' })
+    const e = panelStep({ kind: 'not-sent', why: 'error', raw: 'insufficient funds' }, t, 0)
     expect(e).toEqual({ do: 'fail', text: humanError(t, 'insufficient funds'), raw: 'insufficient funds' })
     expect(humanError(t, 'insufficient funds')).not.toBe('insufficient funds')
   })
@@ -263,19 +263,19 @@ describe('stepResult', () => {
 describe('netReplyText', () => {
   it('fails only a send that went nowhere, and names a payment another device sent', () => {
     const failed = (x: { en: string }) => x.en.startsWith('Execute failed')
-    expect(failed(netReplyText({ kind: 'sent', txid: 'ab' }))).toBe(false)
-    expect(failed(netReplyText({ kind: 'held' }))).toBe(false)
-    expect(failed(netReplyText({ kind: 'held', txid: 'f0' }))).toBe(false)
-    expect(netReplyText({ kind: 'held', txid: 'f0' }).en).toContain('f0')
-    expect(failed(netReplyText({ kind: 'resolve' }))).toBe(false)
-    const elsewhere = netReplyText({ kind: 'resolve', sentElsewhere: true })
+    expect(failed(netReplyText({ kind: 'sent', txid: 'ab' }, 0))).toBe(false)
+    expect(failed(netReplyText({ kind: 'held' }, 0))).toBe(false)
+    expect(failed(netReplyText({ kind: 'held', txid: 'f0' }, 0))).toBe(false)
+    expect(netReplyText({ kind: 'held', txid: 'f0' }, 0).en).toContain('f0')
+    expect(failed(netReplyText({ kind: 'resolve' }, 0))).toBe(false)
+    const elsewhere = netReplyText({ kind: 'resolve', sentElsewhere: true }, 0)
     expect(failed(elsewhere)).toBe(false)
     expect(elsewhere.en).toMatch(/another device already sent/i)
-    expect(elsewhere.en).not.toBe(netReplyText({ kind: 'resolve' }).en)
+    expect(elsewhere.en).not.toBe(netReplyText({ kind: 'resolve' }, 0).en)
     for (const e of [{ kind: 'not-sent', why: 'unreachable' }, { kind: 'not-sent', why: 'no-txid' }, { kind: 'not-sent', why: 'error', raw: 'r' }] as const) {
-      expect(failed(netReplyText(e)), JSON.stringify(e)).toBe(true)
-      expect(netReplyText(e).stop).toBe(true)
+      expect(failed(netReplyText(e, 0)), JSON.stringify(e)).toBe(true)
+      expect(netReplyText(e, 0).stop).toBe(true)
     }
-    expect(netReplyText({ kind: 'held' }).stop).toBe(false)
+    expect(netReplyText({ kind: 'held' }, 0).stop).toBe(false)
   })
 })

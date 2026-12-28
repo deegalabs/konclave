@@ -12,6 +12,7 @@ const gate = vi.hoisted(() => ({ wait: null as Promise<void> | null }))
 const sent = vi.hoisted(() => ({ create: vi.fn(async (..._a: unknown[]) => null) }))
 vi.mock('./helper', async (orig) => ({ ...(await orig<typeof import('./helper')>()), createPayroll: sent.create }))
 import { en as dict } from './i18n/en'
+import { U1 } from './test-addresses'
 const en = (k: string): string => dict[k] ?? k
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
@@ -51,7 +52,7 @@ describe('the payroll screen ignores an answer about another vault', () => {
     await settle()
     expect(document.body.textContent).not.toContain('Treasury Y')
   })
-  const ADDR = 'u1' + 'q'.repeat(76)
+  const ADDR = U1[9]
   const fill = async () => {
     fireEvent.change((await screen.findAllByRole('combobox'))[0]!, { target: { value: ADDR } })
     fireEvent.change(screen.getAllByLabelText(en('payroll.colValue'))[0]!, { target: { value: '0.1' } })

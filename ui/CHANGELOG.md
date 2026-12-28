@@ -40,6 +40,87 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
+## [0.28.0] 2026-12-28
+
+### Security
+
+- **A send whose answer does not arrive is reported more carefully.**
+- **The session is more careful with a vault's material.** The full account is published with the disclosure of this fix.
+- **The signing panel checks its owner's approval once more before a signature leaves the device.** The full account is published with the disclosure of this fix.
+
+### Added
+
+- **Receive says where you can send from (#310).** Under the address it now says what to do when the money comes from an exchange: send it to your own shielded wallet first, then from there to the vault, so the exchange never learns the vault's address. It links to a new docs page, "Where to send from", which lists the wallets that send to the vault today (Zodl, Zingo and Zkool) and says when the list was checked. The list in the issue was from August: Ywallet was never updated for the current network and Nighthawk no longer sends ZEC, and the page says so. The first-day guide no longer says any Zcash wallet works, nor that a deposit first shows as "pending": the coordinator's wallet sees a deposit only once it is in a block.
+- **Receive says how far money coming in has got, above the QR.** Under the header it now says one of: nothing has arrived yet; money is confirming, with how many of the 10 confirmations a deposit needs it has, when that count is the reason for the wait; or everything that has arrived is confirmed. Receive now reads the vault's balance for this, every 12 seconds, alongside the history and the chain tip, and counts confirmations with the Dashboard's arithmetic. It does not say a deposit is on its way: the coordinator's wallet sees a deposit only once it is in a block, and a transaction with no block is almost always the vault's own payment (telling them apart is #125). A screen reader hears the state when it changes, not every new block. It gives no time estimate (#310).
+- The in-app docs have a page, in English and Portuguese, that says what you can check about Konclave today (the mainnet transactions, the web app the site serves, the tools it builds on, what a device checks before it signs), what is still open, and what we do not claim. The trust and first-day pages link to it.
+
+### Changed
+
+- **Settings and the guide now say "Vault fingerprint" in full.** The Settings row and the guide said
+  "Fingerprint" ("Impressão" in Portuguese). They now say **Vault fingerprint** ("Impressão do
+  cofre"). The viewing code is a different code (#1286).
+- **Settings names the governance mode for what it does (#1286).** The mode where any member can
+  change names and beneficiaries was "No quorum", which reads as if funds could move without the
+  quorum. It is now "Any member edits". Moving funds needs the quorum in both modes, as before.
+- **The in-app guide says what reconciling does with a payment whose send is on record.** The
+  lifecycle page now names the one exception to "every transition is guarded" (a payment found mined
+  that read ready, superseded or expired is recorded as sent), and the reconciliation entry says
+  that on the local bridge (`konclave serve`) such a payment is held rather than invalidated, and recorded as sent once the wallet shows it mined.
+- **The proof page lists a production payment made after the NU8 upgrade** (block 3,687,557, a v6
+  transaction under the NU8 consensus branch), with what the chain shows and what rests on the
+  coordinator's report and the operator.
+- **The viewing-code card on Add funds now says the vault's quorum.** It shows the quorum after the
+  code and says that this code does not cover it (#1282).
+
+### Fixed
+
+- **The payment field and the payroll line name why an address cannot be paid, before you press Propose.**
+  The app decided what an address was by its first characters, so it called a newer unified address
+  (`zu1`, `tu1`) unrecognized, let a TEX address through to be refused by the coordinator after the
+  click, and called a testnet address or one with no Orchard receiver "not an address". It now asks
+  the same verdict the coordinator and the device use, and says which case it is: a TEX address, an
+  address of another network, an address with no Orchard receiver, a transparent address (refused on
+  the web), a Sapling address or a Sprout address. A valid address the vault cannot pay is never
+  called invalid. While the app is still loading the check, the field says so and Propose waits
+  (#1187, #1189, #1292).
+- **A payment the local bridge (`konclave serve`) sent no longer looks unsent on the Proposal screen when its record could not be saved.** The screen kept such a payment on ready, without its txid, and ignored an answer with a txid and no proposal. Right after the send it now shows the payment as sent, with its txid, and warns that its record is missing; once the proposal is read again it shows "May be on the network" until the network is checked.
+- **A payroll draft cleared after its proposal no longer comes back.** Where the draft is kept in this browser's storage (an open vault, or any vault on the local bridge `konclave serve`), a save of the draft still waiting when the draft was cleared could write it back; a save queued before a clear in the same tab now writes nothing.
+- **An expired address gets its own message.** When the coordinator or the local bridge (`konclave serve`) refuses a payment
+  because the address you are paying has expired, or expires before the payment could be confirmed,
+  the screen now says so and asks you to get a current address from the recipient, in English and in
+  Portuguese. A payroll names the line, by the number you see on screen and by the payee's name when
+  the line has one. Before, the form and the signing panel showed the coordinator's own sentence, in
+  English whatever the app's language (#1053).
+- **The home page names the 0.27.3 desktop release.** It named 0.26.0 after later versions were published; it now names 0.27.3, and so do the README and the guide. Its download buttons stay inactive until each platform is validated (#212).
+- **New payroll shows the name it saves, and says when it is too long as you type.** The summary card showed "Payroll · {period}" while the save also added the description, so the card a member checked before sending did not show the name the co-signers and the ledger got. One function now builds the name for both. A name over 120 characters, or with a character the coordinator refuses, is said under the card and closes Send as it is typed, instead of after Send is pressed (#1212).
+- **New payroll's summary card reads whole sentences.** With an empty draft it read "0 in a single transaction, approved once", and its approval line ended at "Sending already counts as dan's". It now reads "0 payments in one transaction, approved once" (and "1 payment" for one line), and "Proposing already counts as dan's approval", the wording of the payment screen, in English and Portuguese (#1213).
+- **New payroll says when it could not read the previous payrolls.** When the read of the vault's history failed, the list of previous payrolls was simply not shown, so a vault with past payrolls looked like one with none; and an answer from the server that the app could not read left the whole screen loading for good. The screen now says "The previous payrolls could not be read" with a Try again, and the rest of it loads and works (#1215).
+- **The screen reads a proposal's deadline as the coordinator does.**
+  A proposal stays open through the second its deadline names, and Send goes away the second after,
+  on the list, the desk and the proposal's own screen alike.
+- **The Receive history no longer says the block explorer shows the amounts.** For a shielded payment, which is how a vault pays by default, the explorer shows that the transaction exists and which block it is in, not the amounts, as the guide already said. A member who followed the note found no amount and could think the payment went wrong. The note now says what the explorer shows (#1303).
+- **Receive shows the vault's history when the app runs against a local Konclave server too.** The history was drawn only for a vault on the browser path, although the app already read it on both, so a vault served by a local server showed no history at all. It now shows the same list, with the same links to the block explorer (#310).
+- **Removing a vault from this device is no longer undone by work still in progress for it.** A change still queued for that vault, in this tab or in another tab of the same browser, a read of its balance or proposals still on its way, a passkey being set up for it, or the people from a backup of that vault being imported at that moment could write part of what the device kept for that vault back after the removal. Each of these now checks for a removal at the moment it writes, and what a removal stops is not saved. Opening or importing a vault, adding or removing a person, setting up a passkey and marking the activity as seen say that a vault was removed and can be tried again; the other stopped writes are not kept. In another tab, a removal of any vault can stop such a change, because the tabs are not told which vault was removed. Across tabs this is best effort, because a browser does not order storage between tabs. Anything written in that window is cleared the next time the app opens.
+- **The Roadmap page follows the NU8 network upgrade.** Its network-upgrade track named NU7, which NU8 replaced on 17 December; it now says how payments paused around NU8 and resumed with 0.27.2, what a member on an older app does, and what the local bridge (`konclave serve`) still lacks (#1052), and its issue states are read again from GitHub.
+- **The Roadmap page in the docs is brought up to 0.27.0.** It was last re-read on 20 November; it now says what 0.27.0 changed for the fee estimate (#918) and for a seat that did not register after an import (#588), and its issue states are read again from GitHub.
+- **Unlocking seals the copy set aside even when the value in place cannot be written.** On a protected vault, when the browser's storage refused the write that seals a saved list (a full quota, for example), the copy of that list set aside was not sealed either and stayed in the clear. Each of the two is now sealed on its own.
+- **A protected vault's saved lists are no longer left unencrypted when they look almost sealed.** A saved value that carried other fields beside the sealed ones, or a malformed one, was taken as already encrypted: it stayed readable on this device and Settings did not say so. It is now encrypted like any other value in the clear. A copy kept aside from a backup is kept as it is only when it opens with the backup's key, and is encrypted otherwise.
+- **On the local bridge (`konclave serve`), a payment whose send may be on the network stays held past its deadline.**
+  It keeps reserving its funds, and is shown as held rather than expired, until the network is
+  checked. The hosted coordinator does not hold a payment this way.
+  A check that closed a send but could not read the payment back now says to reload, instead of
+  showing nothing.
+  The send confirmation now closes if Send stops being available while it is open, and does not
+  reopen by itself. With the hosted coordinator too, an approval that is past its deadline shows as
+  expired with no Approve or Refuse.
+- **On the local bridge (`konclave serve`), a payment whose send is on record is shown as "May be on the network", not as ready to sign and send.**
+  The Dashboard, the proposals list, the proposal screen and the "since you last looked" list now agree:
+  no "Sign and send" for it, a "Check the network" button instead, and its own group in the list. Send
+  returns only after the record is settled, with its preview and confirmation. Local bridge only: with
+  the hosted coordinator nothing changes.
+- **After "Check the network" closes a send that never reached the network, a payment that is past its deadline says so.**
+  The note names the deadline and does not offer Send.
+
 ## [0.27.3] 2026-12-23
 
 ### Changed

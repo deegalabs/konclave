@@ -19,6 +19,16 @@ export function setUnlockedShare(id: string, v: VaultLoaded): void {
   if (v.accessSecret) vaultLocalUnlocked(id, v.accessSecret)
 }
 
+/** Change what the session holds for `id`, only while it still holds it, and from what it holds at
+ *  that moment. The one way a registration, a rename or the viewing key's arrival updates the session,
+ *  since none of them opens a vault. Answers whether it changed anything. */
+export function rewriteUnlockedShare(id: string, change: (v: VaultLoaded) => VaultLoaded): boolean {
+  const now = unlocked.get(id)
+  if (!now) return false
+  unlocked.set(id, change(now))
+  return true
+}
+
 /** The decrypted share for `id`, if it was unlocked this session; otherwise undefined. */
 export function getUnlockedShare(id: string): VaultLoaded | undefined {
   return unlocked.get(id)
@@ -28,8 +38,8 @@ export function getUnlockedShare(id: string): VaultLoaded | undefined {
  *  the signing panel, the background signer and the vault cards read (16/10). Two paths put a share
  *  here: the passphrase (`unlock.ts`) and the end of a creation, right after the member chose the
  *  passphrase (NetVault). A passkey does NOT: it opens the read key only, so a vault opened with a
- *  passkey can be read but not signed for until the passphrase is typed. Finishing a registration and
- *  a rename only rewrite a share already here. Removing the vault from this device takes it out, and
+ *  passkey can be read but not signed for until the passphrase is typed. Finishing a registration, a
+ *  rename and the viewing key's arrival only rewrite a share already here (`rewriteUnlockedShare`). Removing the vault from this device takes it out, and
  *  so does a reload. `isVaultUnlocked` (api.ts) is another question, the navigation's and the local
  *  bridge's: did an unlock screen or a passkey run. Asking that one for signing is what left a member
  *  who had just created a vault on "Connecting" until a reload. */

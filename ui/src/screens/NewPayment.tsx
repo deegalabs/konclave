@@ -1,3 +1,4 @@
+import { destinationRefusalKey, useDestinationReader } from '../destination'
 import { useEffect, useRef, useState } from 'react'
 import { SkeletonForm } from '../skeleton'
 import { usePoll } from '../usePoll'
@@ -147,6 +148,8 @@ export default function NewPayment() {
   // does (#294). A pasted Sapling address reaches here, a transparent one on the web, and a saved
   // payee's address that is not one; the coordinator refused all three, but only after the click.
   const isOwn = useOwnAddress(shownId)
+  // The verdict comes from the wasm; this re-renders the screen once it is loaded (#1187).
+  useDestinationReader()
   const toRefused = to.trim() ? addressRefusal(to.trim(), undefined, isOwn) : null
   // A real available balance when we have it; a neutral dash otherwise - never a fake number.
   // What a NEW payment may draw on, from the ONE function the Dashboard also uses. Not
@@ -215,7 +218,8 @@ export default function NewPayment() {
       toast.ok(t('toast.paymentSent'))
       nav('/proposal', { state: { id: res.proposal.id } })
     } else {
-      const msg = humanError(t, res.error, res.detail, res.tooLarge)
+      // #1053: a payment has no lines, so a line in the refusal is not named.
+      const msg = humanError(t, res.error, res.detail, res.tooLarge, res.expired && { refusal: res.expired, lines: 0 })
       setError(msg)
       toast.err(msg)
     }
@@ -263,7 +267,7 @@ export default function NewPayment() {
               describedBy={toRefused ? 'pay-to-refused' : undefined}
             />
           </label>
-          {toRefused && <div className="hint warn mt-sm" id="pay-to-refused">{t(toRefused === 'sapling' ? 'payment.toSapling' : toRefused === 'transparent' ? 'payment.toTransparent' : toRefused === 'own' ? 'payment.toOwnVault' : 'payment.toUnknown')}</div>}
+          {toRefused && <div className="hint warn mt-sm" id="pay-to-refused">{t(destinationRefusalKey(toRefused, 'field'))}</div>}
 
           <label className="field"><span>{t('payment.value')}</span>
             <div className="payamt">

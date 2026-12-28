@@ -6,9 +6,9 @@
 
 #### Konclave: private, collective FROST vaults on Zcash. *The vault that decides together.*
 
-**Create and operate a shielded, threshold-signed fund vault on Zcash mainnet (quorum-approved payments and private payroll) without a command line, and without any single member ever able to move the funds or reconstruct the key.**
+**Operate a shielded, threshold-signed fund vault on Zcash mainnet (quorum-approved payments and private payroll) without a command line, and without any single member ever able to move the funds or reconstruct the key.**
 
-[![Zcash mainnet](https://img.shields.io/badge/Zcash-mainnet%20(NU7)-e5a00d?logo=zcash&logoColor=white)](#proven-on-zcash-mainnet)
+[![Zcash mainnet](https://img.shields.io/badge/Zcash-mainnet%20(NU8)-e5a00d?logo=zcash&logoColor=white)](#proven-on-zcash-mainnet)
 [![Built on FROST](https://img.shields.io/badge/built%20on-FROST-6f42c1)](#why-we-built-this)
 [![License: Apache-2.0 OR MIT](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg)](#license)
 [![Tests: Rust + UI, gated in CI](https://img.shields.io/badge/tests-Rust%20%2B%20UI%2C%20gated%20in%20CI-2ea44f.svg)](#status)
@@ -79,15 +79,15 @@ members by real **Distributed Key Generation**. The whole key is **never reconst
 creation or at signing, and each share is kept sealed on its owner's device and leaves it only inside the encrypted backup its owner exports. On top of that it
 builds the human layer: propose, approve to a quorum, sign, broadcast, and account, in plain
 language, with a preview and an explicit confirmation before anything moves. Receives in a
-**shielded** pool (Ironwood), built against **NU7** (active on mainnet since block 3,543,405), and
-proven on mainnet across the Orchard → Ironwood upgrade and after NU7.
+**shielded** pool (Ironwood), built against **NU8** (active on mainnet since block 3,685,000), and
+proven on mainnet across the Orchard → Ironwood upgrade, after NU7 and after NU8.
 
 **The design rule: hide the cryptography, expose the trust.** You never see "FROST", "DKG", or
 "SIGHASH"; you see *vault, members, approval, payment*.
 
 ## Proven on Zcash mainnet
 
-This is not a mock. **25 verifiable mainnet transactions**, each signed by a FROST quorum
+This is not a mock. **26 verifiable mainnet transactions**, each signed by a FROST quorum
 (2-of-2, 2-of-3 and 3-of-4). **Six of them came from vaults split by a trusted dealer**, where the
 whole key existed on one machine at creation: those are the early ones, the flagship below
 included. The rest came from vaults created by Distributed Key Generation, where the key was never
@@ -226,7 +226,7 @@ not promise what we do not deliver.
 - **Enforced by the product (not the chain):** balance reservation and proposal expiry (72 hours)
   are application policy, not on-chain rules. We say so plainly. There is no quorum-by-value: the
   quorum is the one number fixed when the vault is created.
-- **ZIP 2005.** Konclave vaults are not recoverable under ZIP 2005 (quantum recoverability). No vault uses the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, and moving a vault's funds to another Konclave vault does not change that. A vault with that derivation, which Konclave cannot create today, is not expected to be recoverable either. On 20 December 2026 Daira-Emma Hopwood, a co-owner of ZIP 2005, strongly recommended against any further deployment of FROST. In the same comment ze wrote that ZEC still in FROST multisigs when the interim post-quantum protocol is deployed, or when the Ironwood pool is frozen in an emergency, "will likely be frozen", and that support for `use_qsk = true` may come eventually but "probably won't be in the interim PQ protocol initially" ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707); the comment is also linked from #737).
+- **ZIP 2005.** Konclave vaults are not recoverable under ZIP 2005 (quantum recoverability). No vault uses the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, and moving a vault's funds to another Konclave vault does not change that. A vault with that derivation, which Konclave cannot create today, is not expected to be recoverable either. On 20 December 2026 Daira-Emma Hopwood, a co-owner of ZIP 2005, strongly recommended against any further deployment of FROST. In the same comment ze wrote that ZEC still in FROST multisigs when the interim post-quantum protocol is deployed, or when the Ironwood pool is frozen in an emergency, "will likely be frozen". A later edit of the same comment says that even if `use_qsk = true` is present in that protocol, "it will not work with FROST" ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707); the comment is also linked from #737). On 23 December 2026 the Zcash Foundation asked anyone who holds ZEC in a FROST multisig to move it out now ([announcement](https://forum.zcashcommunity.com/t/frost-on-zcash-stop-new-deployments-and-move-funds-out-of-frost-multisigs/60479)). Move a vault's funds out now, with normal payments that its members approve and sign, to a regular Ironwood account. The app refuses to sign a payment out of a vault marked Open, so do not add funds to one. If your vault is marked Open and holds funds, or if for any other reason the app does not let you move your vault's funds out, write to security@deegalabs.com. Do not send your backup file or your passphrase.
 - **Amounts.** Do not keep more in a vault than its members can afford to lose.
 - **Who coordinates, and what that role is trusted with:** pure FROST does not define message
   transport, member identity, or who assembles the transaction, so *something* has to coordinate.
@@ -286,7 +286,7 @@ not promise what we do not deliver.
 
 **Proven vs pending, the honest ladder:**
 
-- ✅ **On mainnet, 25 independently verifiable txids** (`node scripts/verify-proof.mjs`, or the
+- ✅ **On mainnet, 26 independently verifiable txids** (`node scripts/verify-proof.mjs`, or the
   [/proof](https://konclave-demo.vercel.app/#/proof) page): a **2-of-3 quorum payment** (proposed and
   approved in the app, FROST-signed, shares **sealed** at rest); a **private
   payroll**, one shielded Orchard transaction with **three outputs, each carrying its own encrypted
@@ -319,14 +319,14 @@ not promise what we do not deliver.
   lost seat, or changing the members or the quorum of an existing vault (#154). *(Now shipped, no
   longer roadmap: the browser broadcast; on-device share persistence with sign-after-restore; and
   the installable desktop binary - Tauri, first released as **v0.2.0** on 2026-08-03, now
-  **v0.20.0**, a pre-release that is not code-signed or notarized and not yet validated on real
+  **v0.27.3**, a pre-release that is not code-signed or notarized and not yet validated on real
   per-platform hardware, so the website does not offer the download yet; see
   [ADR-0004](docs/adr/0004-local-http-bridge.md).)*
 
 On the June 2026 Orchard episode: the earlier soundness bug (fixed by the **NU6.2** hard-fork that
 re-enabled Orchard with a corrected circuit) was a *forgery* risk, **not** a privacy loss, with
-**no evidence of exploitation**. Konclave now targets current mainnet consensus, **NU7**
-(active since block 3,543,405), and is a trust-restoring tool built right after that confidence shock; we state this
+**no evidence of exploitation**. Konclave now targets current mainnet consensus, **NU8**
+(active since block 3,685,000), and is a trust-restoring tool built right after that confidence shock; we state this
 without overstatement.
 
 ## How it compares
@@ -401,7 +401,7 @@ konclave/
 A working, mainnet-proven prototype. The core runs through the UI for **payment and payroll**:
 propose → validate (continuous) → approve/refuse (real quorum, with expiry) → **sign (FROST with the
 shares of `t` members, sealed at rest)** → account (ledger + itemized CSV). A desktop app also
-ships, on **Tauri**, since v0.2.0 (now v0.26.0, a pre-release; Windows, Linux and Apple Silicon
+ships, on **Tauri**, since v0.2.0 (now v0.27.3, a pre-release; Windows, Linux and Apple Silicon
 macOS installers, none of them code-signed or notarized; open: embedding the orchestrator and the OS
 keychain (#212), live per-platform hardware validation and signed installers (#606), so the website
 does not offer the download yet). CI gates the whole repo on every push
@@ -426,12 +426,12 @@ made with an AI assistant are welcome on the same terms:
 
 ## Documentation
 
-- **[docs/FIRST_DAY.md](docs/FIRST_DAY.md): your first day with a vault**, for a group that has just created one: backups, putting ZEC in, signing together, and what to do if something stops working; in the app, in English and Portuguese, at [/docs/first-day](https://konclave-demo.vercel.app/#/docs/first-day)
+- **[docs/FIRST_DAY.md](docs/FIRST_DAY.md): your first day with a vault**, for a group that has a vault: backups, putting ZEC in, signing together, and what to do if something stops working; in the app, in English and Portuguese, at [/docs/first-day](https://konclave-demo.vercel.app/#/docs/first-day)
 - **[docs/GUIDE.md](docs/GUIDE.md): the complete guide** - use cases, domain model, state machine, sequence diagrams, step-by-step, process explanations, and tips
 - [DEPLOY.md](DEPLOY.md): hosting and CI · [docs/archive/zechub-3.0-submission.md](docs/archive/zechub-3.0-submission.md): the ZecHub Hackathon 3.0 submission page, archived in its last state
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the three layers · [docs/ROADMAP.md](docs/ROADMAP.md): build plan
 - [docs/DIAGRAMS.md](docs/DIAGRAMS.md): system flow in Mermaid · [docs/VERTICAL_SLICE.md](docs/VERTICAL_SLICE.md): the first mainnet transaction
-- [docs/WHAT_IS_PROVEN.md](docs/WHAT_IS_PROVEN.md): what you can check, what is open, and what we do not claim, on one page
+- [docs/WHAT_IS_PROVEN.md](docs/WHAT_IS_PROVEN.md): what you can check, what is open, and what we do not claim, on one page; in the app, in English and Portuguese, at [/docs/what-you-can-check](https://konclave-demo.vercel.app/#/docs/what-you-can-check)
 - [SECURITY.md](SECURITY.md): posture and reporting · [CLAUDE.md](CLAUDE.md): project memory and context
 
 ## License

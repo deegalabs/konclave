@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
 import { deriveRoom, pinIsLongEnough, MIN_PIN_LENGTH } from './net'
 import { InviteCard } from './screens/CeremonyParts'
+import { I18nProvider } from './i18n'
 
 // The room PIN is what keeps a holder of the invite alone out of the creation room. A short one is
 // guessable, so the minimum lives once, in net.ts, and every way into a room goes through it:
@@ -143,9 +144,8 @@ describe('room PIN minimum', () => {
 
   // The hidden PIN is drawn as bullets; a screen reader must not read them out one by one.
   it('the hidden PIN is not read out as bullets', () => {
-    const pe = (_pt: string, en: string) => en
     vi.stubGlobal('location', { protocol: 'https:', hostname: 'konclave.test', origin: 'https://konclave.test', pathname: '/' })
-    const html = renderToStaticMarkup(createElement(InviteCard, { code: '0123456789ABCDEFGHJKMNPQRS', pin: '482193', pe }))
+    const html = renderToStaticMarkup(createElement(I18nProvider, null, createElement(InviteCard, { code: '0123456789ABCDEFGHJKMNPQRS', pin: '482193' })))
     expect(html).toMatch(/<span class="cv-pin-value" aria-hidden="true">•+<\/span>/)
     // ...but it hears that a PIN is there and hidden, and the toggle names what it shows.
     expect(html).toMatch(/<span class="sr-only">hidden<\/span>/)

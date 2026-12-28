@@ -8,14 +8,15 @@ import { en as dict } from './i18n/en'
 import { addressRefusal } from './api'
 import { rowIssue } from './screens/NewPayroll'
 import { mockFeeEstimate } from './fee-estimate-mock'
+import { SAPLING, T1 as T1_VECTOR, U1 as U1_VECTORS } from './test-addresses'
 const en = (k: string): string => dict[k] ?? k
 
 // The payment screen kept "Propose" open for an address the vault cannot pay: a pasted Sapling one,
 // or a saved payee's address that is no address. The coordinator refused it, after the click. The
 // payroll line already refused both; the two now ask one rule.
-const ZS = 'zs1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq'
-const T1 = 't1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU'
-const U1 = 'u1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq'
+const ZS = SAPLING
+const T1 = T1_VECTOR
+const U1 = U1_VECTORS[0]
 const benefs = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('./fee-estimate', async (orig) => ({
   ...(await orig<typeof import('./fee-estimate')>()),
@@ -57,8 +58,8 @@ describe('an address the vault cannot pay closes Propose and says why (#294)', (
   afterEach(() => cleanup())
 
   it('one rule: what it refuses, and the payroll line asks the same', () => {
-    expect(addressRefusal(ZS)).toBe('sapling')
-    expect(addressRefusal('not an address')).toBe('unknown')
+    expect(addressRefusal(ZS)).toBe('sapling_destination')
+    expect(addressRefusal('not an address')).toBe('invalid_address')
     expect(addressRefusal(U1)).toBeNull()
     // Transparent is the path's: the local bridge pays it as a warned public payment, the hosted
     // coordinator refuses any address without an Orchard receiver.

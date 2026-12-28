@@ -1,0 +1,95 @@
+{
+  "_note": "Every unified viewing key written out as a literal in a tracked file, by file and key prefix, with where it came from. scripts/check-vector-sources.mjs fails CI on a literal not listed here and on an entry nothing matches (#1279). Add a key only with its source.",
+  "literals": [
+    {
+      "file": "konclave-seal/src/receivers.rs",
+      "key": "uview1z2nst9y9367acqqyky",
+      "source": "Written by `zcash-sign generate --network main` for the receiver tests (comment at the literal)."
+    },
+    {
+      "file": "konclave-wasm/src/lib.rs",
+      "key": "uview1z2nst9y9367acqqyky",
+      "source": "The same `zcash-sign generate` key as konclave-seal/src/receivers.rs, for the decoding tests."
+    },
+    {
+      "file": "orchestrator/src/helper.rs",
+      "key": "uview1z2nst9y9367acqqyky",
+      "source": "The same `zcash-sign generate --ak <group key> --network main` key, for the registration and boot tests."
+    },
+    {
+      "file": "ui/src/signing-machine.test.ts",
+      "key": "uview1z2nst9y9367acqqyky",
+      "source": "The same `zcash-sign generate` key, used as a key that is not the vault's."
+    },
+    {
+      "file": "ui/src/rekeyed-vault.ts",
+      "key": "uview17m7prjp6js08xagnqd",
+      "source": "The viewing key of the testnet wallet that made ironwood_single_spend.proven.pczt, with the mainnet prefix the device reader expects."
+    },
+    {
+      "file": "orchestrator/tests/fixtures/creation-crossing.json",
+      "key": "uview1fgsesh49uhvvs3ku0e",
+      "source": "Derived in this fixture from its fixed public test secret; the file says every secret in it is public."
+    },
+    {
+      "file": "orchestrator/tests/fixtures/creation-crossing.json",
+      "key": "uview1xyqj0c9fk5z4hul56p",
+      "source": "Derived in this fixture from its fixed public test secret; the file says every secret in it is public."
+    },
+    {
+      "file": "orchestrator/tests/fixtures/creation-crossing.json",
+      "key": "uview1g02mhfuxvrzupeh5et",
+      "source": "Derived in this fixture from its fixed public test secret; the file says every secret in it is public."
+    },
+    {
+      "file": "orchestrator/tests/fixtures/creation-crossing.json",
+      "key": "uviewtest1j5rvpqn3p2msax",
+      "source": "Derived in this fixture from its fixed public test secret; the file says every secret in it is public."
+    },
+    {
+      "file": "orchestrator/tests/fixtures/creation-crossing.json",
+      "key": "uview1l3gwrkyhj4yejyvrk4",
+      "source": "Derived in this fixture from its fixed public test secret; the file says every secret in it is public."
+    },
+    {
+      "file": "konclave-seal/tests/fixtures/zip2005_use_qsk.json",
+      "key": "uviewtest1rl58wrlhq2eqws",
+      "source": "ZIP 2005 use_qsk vectors, copied byte for byte from ZcashFoundation/frost-tools PR #610 (tests/fixtures/README.md)."
+    },
+    {
+      "file": "konclave-seal/tests/fixtures/zip2005_use_qsk.json",
+      "key": "uviewtest19e9m7vxampp2nv",
+      "source": "ZIP 2005 use_qsk vectors, copied byte for byte from ZcashFoundation/frost-tools PR #610 (tests/fixtures/README.md)."
+    },
+    {
+      "file": "konclave-seal/tests/fixtures/zip2005_use_qsk.json",
+      "key": "uviewtest179pe5jes0kd8q7",
+      "source": "ZIP 2005 use_qsk vectors, copied byte for byte from ZcashFoundation/frost-tools PR #610 (tests/fixtures/README.md)."
+    },
+    {
+      "file": "konclave-seal/tests/fixtures/zip2005_use_qsk.json",
+      "key": "uviewtest13y7szt7wcv269s",
+      "source": "ZIP 2005 use_qsk vectors, copied byte for byte from ZcashFoundation/frost-tools PR #610 (tests/fixtures/README.md)."
+    },
+    {
+      "file": "konclave-seal/tests/fixtures/zip2005_use_qsk.json",
+      "key": "uviewtest13ea8y9f0vqf5fc",
+      "source": "ZIP 2005 use_qsk vectors, copied byte for byte from ZcashFoundation/frost-tools PR #610 (tests/fixtures/README.md)."
+    },
+    {
+      "file": "konclave-seal/tests/fixtures/zip2005_use_qsk.json",
+      "key": "uviewtest1r947k7t92t0efl",
+      "source": "ZIP 2005 use_qsk vectors, copied byte for byte from ZcashFoundation/frost-tools PR #610 (tests/fixtures/README.md)."
+    },
+    {
+      "file": "konclave-seal/tests/fixtures/zip2005_use_qsk.json",
+      "key": "uviewtest15gp0t2ndm5mv6s",
+      "source": "ZIP 2005 use_qsk vectors, copied byte for byte from ZcashFoundation/frost-tools PR #610 (tests/fixtures/README.md)."
+    },
+    {
+      "file": "konclave-seal/tests/fixtures/zip2005_use_qsk.json",
+      "key": "uviewtest18nx964u7sd0rwm",
+      "source": "ZIP 2005 use_qsk vectors, copied byte for byte from ZcashFoundation/frost-tools PR #610 (tests/fixtures/README.md)."
+    }
+  ]
+}

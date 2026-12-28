@@ -38,10 +38,23 @@ jobs:
       # the deploy the lock records. Never re-implemented in the script.
       - name: Relay digest at the recorded deploy
         id: digest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           deploy=$(node -e 'import("./scripts/what-is-running.mjs").then(m => console.log(m.lockDeployCommit(require("child_process").execFileSync("git", ["show", "origin/staging:engine/versions.lock"], {encoding: "utf8"}))))')
-          git worktree add --detach "$RUNNER_TEMP/deploy" "$deploy"
+          # A deploy built from a hotfix head is on no branch this job fetches (2b2082c1, the head of
+          # #1323, was squashed into main). The lock records a short hash, and a short hash cannot be
+          # fetched: the full one is asked of GitHub, checked against the recorded prefix, and fetched.
+          if ! full=$(git rev-parse --verify -q "$deploy^{commit}"); then
+            full=$(gh api "repos/$GITHUB_REPOSITORY/commits/$deploy" --jq .sha)
+            case "$full" in
+              "$deploy"*) ;;
+              *) echo "the lock records $deploy, GitHub answered $full"; exit 1 ;;
+            esac
+            git fetch --no-tags origin "$full"
+          fi
+          git worktree add --detach "$RUNNER_TEMP/deploy" "$full"
           digest=$(cd "$RUNNER_TEMP/deploy" && cargo run -q --manifest-path relay-server/Cargo.toml -- --digest)
           echo "deploy $deploy relay digest $digest"
           echo "value=$digest" >> "$GITHUB_OUTPUT"

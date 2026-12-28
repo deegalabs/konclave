@@ -56,6 +56,109 @@ explicitly accepted.
 
 ## [Unreleased]
 
+## [0.28.0] 2026-12-28
+
+> **Services deployed when this was cut (2026-12-28):** coordinator `2b2082c1`, relay `245cfd461bec2828`.
+> The web app is this release's own commit. The two services are deployed by hand and may be
+> older than it - recording what they were ANSWERING is the point, not what they should have been.
+
+
+### Security
+
+- **The local bridge's send is more careful.** The full account is published with the disclosure of this fix.
+- **The record the coordinator keeps of each payment it sends is kept more durably.** Nothing changes for members in ordinary use. The full account is published once the hosted coordinator runs this.
+
+### Added
+
+- **The local bridge (`konclave serve`) can check the network for a held send: `POST /api/proposals/{id}/settle`.**
+  It runs the same settling step a send runs before it builds anything, and nothing else: it never
+  builds, proves or broadcasts. It sits behind the same session and request-token checks as Send. A send
+  found mined is recorded as sent; one that can no longer be mined is archived, after which Send is offered
+  again, with its own preview and confirmation, if the payment is still within its deadline; one that may still be mined stays held.
+  When it keeps a send held it says why (it can still be mined until a block height, its record cannot
+  be read, the network could not be read, or the dead send's record could not be closed), and the
+  screen words each differently, in English and Portuguese. When a send is found dead the screen
+  says so in a line before Send comes back, and announces it.
+
+### Changed
+
+- **`orchestrator::AddressKind` no longer classifies by prefix.** `AddressKind::classify` reads the
+  one destination verdict, and the new `orchestrator::validation::destination` is the gate that
+  refuses. Only the demo bridge, with no wallet, still lets an undecodable placeholder through by its
+  prefix (#1187).
+- **The device reads a destination through the seal.** `konclave-wasm` exports `destinationVerdict`,
+  which answers the seal's code for an address, and its receiver reader now calls the seal's instead of
+  its own copy, so the app, the coordinator and the local bridge have one reader of an address (#1187).
+- **The sealing library has an adapter for a second box format, switched off.** `konclave-seal`
+  gains a `hybrid` build feature that wraps the box in `crates/xwing-box` with Konclave's own label,
+  family names and body encryption, with known-answer vectors and a second reader in another
+  language that recomputes them. No shipped build turns the feature on, so nothing a member sends,
+  stores or opens changes. The shared body encryption now takes associated data; the existing
+  sealing is the empty case and its bytes are unchanged.
+
+### Fixed
+
+- **On the local bridge (`konclave serve`), a payment whose send is on record and not settled no longer reads as ready to send.**
+  After a send whose answer was lost, the proposal came back as ready, and the screen did not say that a
+  send was on record. The bridge now says on the proposal itself that a send is on record (with its txid when it has one, or that the record
+  cannot be read), and the screen shows "May be on the network" with a "Check the network" button
+  in place of Send. The payment keeps reserving its funds until it is settled. This is the local bridge
+  only; the hosted coordinator is unchanged.
+  A held payment is never expired by the device's clock either: it stays held, reserving its funds,
+  past its deadline until the network is checked.
+- **On the local bridge (`konclave serve`), reconciling the vault no longer marks a payment that went out as superseded.**
+  Reconciling the vault took a payment whose broadcast answer was lost, still showing as
+  ready, for a reservation the chain could not fund, because the balance had dropped by that very
+  payment, and marked it superseded. It now reads the record each send leaves, leaves such a payment
+  alone while its transaction is not mined, and records it as sent, then confirmed, once the wallet
+  the send used shows it mined. The app does not run this on its own: it happens when the vault is
+  reconciled.
+- **On the local bridge (`konclave serve`), a payment that reached quorum and is past its deadline reads as expired, as on the screen.**
+  A payment whose send is on record and not settled stays held, reserving its funds, until the network is checked.
+- **The local bridge (`konclave serve`) names the record error in every answer to a send.** When the broadcast succeeded but the bridge could not mark the proposal sent, its answer left out the error whenever the old proposal could still be read, so nothing after it could tell that the record was missing.
+- **On the local bridge (`konclave serve`), "Check the network" answers more exactly.** When the proposal could not
+  be read back after a check that closed a send, the answer was an empty success; it now tells the
+  screen to read the payment again, and the screen says so. A refusal because the records cannot
+  be listed names the proposal's real state, not always "ready", and a held payment with no known
+  expiry no longer reports a block 0. The notes on the reconcile route no longer say it reads
+  fresh chain state: it reads each wallet as of its last sync.
+- **The local bridge (`konclave serve`) refuses a request whose body could not be read.** When the connection failed
+  while the bridge was reading a request's body, it handled the request as if it
+  had no body. Every handler then refused it, so a member would not have noticed. Now the bridge
+  answers with a clear error, as the hosted services already did, and the handler is not reached.
+- **An expired address is refused by name.** When the wallet library refuses a destination for its
+  ZIP 316 expiry (expired, or expiring before the transaction could be mined), the signer now says
+  so in a form the coordinator and the local bridge (`konclave serve`) read, and both answer with reason
+  `destination_expired` and, for a payroll, the line. Before, the send failed with the library's
+  debug text. The rule stays in the library; nothing here re-checks an expiry (#1053).
+  The refusal names a line only if the request sent it and it is still on screen. Before, a line
+  number the request did not have, or a row since removed, was shown as the coordinator gave it.
+- **A valid address the vault cannot pay is refused by name, never as "invalid".** The coordinator and
+  the local bridge (`konclave serve`) now read one verdict on a destination. A newer unified address (`zu1`,
+  `tu1`) with an Orchard receiver is accepted; the bridge used to call it unrecognized. A TEX address
+  is refused as a TEX address; the bridge used to count it as payable. A Sapling-only address,
+  an address of another network and a Sprout address are each refused with their own reason, and the
+  refusal carries a stable `reason` code beside its text (#1187, #1292). A refusal now asks for a
+  shielded address that accepts Orchard instead of one that starts with `u1`, since a payable `zu1`
+  address does not start with it; the app no longer words an address of another network as a testnet address.
+- **A proposal's deadline is read the same way by the hosted coordinator and the local bridge.**
+  Both now agree on the deadline second: a proposal is still open during the second its deadline
+  names and expired after it. A payment whose approval has run out is not sent, and can be proposed
+  again.
+- **A send-record folder that could not be listed no longer counts as "nothing held".**
+  When the vault was reconciled or the helper started, any error listing a vault's send records other
+  than "it does not exist" was read as an empty folder, and so was a record folder entry or a vault
+  entry that could not be looked at, and the start-up line said nothing was held. A send itself was never affected: it reads its own record and
+  refuses on any error. Now only a missing folder means nothing is held, and the screen says that the
+  device could not read its records, rather than that a send of the payment is on record. It needed a
+  fault on the host's own disk, not anyone's request.
+
+### Known limits
+
+- **On the local bridge (`konclave serve`), a payment that went out but whose record could not be saved reads "May be on the network", not "Sent", until the network is checked.** The Proposal screen no longer offers Send for it: it offers "Check the network", which reads the wallet and either records the payment as sent (once it is mined) or, when the send can no longer be mined, closes the record so Send returns. While the transaction can still be mined the proposal stays held and keeps reserving its funds, and you check again later. A record the device cannot read at all holds the payment with no txid to show; it stays held until the record is resolved by hand. Reconciling the vault leaves such a payment alone while its transaction is not mined. Local bridge only: the hosted coordinator is unchanged. Check the txid in the vault's history before proposing the payment again.
+- **Max does not empty a vault that holds three or more notes, and a send at the lower fee leaves a remainder.** Max reserves the fee of a payment that spends two notes, so for a vault of three or more notes the proposal is refused as short by 5,000 zatoshis for each note after the second. The refusal names what the vault holds and what the payment needs: lower the amount by the difference and propose again. The send is checked at the old fee of 5,000 per action, and where it is built at the lower fee of ZIP 2009 the difference stays in the vault as change: 4,000 zatoshis for each action, so 8,000 for one or two notes and 20,000 for five. A later send is checked at the old fee too, which needs the amount plus at least 10,000 zatoshis, so 8,000 zatoshis of that remainder cannot be moved out; a larger remainder can be sent out down to those 8,000. An action that moves everything out, at the fee the send is built at, is planned and not built ([#1355](https://github.com/deegalabs/konclave/issues/1355)).
+- **No Konclave vault should be expected to be recoverable under ZIP 2005 (quantum recoverability).** Move a vault's funds out now, with normal payments that its members approve and sign, to a regular Ironwood account (an ordinary single-signature shielded wallet). Moving them to another Konclave vault does not help. The app refuses to sign a payment out of a vault marked Open, so do not add funds to one. If your vault is marked Open and holds funds, or if for any other reason the app does not let you move your vault's funds out, write to security@deegalabs.com. Do not send your backup file or your passphrase. On 23 December 2026 the Zcash Foundation asked anyone who holds ZEC in a FROST multisig to move it out now ([announcement](https://forum.zcashcommunity.com/t/frost-on-zcash-stop-new-deployments-and-move-funds-out-of-frost-multisigs/60479)). On 20 December 2026 Daira-Emma Hopwood, a co-owner of ZIP 2005, strongly recommended against any further deployment of FROST, and wrote that ZEC still in FROST multisigs when the interim post-quantum protocol is deployed, or when the Ironwood pool is frozen in an emergency, "will likely be frozen". No vault uses the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, and a later edit of the same comment says that even if it is present in that protocol, "it will not work with FROST" ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). The 0.27.0 entry said that moving funds to a vault created with that derivation would make them recoverable; that is withdrawn.
+
 ## [0.27.3] 2026-12-23
 
 > **Services deployed when this was cut (2026-12-23):** coordinator `2b2082c1`, relay `245cfd461bec2828`.
@@ -187,7 +290,7 @@ explicitly accepted.
 ### Known limits
 
 - **With a list of light-client servers, the coordinator can stay on, or move to, a server that still answers but has stopped following the chain.** It leaves such a server only when at least three others answer within 20 blocks of the median of the answers. In a list of five, three such servers that stop together move it onto one of them, and fewer are enough while other servers do not answer: two stopped and one down, or one stopped and two down, keep it on a stopped server it is using. In a list of four, two that stop together already keep it on the server it is on, even when that is one of them. The coordinator still leaves a server that stops answering altogether, but not always for a live one: if the server in use stops answering while two others have stopped and at most one other still answers, it moves to one that stopped (in a list of five, two stopped and one more down; in a list of four, two stopped). Until the stopped servers catch up or are taken off the list (a restart of the coordinator), the vaults' balances and histories stop advancing, and a payment sent in that time may not be mined. The health answer does not mark this as a failure, and may mark the live server as not ok: compare each server's `height_lag` instead. The more of the list one operator runs, the more one problem on that operator's side can do it.
-- **Vaults created with the current key derivation are not recoverable under ZIP 2005 (quantum recoverability).** New vaults will use the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, once hybrid post-quantum sealing is in (#643) and the spend authorization for these keys is settled upstream. The derivation is decided, and no vault uses it yet. With it every member holds `qsk`, and ZIP 2005 notes that a quantum adversary may be able to steal the funds with only `qsk`; whether spends from these keys keep the threshold is not settled. Making an existing vault's funds recoverable will mean moving them to a vault created with that derivation; there is no automatic migration (#737).
+- **Vaults created with the current key derivation are not recoverable under ZIP 2005 (quantum recoverability).** Amended on 24 December 2026: this entry said that new vaults would use the `use_qsk = true` derivation once two conditions were met, and that moving funds to such a vault would make them recoverable. Both statements are withdrawn: no Konclave vault should be expected to be recoverable, and moving funds to another one does not change that. No vault uses that derivation. On 20 December 2026 Daira-Emma Hopwood, a co-owner of ZIP 2005, wrote that ZEC still in FROST multisigs when the interim post-quantum protocol is deployed, or when the Ironwood pool is frozen in an emergency, "will likely be frozen" ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)). Move a vault's funds out now, with normal payments that its members approve and sign, to a regular Ironwood account. The app refuses to sign a payment out of a vault marked Open, so do not add funds to one. If your vault is marked Open and holds funds, or if for any other reason the app does not let you move your vault's funds out, write to security@deegalabs.com. Do not send your backup file or your passphrase. (#737)
 
 ## [0.26.0] 2026-11-30
 
@@ -413,8 +516,14 @@ explicitly accepted.
   it to refuse). This narrows the 0.21.0 limit "CI does not enforce the dependency supply-chain
   settings".
 - **A vault that holds any of its funds in the older Orchard pool does not fully benefit from the
-  change to how payments choose notes** (Security, above). Moving those funds to the current pool,
-  with one or more payments to a new vault, is the remedy until a later release covers it.
+  change to how payments choose notes** (Security, above). Amended on 24 December 2026: this entry
+  gave payments to a new vault as the remedy. That advice is withdrawn. Every Konclave vault is a FROST multisig, whichever pool its funds are in. On 20 December
+  2026 Daira-Emma Hopwood, a co-owner of ZIP 2005, wrote that ZEC still in FROST multisigs when the
+  interim post-quantum protocol is deployed, or when the Ironwood pool is frozen in an emergency,
+  "will likely be frozen"
+  ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707)).
+  Move a vault's funds out now, with normal payments that its members approve and sign, to a regular Ironwood account.
+  The app refuses to sign a payment out of a vault marked Open, so do not add funds to one. If your vault is marked Open and holds funds, or if for any other reason the app does not let you move your vault's funds out, write to security@deegalabs.com. Do not send your backup file or your passphrase.
 - **A device's record of what it signed stays on that device.** A member who signs for the same seat
   on another device (a backup restored there included), in another browser or a private window, or
   after clearing the browser's storage is not warned there that the seat already signed that payment,

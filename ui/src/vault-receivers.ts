@@ -12,7 +12,7 @@ import { listVaults, loadVault, recordReceiversRefused, recordVerifiedReceivers,
 import { failureOf } from './storage-errors'
 import { ensureWasm } from './wasm-ready'
 import { addressText, ourReceiversFrom } from './approved-payment'
-import { getUnlockedShare, setUnlockedShare } from './session'
+import { getUnlockedShare, rewriteUnlockedShare } from './session'
 import { checkViewingKey, uaIsExactly, uaReceiver, vaultReceivers } from './wasm-pkg/konclave_wasm.js'
 
 export type ReceiversVerdict =
@@ -149,6 +149,30 @@ export async function checkedViewingKey(vaultId: string, share: VaultLoaded): Pr
   return served ? { ...served, birthday: lower(floor, served.birthday) } : null
 }
 
+/**
+ * The same fit rule, asked of a record that is not this device's: a backup file (#584). The file's
+ * share, group key and the receivers it carries stand where `checkedViewingKey` reads this device's record.
+ * `fits` is a key a backup built here would carry; `no-fit` one it refuses; `unchecked` a key with no
+ * receiver beside it, which it never carries, since nothing tells it from a key of the same `ak` with
+ * another `nk`, nor one of a protocol-3 vault (`cp`) with only one of the two. The wasm must be ready.
+ */
+export function viewingKeyFit(
+  ufvk: string,
+  file: { share: Uint8Array; groupKey: Uint8Array; address?: string; changeReceiver?: string; cp?: number },
+): 'fits' | 'no-fit' | 'unchecked' {
+  const external = addressText(file.address), internal = addressText(file.changeReceiver)
+  if (!external && !internal) return 'unchecked'
+  if ((file.cp ?? 0) >= 3 && !(external && internal)) return 'unchecked'
+  try {
+    const bundle = decodeBundle({ sealedShare: file.share, groupKey: file.groupKey } as VaultLoaded)
+    const recorded: Recorded = { external: external ? uaReceiver(external) : undefined, internal: internal ? uaReceiver(internal) : undefined }
+    if (recorded.external && recorded.internal) return keyFits(ufvk, bundle, [recorded.external, recorded.internal]) ? 'fits' : 'no-fit'
+    return olderKeyFits(ufvk, bundle, recorded) ? 'fits' : 'no-fit'
+  } catch {
+    return 'no-fit' // a share or an address that does not decode
+  }
+}
+
 /** What an older record holds of the vault's receivers, raw hex, either one possibly absent. */
 type Recorded = { external?: string; internal?: string }
 
@@ -214,7 +238,6 @@ export async function vaultViewingKey(vaultId: string, share: VaultLoaded): Prom
     return null
   }
   if (!fits(keys.ufvk)) return keys.ufvk
-  const session = getUnlockedShare(vaultId)
-  if (session) setUnlockedShare(vaultId, { ...session, ufvk: keys.ufvk })
+  rewriteUnlockedShare(vaultId, (s) => ({ ...s, ufvk: keys.ufvk }))
   return keys.ufvk
 }

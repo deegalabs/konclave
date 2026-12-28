@@ -52,10 +52,19 @@ describe('"u1" is explained once per screen', () => {
     for (const s of both('rec.shieldedOk')) expect(s).not.toMatch(/u1/)
   })
   it('and in one form, "starts with u1", never "u1…"', () => {
-    for (const k of ['rec.placeholder', 'payroll.recipientPlaceholder', 'rec.addAddr', 'payment.toSapling', 'payment.toTransparent', 'payroll.cellSapling', 'payroll.cellTransparent', 'receive.address', 'people.warnSapling', 'people.addrPlaceholder']) {
+    for (const k of ['rec.placeholder', 'payroll.recipientPlaceholder', 'rec.addAddr', 'receive.address', 'people.addrPlaceholder']) {
       expect(en[k], k).toMatch(/starts with u1/)
       expect(ptBR[k], k).toMatch(/começa com u1/)
       for (const s of both(k)) expect(s, k).not.toMatch(/u1…/)
+    }
+  })
+  // A refusal names what the vault can pay, not one prefix: a zu1 address with an Orchard receiver is
+  // payable too, so "ask for one that starts with u1" would turn away a valid address.
+  it('a refusal asks for an address that accepts Orchard, not for a prefix', () => {
+    for (const k of ['payment.toSapling', 'payment.toTransparent', 'payroll.cellSapling', 'payroll.cellTransparent', 'people.warnSapling']) {
+      expect(en[k], k).toMatch(/a shielded address that accepts Orchard/)
+      expect(ptBR[k], k).toMatch(/um endereço blindado que aceite Orchard/)
+      for (const s of both(k)) expect(s, k).not.toMatch(/u1/)
     }
   })
 })
@@ -68,6 +77,14 @@ describe('what the money-copy pass left', () => {
   })
   it('the history does not say "on-chain"', () => {
     for (const k of ['receive.historyTitle', 'receive.historyNote']) for (const s of both(k)) expect(s, k).not.toMatch(/on-?chain/i)
+  })
+  // #1303: for a shielded payment the explorer shows that the transaction exists and its block, not
+  // the amounts, as the guide says. The note sent members there for amounts it cannot show.
+  it('the history note does not promise amounts on the block explorer, and says what it does show', () => {
+    expect(en['receive.historyNote']).not.toMatch(/see the amounts/i)
+    expect(ptBR['receive.historyNote']).not.toMatch(/ver os valores/i)
+    expect(en['receive.historyNote']).toMatch(/which block it is in, but, for a shielded payment, not the amounts/)
+    expect(ptBR['receive.historyNote']).toMatch(/em que bloco está, mas, num pagamento blindado, não os valores/)
   })
   it('the memo label is a label: who reads the memo is said under the field', () => {
     for (const s of both('payment.memoLabel')) expect(s.length).toBeLessThanOrEqual(30)

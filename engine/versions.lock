@@ -8,7 +8,7 @@
 # Built in WSL2/Ubuntu with rustc 1.96.1.
 
 format = 2
-network_target = "NU7"                                            # NU6.3 (Ironwood, mainnet 2026-07-28, block 3,428,143) until block 3,543,405, NU7 from it
+network_target = "NU8"                                            # NU7 from block 3,543,405 until block 3,685,000, NU8 from it (ZIP 280)
 reference_tutorial = "https://frost.zfnd.org/zcash/ywallet-demo.html"
 ciphersuite = "redpallas"                                         # pass `-C redpallas` -> Rerandomized FROST
 
@@ -264,29 +264,29 @@ zcash_client_backend = "0.24.0-rc.1"
 # engine is not a binary swap (deploy/helper/README.md, "the upgrade is one-way").
 # The `konclave` bridge is not part of the helper image, so it has no entry here.
 [deploy_build]
-date        = "2026-11-25"
-commit      = "1d51a21b"
-line        = "released crates.io (pczt 0.10.0 / zcash_client_backend 0.25.0 / zcash_primitives 0.31.0 / zcash_protocol 0.11.0, NU7 at 3,543,405)"
+date        = "2026-12-17"
+commit      = "2b2082c1"
+line        = "crates.io versions with the librustzcash crates from git rev 39f34953 through [patch.crates-io] (NU8 at 3,685,000, branch id 0x42e13092)"
 
 [[deploy_binary]]
 name   = "konclave-signer"
-sha256 = "6d8f62b1cc4fd7588e633e157fa844d9f600c320e5fc75c1a964736382aff1f7"
-bytes  = 8362656
-role   = "FROST<->PCZT bridge: extract shielded sighash + per-spend randomizers; inject the aggregate signature (pool-aware: Orchard pre-NU6.3, Ironwood post-NU6.3); builds the vault's transactions from the fewest notes (build-payroll); built from commit 1d51a21b (v0.25.0)"
+sha256 = "55306cbf1cc0a5903cdf368b52c95fc96075d8e943fb7b55ebce3c04c74be96c"
+bytes  = 8377544
+role   = "FROST<->PCZT bridge: extract shielded sighash + per-spend randomizers; inject the aggregate signature (pool-aware: Orchard pre-NU6.3, Ironwood post-NU6.3); builds the vault's transactions from the fewest notes (build-payroll); built from commit 2b2082c1 (v0.27.2)"
 
 [[deploy_binary]]
 name   = "helper-server"
-sha256 = "985dc8d4f3181816e470954e2c50a6e64dc6f859cff31bbdf683aad71c621e7a"
-bytes  = 4325648
+sha256 = "2e9d651f9c66e67124ce63db0e8340312e0124e804b6254a972179f80c43053e"
+bytes  = 4379024
 role   = "hosted BLIND helper (ADR-0006 Rung A): registers a vault by group key, keeps a view-only wallet, builds/proves/broadcasts while the browsers sign. Never receives, derives, or stores a share"
 
-# The external tools used alongside them in the helper image. zcash-devtool is the NU7 build recorded
-# under [source.zcash-devtool-stable] (upstream 0b3436bb plus the stable-crates patch);
+# The external tools used alongside them in the helper image. zcash-devtool is the NU8 build recorded
+# under [source.zcash-devtool-nu8];
 # zcash-sign is the frost-tools #593 build recorded under [[binary]] above.
 [[deploy_binary]]
 name   = "zcash-devtool"
-sha256 = "5df38d2cd1aa857ab6fc83d7b57769da389c47c015d8971562ed071b9f743c08"
-bytes  = 103881728
+sha256 = "24a301b4a0e74e33f379a172afba119b48930d0682eaa639fe98f97e133f5311"
+bytes  = 104009384
 role   = "PCZT suite: `pczt create` / `prove` / `send` only (Konclave never invokes `pczt sign`, which has no Ironwood path upstream - see zcash/zcash-devtool PR #238); wallet commands for sync, upgrade, balance and list-tx"
 
 [[deploy_binary]]
@@ -295,7 +295,36 @@ sha256 = "27f58e7ceb6aa0405cc3d6e0947f999c21d1157206401b24fb71faddb02be5f1"
 bytes  = 2793296
 role   = "register: derive the Orchard address + UFVK from the group key (`generate --ak`)"
 
-# The current [deploy_build] is the coordinator of v0.25.0, commit 1d51a21b: the merge commit of #1127
+# The current [deploy_build] is the coordinator of v0.27.1, commit 0fe26198: the head of the hotfix #1319
+# (merged into main as 529412a7, the same tree, tagged v0.27.1), built on 2026-12-15 from a clean worktree at that
+# commit and deployed to production on 2026-12-15 at about 23:59 UTC on the maintainer's word (Railway deployment
+# fc7824d9; `/api/health` reports 0fe26198, built 2026-12-15T23:53:00Z, client.creation 4) after a volume backup
+# (2026-12-15 20:58 BRT, 1.34 GB); the maintainer read the boot log as clean. helper-server and konclave-signer are
+# NEW, both from that commit; zcash-devtool and zcash-sign are unchanged, and so are the deploy folder's Dockerfile
+# (sha256 a98d77fd…) and entrypoint.sh (sha256 a7fdde14…). The sha256 above are those of the files in the deploy
+# folder (`sha256sum` before the `railway up`); they were NOT hashed inside the running container. The relay was NOT
+# redeployed (no relay source or lockfile change since v0.27.0). No mainnet payment was made from this build before
+# the NU8 pause.
+# PREVIOUS DEPLOY RECORD (v0.27.0, commit f063376f, 2026-12-14), kept as comments: helper-server sha256
+# 1f85cc72a5876de9c4930518cc0121945c81e61283815a172533668d231087b6, 4378360 bytes; konclave-signer sha256
+# 7357f958a51158bcbb45a26b0407b478c022daaa0d2fcec2a4fb03cb75b48613, 8374048 bytes; zcash-devtool and zcash-sign
+# the same as today. Its own record read:
+# The [deploy_build] then was the coordinator of v0.27.0, commit f063376f: the merge commit of #1299
+# (staging -> main, tagged v0.27.0), built on 2026-12-14 from a clean worktree at that commit and deployed to
+# production on 2026-12-14 at about 23:30 UTC on the maintainer's word (Railway deployment 4c3e1f96; `/api/health`
+# reports f063376f, built 2026-12-14T23:08:56Z, client.creation 4) after a volume backup (2026-12-14 20:12 BRT,
+# 1.34 GB) (boot: 8 vaults, 0 held, 0 unreadable; fee switch OFF). helper-server and konclave-signer are NEW, both
+# from that commit; zcash-devtool and zcash-sign are unchanged. The deploy folder's Dockerfile (sha256 a98d77fd…)
+# and entrypoint.sh (sha256 a7fdde14…) are unchanged. The sha256 above are those of the files in the deploy folder
+# (`sha256sum -c` before the `railway up`); inside the running container the four sizes were read by `stat` and
+# match. The relay was redeployed from the same commit (Railway deployment aa414524, between 23:14 and 23:31 UTC)
+# and reports source_digest 245cfd461bec2828. Confirmed by a mainnet payment from production
+# (txid 2533f47ee1bf00172e165649409d273669a719468725fe086bd36865fefcc249, block 3,677,560, v6, fee 2,000).
+# PREVIOUS DEPLOY RECORD (v0.25.0, commit 1d51a21b, 2026-11-25), kept as comments: helper-server sha256
+# 985dc8d4f3181816e470954e2c50a6e64dc6f859cff31bbdf683aad71c621e7a, 4325648 bytes; konclave-signer sha256
+# 6d8f62b1cc4fd7588e633e157fa844d9f600c320e5fc75c1a964736382aff1f7, 8362656 bytes; zcash-devtool and zcash-sign
+# the same as today. Its own record read:
+# The [deploy_build] then was the coordinator of v0.25.0, commit 1d51a21b: the merge commit of #1127
 # (staging -> main, tagged v0.25.0), built on 2026-11-25 from a clean worktree at that commit and deployed to
 # production on 2026-11-25 at about 21:25 UTC on the maintainer's word (Railway deployment 6325eb34; `/api/health`
 # reports 1d51a21b, built 2026-11-25T21:18:59Z, client.creation 4) after a volume backup (2026-11-25 18:17 BRT,
@@ -592,7 +621,7 @@ role   = "register: derive the Orchard address + UFVK from the group key (`gener
 # what a build of this source produced. CI rebuilds and compares on every push.
 [wasm]
 wasm_pack     = "0.13.1"
-source_digest = "8671e8fdd2539067068d86ee3262b0ff80b90bf2e3d5d3fb720bc92d98022279"
+source_digest = "8a165e87ab9b95d2d3a9314dd56c20e5b7419ca7da12d64293fdc1b088b51327"
 
 [[wasm_file]]
 name   = "README.md"
@@ -601,23 +630,23 @@ bytes  = 2826
 
 [[wasm_file]]
 name   = "konclave_wasm.d.ts"
-sha256 = "9fd893b1457f8b09b92b531357e9d1587ec4c0c73e6ebf26934950f752d57f6c"
-bytes  = 36819
+sha256 = "4f571f97e09ad3dc8e6b2c7c17726f9cc5782760271d6b326d5de4745d7b7f77"
+bytes  = 37149
 
 [[wasm_file]]
 name   = "konclave_wasm.js"
-sha256 = "26bdf66db36ce57b9e59689220ec7d38cefb1a67d061cf357b79453295a3c72f"
-bytes  = 88665
+sha256 = "e138d4a1b4dcdad6a8b3ac7104d324eb5a28c931cdde31cfc5130ed3e4a1cdb4"
+bytes  = 89390
 
 [[wasm_file]]
 name   = "konclave_wasm_bg.wasm"
-sha256 = "188af8d4b7e55a6ac3dfb37c31fe86b186cf7116666dbcc7215fd167c2a40b3e"
-bytes  = 1653247
+sha256 = "ebeee5b78c3eb6eb8969fbc6394f2b2dfc77e043ddcdbe58d39537f940aed4e3"
+bytes  = 1649025
 
 [[wasm_file]]
 name   = "konclave_wasm_bg.wasm.d.ts"
-sha256 = "09d16f63ed2429a00640c24840022f8bff3916402b5304b6ccbc41fe3040b44f"
-bytes  = 11849
+sha256 = "c48f579da8841ce362b1af1f35b100977c16147756687174a431de5a726312d1"
+bytes  = 11926
 
 [[wasm_file]]
 name   = "package.json"

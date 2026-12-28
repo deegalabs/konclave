@@ -1276,6 +1276,27 @@ export function describeOutputs(pczt) {
 }
 
 /**
+ * What the vault can do with a destination: `shielded`, `transparent`, or the refusal's code.
+ * The screen's only reader of an address (#1187); see `pczt_bridge::destination_code`.
+ * @param {string} address
+ * @returns {string}
+ */
+export function destinationVerdict(address) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const ptr0 = passStringToWasm0(address, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.destinationVerdict(ptr0, len0);
+        deferred2_0 = ret[0];
+        deferred2_1 = ret[1];
+        return getStringFromWasm0(ret[0], ret[1]);
+    } finally {
+        wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * This device's Ed25519 write-verifying key for a vault, hex (#288 / ADR-0011 D1).
  *
  * Derived from the FROST share under its own HKDF label, so it is reproduced on every unlock

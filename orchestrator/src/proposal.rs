@@ -17,6 +17,14 @@ use std::collections::BTreeSet;
 /// A member is identified by their communication public key (hex).
 pub type MemberId = String;
 
+/// The nine states of a proposal.
+///
+/// **One named exception to "terminal admits no transition":** a proposal that reads `Superseded` or
+/// `Expired` goes to `Sent` when a send of it is found mined (so does a `Ready` one, which is no
+/// exception). On the local bridge those are the only source states; the hosted coordinator
+/// promotes from any state but `sent` (it has `pending` and `refused`, and no `Superseded`). A
+/// payment that went out is sent, whatever the book said. It is not a method of [`Proposal`]: the send record decides it
+/// (`send_record::promote_from`), and the stores write it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProposalState {
     Draft,
@@ -35,7 +43,8 @@ pub enum ProposalState {
 }
 
 impl ProposalState {
-    /// Terminal states admit no further transitions.
+    /// Terminal states admit no further transitions, with the one exception named on
+    /// [`ProposalState`]: `Superseded` and `Expired` go to `Sent` when their send is found mined.
     pub fn is_terminal(self) -> bool {
         matches!(
             self,
@@ -102,6 +111,15 @@ impl Quorum {
             Ok(Quorum { threshold, total })
         }
     }
+}
+
+/// Whether a proposal's deadline has passed at `now_unix` (both unix seconds): the ONE reading of
+/// the deadline second. The second the deadline names still belongs to the approval; the next one
+/// does not. The coordinator's state and every check a send makes read it here; the store's queries
+/// say the same `expiry_unix < now` in SQL, pinned to this by a test, and the screen's
+/// `expiredByClock` (ui/src/desk.ts) reads it in whole seconds the same way.
+pub fn past_deadline(expiry_unix: i64, now_unix: i64) -> bool {
+    expiry_unix < now_unix
 }
 
 /// Where the votes leave a proposal that is still open (#575): the ONE quorum rule.
@@ -262,9 +280,21 @@ impl Proposal {
         self.transition(ProposalState::Sent, ProposalState::Confirmed)
     }
 
-    /// Expire an awaiting proposal (caller decides based on trusted, chain-derived time).
+    /// Expire an awaiting or ready proposal (caller decides based on trusted, chain-derived time).
+    /// This is what [`decide`] answers once the deadline has passed: `Expired` before `Ready`. Any
+    /// other state does not move (a draft, sent, confirmed or otherwise closed proposal).
+    ///
+    /// This method does not know about held sends. The store's sweep (`Store::expire_due`) keeps a
+    /// ready proposal whose send is on record and not settled out of it; a caller that expires a
+    /// ready proposal itself must do the same.
     pub fn expire(&mut self) -> Result<(), ProposalError> {
-        self.transition(ProposalState::Awaiting, ProposalState::Expired)
+        match self.state {
+            ProposalState::Awaiting | ProposalState::Ready => {
+                self.state = ProposalState::Expired;
+                Ok(())
+            }
+            state => Err(ProposalError::WrongState { state }),
+        }
     }
 
     /// Cancel - only the proposer, only while awaiting.
@@ -451,15 +481,27 @@ mod tests {
     }
 
     #[test]
-    fn expire_only_from_awaiting() {
+    fn expire_from_an_open_state_agrees_with_decide_and_a_closed_one_stays() {
+        // `decide` answers Expired before Ready, so a payment at quorum past its deadline expires.
+        assert_eq!(decide(1, 0, 1, 3, true), Decision::Expired);
         let mut ready = Proposal::propose("alice".into(), q(1, 3)); // Ready
+        ready.expire().unwrap();
+        assert_eq!(ready.state(), ProposalState::Expired);
+        let mut awaiting = Proposal::propose("alice".into(), q(2, 3));
+        awaiting.expire().unwrap();
+        assert_eq!(awaiting.state(), ProposalState::Expired);
+        // A payment already sent, or expired, does not move.
+        let mut sent = Proposal::propose("alice".into(), q(1, 3));
+        sent.broadcast().unwrap();
+        assert!(matches!(
+            sent.expire(),
+            Err(ProposalError::WrongState { .. })
+        ));
+        assert_eq!(sent.state(), ProposalState::Sent);
         assert!(matches!(
             ready.expire(),
             Err(ProposalError::WrongState { .. })
         ));
-        let mut awaiting = Proposal::propose("alice".into(), q(2, 3));
-        awaiting.expire().unwrap();
-        assert_eq!(awaiting.state(), ProposalState::Expired);
     }
 
     /// #575: the one quorum rule, with the ordering the coordinator depends on.

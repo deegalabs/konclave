@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { CREATE_DEVICE_CAP, noMarginWarning, recommendedRule } from './create-rule'
 import { quorumIsPossible } from './dkg-ceremony'
 import { codeOf } from './source-scan'
+import { translateStatic, type TFn } from './i18n'
 
 // #839: with 5 of 5 on the create screen, the no-margin warning recommended "5 de 6", a rule
 // the screen cannot create (its device stepper stops at 5). What it recommends has to be a rule the
 // same screen can make, read from the same cap.
-const en = (_pt: string, e: string) => e
-const pt = (p: string) => p
+const en: TFn = (k, v) => translateStatic(k, v, 'en')
+const pt: TFn = (k, v) => translateStatic(k, v, 'pt-BR')
 
 describe('creating a vault: the no-margin warning only recommends a rule the screen can create', () => {
   it('at the device cap, it recommends one signature fewer, not one device more', () => {

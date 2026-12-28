@@ -2042,7 +2042,7 @@ describe('SigningMachine - a share that does not check out is left out, the cere
 // not taken, and a request the helper did not send does not replace the one in hand while a
 // ceremony is under way.
 describe('a signing request is the coordinator\'s', () => {
-  const otherPczt = () => new Uint8Array(readFileSync(new URL('../../konclave-wasm/tests/vectors/orchard_mainnet_two_spend.proven.pczt', import.meta.url)))
+  const otherPczt = () => new Uint8Array(readFileSync(new URL('../../konclave-wasm/tests/vectors/orchard_v5_two_spend.proven.pczt', import.meta.url)))
   const typeOf = (m: Wire) => { try { return (JSON.parse(m.data) as { type?: string }).type } catch { return undefined } }
   const otherSreq = (p: Uint8Array) => JSON.stringify({ type: 'sreq', msg: b64(pcztSighash(p)), pczt: b64(p) })
 

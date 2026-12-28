@@ -8,7 +8,9 @@ use std::process::ExitCode;
 
 use zeroize::Zeroizing;
 
-use orchestrator::send::{net_orchestrate_send_untracked, orchestrate_send, SendConfig, SpendPlan};
+use orchestrator::send::{
+    net_orchestrate_send_untracked, orchestrate_send_untracked, SendConfig, SpendPlan,
+};
 use orchestrator::server::{self, Config, LiveWallet};
 
 const DEFAULT_PORT: u16 = 4762;
@@ -366,7 +368,7 @@ fn run_sign_send(args: &[String]) -> Result<(), String> {
         .take(sc.threshold)
         .map(|m| m.name.clone())
         .collect();
-    let outcome = orchestrate_send(&sc, &plan, &approvers, dry_run)
+    let outcome = orchestrate_send_untracked(&sc, &plan, &approvers, dry_run)
         .map_err(|e| format!("ceremony/send: {e}"))?;
 
     eprintln!("signed sighash: {}", outcome.sighash);

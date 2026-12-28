@@ -10,7 +10,7 @@ import { PageHeader } from '../page'
 import { Identicon, seedForName } from '../avatar'
 import MembersPeek from '../MembersPeek'
 import { fmtZecExact, expiryLabel, fmtDate } from '../format'
-import { rankDesk, stampKey, lineKey, expiredByClock, type Band } from '../desk'
+import { rankDesk, stampKey, lineKey, expiredByClock, stateKeyOf, heldNoticeKey, heldLineKey, type Band } from '../desk'
 import { balanceParts, reservedZatOf } from '../balance-parts'
 import { estimatorOf, useFeeEstimate } from '../fee-estimate'
 import { participation } from '../participation'
@@ -37,8 +37,9 @@ import { useVaultSigner } from '../VaultSigner'
 import { SeatNotice } from '../SeatNotice'
 import { useLoading } from '../loading'
 import { isHistoryAnswer, nextBalanceView, type BalanceView } from '../useVaultBalance'
+import { confirmationsOf } from '../deposit-status'
 
-type Movimento = { date: string; title: string; by?: string; value: string; dir: 'out' | 'in'; movement: Movement }
+type Movimento = { date: string; title: string; by?: string; value: string; dir: 'out' | 'in'; movement: Movement; stateKey: string }
 
 // Locale helpers for the few neutral labels this screen renders outside the i18n table. `dl` reads
 // the persisted locale per access, so it re-resolves when the language toggles.
@@ -59,6 +60,7 @@ const QUEUE_ROWS = 3
 
 const STAMP_CLASS: Record<Band, string> = {
   sign: 'st-ready',
+  pending: 'st-pending',
   vote: '',
   wait: 'st-wait',
   voted: 'st-wait',
@@ -66,6 +68,7 @@ const STAMP_CLASS: Record<Band, string> = {
 
 const NOTE_KEY: Record<Band, string> = {
   sign: 'desk.noteSign',
+  pending: 'desk.notePending',
   vote: 'desk.noteVote',
   wait: 'desk.noteWait',
   voted: 'desk.noteVoted',
@@ -278,7 +281,8 @@ export default function Dashboard() {
   const lead = desk.items[0] ?? null
   const queue = desk.items.slice(1, 1 + QUEUE_ROWS)
   const open = desk.items.map((i) => i.p)
-  const leadExpiry = lead ? expiryLabel(lead.p.expiry_unix, t) : ''
+  // A held send has no clock: the label would say when the approval lapses, and the money may already be out.
+  const leadExpiry = lead && lead.band !== 'pending' ? expiryLabel(lead.p.expiry_unix, t) : ''
 
 
   // KPIs - all derived from real data (no fabrication). Reserved = funds committed by open
@@ -316,6 +320,7 @@ export default function Dashboard() {
           value: movement.out ? `−${fmtZecExact(p.value_zat / 1e8)}` : fmtZecExact(p.value_zat / 1e8),
           dir: 'out' as const,
           movement,
+          stateKey: stateKeyOf(p),
         }
       })
     : null
@@ -378,7 +383,7 @@ export default function Dashboard() {
 
   // USD estimate (opt-in). Only priceable when there is a real ZEC figure.
   const tip = hasBal ? balance!.chain_tip_height : undefined
-  const confs = tip && newestHeight ? Math.max(0, tip - newestHeight + 1) : null
+  const confs = confirmationsOf(tip, newestHeight)
   const balZecNum = hasBal ? parseZ(balance!.total_zec) : undefined
   const usdBal = usdOn ? zecToUsd(balZecNum, rate) : null
   const usdPaid = usdOn ? zecToUsd(paidZec, rate) : null
@@ -468,7 +473,7 @@ export default function Dashboard() {
           <section className="needyou act">
             <div className="req">
               <span className={'stamp ' + STAMP_CLASS[lead.band]}>{t(stampKey(lead.band, desk.personal))}</span>
-              <span className="desk-line">{t(lineKey(lead.band, desk.personal))}</span>
+              <span className="desk-line">{t(lead.band === 'pending' ? (heldLineKey(lead.p) ?? lineKey(lead.band, desk.personal)) : lineKey(lead.band, desk.personal))}</span>
               {lead.last && <span className="desk-last">{t('desk.last')}</span>}
               {desk.open > 1 && <span className="desk-count">{t('desk.openCount', { n: desk.open })}</span>}
             </div>
@@ -495,18 +500,23 @@ export default function Dashboard() {
                   </button>
                   <Link className="btn ghost" to="/proposal" state={{ id: lead.p.id }}>{t('desk.view')}</Link>
                 </>
+              ) : lead.band === 'pending' ? (
+                <>
+                  {/* Navigation only: the check itself is on the proposal, beside what it means. */}
+                  <Link className="btn" to="/proposal" state={{ id: lead.p.id }}>{t('proposal.checkNetwork')}</Link>
+                </>
               ) : lead.band === 'vote' && desk.personal ? (
                 <Link className="btn ok" to="/proposal" state={{ id: lead.p.id }}>{t('dashboard.reviewVote')}</Link>
               ) : (
                 <Link className="btn ghost" to="/proposal" state={{ id: lead.p.id }}>{t('desk.view')}</Link>
               )}
             </div>
-            <div className="note">{t(NOTE_KEY[lead.band])}</div>
+            <div className="note">{t(lead.band === 'pending' ? (heldNoticeKey(lead.p) ?? NOTE_KEY.pending) : NOTE_KEY[lead.band])}</div>
 
             {queue.length > 0 && (
               <div className="desk-queue">
                 {queue.map((it) => {
-                  const when = expiryLabel(it.p.expiry_unix, t)
+                  const when = it.band === 'pending' ? '' : expiryLabel(it.p.expiry_unix, t)
                   return (
                     <Link className="desk-row" key={it.p.id} to="/proposal" state={{ id: it.p.id }}>
                       <span className={'stamp ' + STAMP_CLASS[it.band]}>{t(stampKey(it.band, desk.personal))}</span>
@@ -596,7 +606,7 @@ export default function Dashboard() {
                           ? <span className="chip ok">{t('dashboard.confirmedAt', { height: m.movement.height })}</span>
                           : m.movement.chip === 'broadcast'
                             ? <span className="chip pend">{t('dashboard.broadcast')}</span>
-                            : <span className="chip">{t(`state.${m.movement.state}`)}</span>}</td>
+                            : <span className="chip">{t(m.stateKey)}</span>}</td>
                       </tr>
                     ))}
                   </tbody>

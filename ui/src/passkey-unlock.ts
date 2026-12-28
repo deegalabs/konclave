@@ -18,6 +18,7 @@
 import { loadPrfWrap } from './prf-store'
 import { openPrf, isPrfOpenDenial, type PrfOpenDenial } from './prf-wrap'
 import { setReadSecret } from './session'
+import { whileKept } from './vault-local'
 import { markVaultUnlocked } from './api'
 
 /**
@@ -34,6 +35,8 @@ export type PasskeyUnlock =
   | 'unlocked'
   /** No wrap on this device - the caller should not have offered the button. */
   | 'no-wrap'
+  /** The vault is no longer on this device: nothing was opened. */
+  | 'removed'
   /** It did not open, and WHICH of the four it was. The screen still shows one quiet sentence;
    *  this is what sits behind the "details" tap, because the device that fails is a phone and a
    *  phone has no console. */
@@ -56,6 +59,7 @@ export async function unlockWithPasskeyUsing(
 ): Promise<PasskeyUnlock> {
   const wrap = deps.loadPrfWrap(vaultId)
   if (!wrap) return 'no-wrap'
+  const here = whileKept(vaultId)
   const s = await deps.openPrf(auth, wrap, rpId, UNLOCK_TIMEOUT_MS)
   if (isPrfOpenDenial(s)) {
     // Logged as well as returned. The console is the right place when there IS one; the returned
@@ -66,6 +70,7 @@ export async function unlockWithPasskeyUsing(
     })
     return s
   }
+  if (!here()) return 'removed'
   deps.setReadSecret(vaultId, s)
   deps.markVaultUnlocked(vaultId)
   return 'unlocked'

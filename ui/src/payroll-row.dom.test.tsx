@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
 import { mockFeeEstimate } from './fee-estimate-mock'
+import { T1_MORE, U1 } from './test-addresses'
 
 const createPayroll = vi.hoisted(() => vi.fn())
 const health = vi.hoisted(() => vi.fn())
@@ -36,11 +37,11 @@ const { setSelectedVault } = await import('./api')
 const { draftKey } = await import('./payroll-draft')
 const DRAFT = draftKey('v')
 
-const A = 'u1' + 'a'.repeat(76)
-const B = 'u1' + 'b'.repeat(76)
-const C = 'u1' + 'c'.repeat(76)
-const T = 't1' + 'd'.repeat(33)
-const SAVED = 'u1' + 's'.repeat(76)
+const A = U1[0]
+const B = U1[1]
+const C = U1[2]
+const T = T1_MORE[0]
+const SAVED = U1[10]
 
 const mount = async () => {
   // A seeded draft is restored asynchronously (through the vault's own storage): wait for its rows.
@@ -214,8 +215,8 @@ describe('payroll: deleting a row keeps each row its own text', () => {
   })
 
   it('S12 lines copied from a previous payroll: retyping row 1 and deleting it leaves row 2 its own address', async () => {
-    const OLD1 = 'u1' + 'e'.repeat(76)
-    const OLD2 = 'u1' + 'f'.repeat(76)
+    const OLD1 = U1[4]
+    const OLD2 = U1[5]
     const past = { id: 'f1', vault_id: 'v', kind: 'payroll', state: 'sent', proposer: 'Alice', memo: 'March payroll', is_public: false,
       approvals: ['Alice', 'Bob'], refusals: [], approvals_count: 2, value_zat: 30_000_000, value_zec: '0.3', created_at: 1_760_000_000 }
     getLedger.mockResolvedValue([past])

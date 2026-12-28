@@ -2,12 +2,13 @@
 //! failure is explicit (never silent). Covers ZIP 317 fee estimation, memo/value
 //! rules, and payroll aggregation.
 //!
-//! Full Zcash address parsing (unified/Orchard vs Sapling vs transparent) requires
-//! the `zcash_address` crate and lives in the orchestration layer; here we keep a
-//! prefix heuristic only for the UX warning ("this destination is public"), clearly
-//! marked as non-authoritative.
+//! What a destination is comes from one place, `konclave_seal::destination::verdict` (#1187):
+//! [`destination`] is the bridge's gate on it and [`AddressKind`] its shape for the memo rule and the
+//! "this destination is public" warning. The only prefix rule left is the demo bridge's placeholder
+//! one, for strings that do not decode, when no wallet is configured.
 
 use crate::money::{MoneyError, Zatoshis};
+use konclave_seal::destination::{verdict, NetworkType, Refusal, Verdict};
 
 /// ZIP 317: marginal fee per logical action.
 pub const MARGINAL_FEE: u64 = 5_000;
@@ -54,31 +55,61 @@ impl From<MoneyError> for ValidationError {
     }
 }
 
-/// Heuristic address family, by encoding prefix. NON-AUTHORITATIVE: used only to
-/// drive the "this destination is public" warning. Real validation is done by the
-/// orchestration layer via `zcash_address`.
+/// What a destination is, for the memo rule and the "this destination is public" warning. It is read
+/// from the one verdict, `konclave_seal::destination::verdict` (#1187): this type never decides by
+/// itself whether a vault may pay an address; [`destination`] does, from the same verdict.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum AddressKind {
-    /// Unified address (`u1…`) - the shielded default; may carry an Orchard receiver.
+    /// A destination the vault pays shielded (an Orchard receiver, of any unified revision).
     Unified,
-    /// Legacy Sapling (`zs…`).
+    /// Legacy Sapling (`zs…`): valid, and refused by the verdict.
     Sapling,
-    /// Transparent (`t1…`/`t3…`) - PUBLIC; requires explicit confirmation.
+    /// Transparent receivers only - PUBLIC; requires explicit confirmation.
     Transparent,
-    /// Unrecognized prefix.
+    /// Not a destination this vault can name: undecodable, another network, TEX, Sprout, or no
+    /// receiver it reads.
     Unknown,
 }
 
+/// The bridge's one gate on a destination: the verdict, mapped to [`AddressKind`], or the named
+/// refusal. `placeholders` is for the demo bridge only (no wallet, so nothing can be paid): a string
+/// that does not decode is let through by its prefix (`u1alice`), so the mock desk can be filled.
+/// Every string that DOES decode gets the verdict, in demo mode too.
+pub fn destination(addr: &str, placeholders: bool) -> Result<AddressKind, Refusal> {
+    match verdict(addr, NetworkType::Main) {
+        Verdict::Shielded => Ok(AddressKind::Unified),
+        Verdict::Transparent => Ok(AddressKind::Transparent),
+        Verdict::Refused(Refusal::Malformed) if placeholders => match placeholder_kind(addr) {
+            AddressKind::Unknown => Err(Refusal::Malformed),
+            kind => Ok(kind),
+        },
+        Verdict::Refused(r) => Err(r),
+    }
+}
+
+/// The demo bridge's placeholder rule, by prefix. Reached only for a string that does not decode, and
+/// only from [`destination`] with `placeholders` set or from [`AddressKind::classify`].
+fn placeholder_kind(addr: &str) -> AddressKind {
+    if addr.starts_with("u1") {
+        AddressKind::Unified
+    } else if addr.starts_with("zs") {
+        AddressKind::Sapling
+    } else if addr.starts_with("t1") || addr.starts_with("t3") {
+        AddressKind::Transparent
+    } else {
+        AddressKind::Unknown
+    }
+}
+
 impl AddressKind {
+    /// The kind of a destination already stored or already gated, for its memo rule and its public
+    /// flag. Reads the verdict; a Sapling address stays `Sapling` (a memo is meaningful there) and an
+    /// undecodable demo placeholder is read by its prefix.
     pub fn classify(addr: &str) -> AddressKind {
-        if addr.starts_with("u1") {
-            AddressKind::Unified
-        } else if addr.starts_with("zs") {
-            AddressKind::Sapling
-        } else if addr.starts_with("t1") || addr.starts_with("t3") {
-            AddressKind::Transparent
-        } else {
-            AddressKind::Unknown
+        match destination(addr, true) {
+            Ok(kind) => kind,
+            Err(Refusal::SaplingOnly) => AddressKind::Sapling,
+            Err(_) => AddressKind::Unknown,
         }
     }
 

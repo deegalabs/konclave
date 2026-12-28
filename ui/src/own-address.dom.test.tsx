@@ -16,6 +16,9 @@ const PAYEE = 'u1' + 'd'.repeat(76)
 const rec = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('./wasm-ready', () => ({ ensureWasm: async () => {} }))
 vi.mock('./wasm-pkg/konclave_wasm.js', () => ({
+  // This file is about which receiver is the vault's, so the receivers are mocked by spelling; the
+  // verdict follows the same mock, every u1 here being a payable unified address (#1187).
+  destinationVerdict: (a: string) => (a.startsWith('u1') && a.length > 10 ? 'shielded' : 'invalid_address'),
   uaReceiver: (ua: string) => {
     if (!ua.startsWith('u1')) throw new Error('not a unified address')
     return ua[2] === 'b' ? 'a'.repeat(86) : ua[2]!.repeat(86)

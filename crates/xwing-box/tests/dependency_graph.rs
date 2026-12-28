@@ -345,3 +345,84 @@ fn the_hybrid_feature_adds_only_allowed_copies_to_the_module() {
         assert_eq!(added, expect, "{t}: the second copies the feature adds");
     }
 }
+
+/// Package names in the normal graph of `package` on the host, with `features` on.
+fn host_packages(package: &str, features: Option<&str>) -> BTreeSet<String> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let mut cmd = Command::new(cargo);
+    cmd.current_dir(workspace_root())
+        .args(["tree", "--locked", "-p", package, "-e", "normal"])
+        .args(["--prefix", "none", "--format", "{p}"]);
+    if let Some(f) = features {
+        cmd.args(["--features", f]);
+    }
+    let out = cmd.output().expect("cargo tree runs");
+    assert!(
+        out.status.success(),
+        "cargo tree -p {package} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.split(' ').next())
+        .map(str::to_string)
+        .collect()
+}
+
+fn workspace_members() -> BTreeSet<String> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let out = Command::new(cargo)
+        .current_dir(workspace_root())
+        .args([
+            "tree",
+            "--locked",
+            "--workspace",
+            "--depth",
+            "0",
+            "-e",
+            "normal",
+        ])
+        .args(["--prefix", "none", "--format", "{p}"])
+        .output()
+        .expect("cargo tree runs");
+    assert!(out.status.success(), "cargo tree --workspace failed");
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.split(' ').next())
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// `konclave-seal`'s `hybrid` feature is what links the box, and nothing turns it on: no product
+/// crate of the workspace reaches `xwing-box` in a default build, and `konclave-seal` itself does
+/// not without the feature. The `hybrid` feature of `konclave-wasm` is the module graph's own test.
+#[test]
+fn the_box_is_linked_only_when_the_hybrid_feature_is_asked_for() {
+    assert!(!host_packages("konclave-seal", None).contains("xwing-box"));
+    let on = host_packages("konclave-seal", Some("hybrid"));
+    assert!(on.contains("xwing-box") && on.contains("x-wing"));
+    assert!(host_packages("konclave-seal", Some("kat")).contains("xwing-box"));
+    // Every member of the workspace but the box and the seal crate, read from the workspace
+    // itself so a member added later (or the desktop shell) is not left out of a hand list.
+    let products = workspace_members();
+    for must in [
+        "konclave-wasm",
+        "orchestrator",
+        "helper-server",
+        "konclave-tauri",
+    ] {
+        assert!(products.contains(must), "the workspace lists {must}");
+    }
+    for product in products
+        .iter()
+        .filter(|p| !matches!(p.as_str(), "xwing-box" | "konclave-seal"))
+    {
+        let g = host_packages(product, None);
+        for pq in ["xwing-box", "x-wing", "ml-kem"] {
+            assert!(!g.contains(pq), "{product} links {pq} in a default build");
+        }
+    }
+}

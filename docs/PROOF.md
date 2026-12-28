@@ -6,11 +6,12 @@ plainly what on-chain data can and cannot prove, so nothing here is overclaimed.
 
 ## What the proof shows
 
-Konclave claims 25 real Zcash **mainnet** transactions, one for each row of the table below.
+Konclave claims 26 real Zcash **mainnet** transactions, one for each row of the table below.
 The table is the record. Every other count in this repository is a description of it.
 
 Each row below is a **first for Konclave**: the first time Konclave proved one capability on the
-live network. None of the rows claims to be the first on Zcash.
+live network. The NU8 row is the one exception: it is the first payment after NU8 that this table
+lists, not the first one made, and the row says so. None of the rows claims to be the first on Zcash.
 It is not a log of every send. The vaults have made more transactions than this, and the ones
 that only repeat a capability already listed are deliberately left out - a row here is meant to
 be a claim you can check, not evidence of volume.
@@ -42,6 +43,7 @@ be a claim you can check, not evidence of volume.
 | **First send in production after NU7 that we recorded** (NU7 activated at block 3,543,405; this one is 16 blocks later): a shielded payment from a vault its operator describes as 2-of-2, approved and signed on two devices in the production web app v0.16.0 and built by the production coordinator at commit `aa778cd`. What the chain shows was read from it, not assumed: a v6 transaction under consensus branch `0x77190ad9`, through lightwalletd (zec.rocks, `GetTransaction`) and `zcash-devtool inspect` (V6 / Nu7), with a fee of 0.00015 ZEC on the explorer. The chain cannot show the 2-of-2 shape, the two devices, nor which build made it: that rests on the commit the coordinator reports, the version the web app shows and the operator, not on the block. It is the first such send we recorded, not one checked to be the first Konclave payment after NU7 across every vault. | `b232f20c07e917c2c1fee67a31c5c06d72e30719b05cce6fe4ee0889f7ea341c` | 3,543,421 |
 | **A private payroll of two lines on the coordinator code released as v0.17.0, on staging**: two payroll lines, both to the same address, in one v6 transaction, from a staging vault its operator describes as 2-of-2, built by the staging coordinator at commit `17bef799` (the coordinator code released as v0.17.0), with a fee of 0.00015 ZEC. Staging is a separate deployment that runs on mainnet, so this is a real mainnet transaction, but the production coordinator did not make it. The chain shows a shielded v6 transaction and cannot show that it pays two lines, the 2-of-2 shape, nor which coordinator built it: that rests on the commit the staging coordinator reports and on the operator, not on the block. | `3d60747c059dc966e86be3c1f71fd5e43304d920d5a8b1b7473cfdee4426167d` | 3,544,485 |
 | **First production payment at the lower ZIP 2009 fee**: 1,000 zatoshis per logical action instead of 5,000, read from the chain as a v6 transaction with two Ironwood actions and nothing transparent, paying 0.00002 ZEC (ZIP 317: 1,000 times the larger of 2 grace actions and 2 logical actions), mined 637 blocks after block 3,590,000, the height from which ZIP 2009 says wallets should switch. A shielded payment from a vault its operator describes as 2-of-2, approved and signed on two devices in the production web app v0.21.0 and built by the production coordinator at commit `e5e581ee`, about 45 minutes after the operator set that coordinator to use each vault's own fee permission instead of 5,000 for every vault. The chain shows the fee and the two actions and cannot show the 2-of-2 shape, the two devices, which coordinator built it, nor when its fee setting changed: that rests on the commit the coordinator reports, the version the web app shows and the operator, not on the block. | `7ac245adabb92482300e0322488dd864230e143297380e8bbb387bdfd5b5c7a9` | 3,590,637 |
+| **A production payment after the NU8 upgrade** (NU8 activated at block 3,685,000; this one is 2,557 blocks later): a shielded payment from a vault its operator describes as 2-of-3, signed, by the operator's account, in the browser by two members, and built by the production coordinator at commit `2b2082c1` (the v0.27.2 code). What the chain shows was read from it, not assumed: a v6 transaction under the NU8 consensus branch `0x42e13092` (the raw header, and `zcash-devtool inspect`: V6 / Nu8), with two Ironwood actions, nothing transparent and a fee of 0.00002 ZEC. The chain cannot show the 2-of-3 shape, the two signatures from the browser, nor which coordinator built it: that rests on the commit the coordinator reports and on the operator, not on the block. This is not the first production payment after NU8: by the operator's account, at least one other was mined earlier the same day (`92be74ee80bfc1fc70e54b89827ad8327098f00a1866aed59d5007e6b82717d9`, block 3,686,170), and it has no row here. | `30ca322cde7db015a0cc9ffd751b5019a57b132e8efe569780d7deac544b61bf` | 3,687,557 |
 
 The verifier queries independent public explorers and confirms each transaction
 exists and is mined on mainnet, reporting the block height, confirmations, and
@@ -120,9 +122,9 @@ the way each vault's key was made:
   never whole on any machine. One is the dedicated DKG-vault send `aab00f90…`, whose 2-of-3
   group key was produced by a live DKG ceremony among three participants with the
   command-line tools, then funded and spent by a FROST ceremony. The rest are the sends from
-  `3022420a…` onward, from vaults created in the browser. Ten of those rows (`ef80a181…`,
+  `3022420a…` onward, from vaults created in the browser. Twelve of those rows (`ef80a181…`,
   `3fa08dce…`, `47e4e5dd…`, `7d6b3dec…`, `075ecfe9…`, `1c53fe50…`, `ac696b9f…`, `8d198b01…`,
-  `b232f20c…`, `3d60747c…`) do not name the key origin in the
+  `b232f20c…`, `3d60747c…`, `7ac245ad…`, `30ca322c…`) do not name the key origin in the
   table: they were made through the web app, which creates a vault by DKG and in no other
   way;
 - the signature was assembled by a FROST ceremony among members of the vault (the first seven

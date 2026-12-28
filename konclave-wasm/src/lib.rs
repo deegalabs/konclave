@@ -4587,43 +4587,29 @@ pub mod pczt_bridge {
     /// Errors rather than guessing: an address with no Orchard receiver (a bare Sapling or
     /// transparent one) cannot be paid by a shielded vault spend, and returning something for it
     /// would let the gate "match" a destination the vault can never actually reach.
+    ///
+    /// The decode is the seal's (`konclave_seal::destination::orchard_receiver`), the one the screen
+    /// and the coordinator read too (#1187): any unified revision, unknown items ignored.
     pub fn ua_receiver(ua: &str) -> Result<String, String> {
-        use zcash_address::unified::{Container, Receiver};
-        use zcash_address::{unified, ConversionError, TryFromAddress, ZcashAddress};
-
-        /// Carries out the ONE thing wanted: the Orchard receiver's raw bytes. Every other address
-        /// kind is refused, so a Sapling or transparent destination cannot silently decode to
-        /// nothing and be read as "matches".
-        struct OrchardOnly([u8; 43]);
-        impl TryFromAddress for OrchardOnly {
-            type Error = String;
-            fn try_from_unified(
-                _: zcash_protocol::consensus::NetworkType,
-                ua: unified::Address,
-            ) -> Result<Self, ConversionError<Self::Error>> {
-                ua.items()
-                    .into_iter()
-                    .find_map(|r| match r {
-                        Receiver::Orchard(bytes) => Some(OrchardOnly(bytes)),
-                        _ => None,
-                    })
-                    .ok_or_else(|| {
-                        ConversionError::User(
-                            "this unified address has no Orchard receiver, so a shielded vault \
-                             spend cannot pay it"
-                                .into(),
-                        )
-                    })
-            }
-        }
-
-        let addr = ZcashAddress::try_from_encoded(ua.trim())
-            .map_err(|e| format!("not a Zcash address: {e}"))?;
         // This build signs for mainnet.
-        let OrchardOnly(bytes) = addr
-            .convert_if_network::<OrchardOnly>(zcash_protocol::consensus::NetworkType::Main)
-            .map_err(|e| format!("no Orchard receiver on this network: {e}"))?;
-        Ok(hex::encode(bytes))
+        konclave_seal::destination::orchard_receiver(
+            ua,
+            zcash_protocol::consensus::NetworkType::Main,
+        )
+        .map(hex::encode)
+    }
+
+    /// The one verdict on a destination, as the code the screen reads (#1187): `shielded`,
+    /// `transparent`, or the refusal's stable code (`invalid_address`, `wrong_network`,
+    /// `sapling_destination`, `no_orchard_receiver`, `tex_address`, `sprout_destination`,
+    /// `unsupported_address`), the same codes the coordinator answers with. Mainnet, as this build signs.
+    pub fn destination_code(address: &str) -> &'static str {
+        use konclave_seal::destination::{verdict, Verdict};
+        match verdict(address, zcash_protocol::consensus::NetworkType::Main) {
+            Verdict::Shielded => "shielded",
+            Verdict::Transparent => "transparent",
+            Verdict::Refused(r) => r.code(),
+        }
     }
 
     /// Apply external redpallas signatures to the given Orchard spend action indices and return the
@@ -4853,16 +4839,17 @@ pub mod pczt_bridge {
         const IW_PUBLISHED: &[u8] =
             include_bytes!("../tests/vectors/ironwood_single_spend.published.pczt");
         const OR_PROVEN: &[u8] =
-            include_bytes!("../tests/vectors/orchard_mainnet_two_spend.proven.pczt");
-        // The vault key each vector was built for, as literals. OR_PROVEN is the evidence vault's
-        // group key (docs/HISTORY.md, Phase 5); the Ironwood one records no vault and was computed
-        // once, offline. Neither is read from the PCZT under test.
+            include_bytes!("../tests/vectors/orchard_v5_two_spend.proven.pczt");
+        // The vault key each vector was built for, as literals. OR_PROVEN is made for the key of
+        // seed 41 (`orchestrator/tests/seeded_orchard_vectors.rs`, which checks the same literal);
+        // the Ironwood one records no vault and was computed once, offline. Neither is read from
+        // the PCZT under test.
         const IW_AK: [u8; 32] =
             hex_literal("0a05787d30adc74909647d026a9034bf86399363ba230189cd187869d2935e1b");
         const OR_AK: [u8; 32] =
-            hex_literal("a25c53f7bf9a6f68b8b105503b23e6e22dd4033b00f5f9e6bb35b4bcd709a73a");
+            hex_literal("85a30d8d8e17df32724d45f20be9e1e888d7d813e244dd1539b3ae385f65162f");
         const OR_PUBLISHED: &[u8] =
-            include_bytes!("../tests/vectors/orchard_mainnet_two_spend.published.pczt");
+            include_bytes!("../tests/vectors/orchard_v5_two_spend.published.pczt");
 
         #[test]
         fn a_device_reads_the_published_copy_exactly_as_it_reads_the_full_pczt() {
@@ -5271,6 +5258,26 @@ pub mod pczt_bridge {
         }
 
         #[test]
+        fn destination_code_is_the_seals_verdict() {
+            // One reader (#1187): a TEX address is refused by name, not as transparent and not as
+            // invalid, and the codes are the coordinator's.
+            assert_eq!(
+                destination_code("tex1s2rt77ggv6q989lr49rkgzmh5slsksa9khdgte"),
+                "tex_address"
+            );
+            assert_eq!(
+                destination_code("t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs"),
+                "transparent"
+            );
+            assert_eq!(destination_code("not an address"), "invalid_address");
+            assert_eq!(destination_code(""), "invalid_address");
+            assert_eq!(
+                destination_code("zu1hy9eg8r42mygq28gh74ychuzdlh3nt99rnvtyz0c5frj86uqnvk6h7wxss28ygq2jllp6xu4ejzgzejnus6c6rys79z24z9xwg7qyw83"),
+                "shielded"
+            );
+        }
+
+        #[test]
         fn ua_receiver_refuses_what_a_shielded_vault_cannot_pay() {
             // Refusing is the safe answer. An address with no Orchard receiver cannot be paid by a
             // vault spend at all, so decoding it to anything would let the gate "match" a
@@ -5299,7 +5306,7 @@ pub mod pczt_bridge {
                 let elsewhere = written_for(main, other);
                 assert_ne!(elsewhere, main);
                 let e = ua_receiver(&elsewhere).unwrap_err();
-                assert!(e.starts_with("no Orchard receiver on this network"), "{e}");
+                assert!(e.starts_with("this address is for another network"), "{e}");
             }
         }
 
@@ -7033,15 +7040,11 @@ pub mod pczt_bridge {
         fn every_payment_opens_with_the_vault_key() {
             // Each output of a payment opens with the vault's own key. The second fixture is the
             // first with one output written so that it does not.
-            let fvk = fvk_in(OR_MAINNET_TWO);
+            let fvk = fvk_in(OR_V5_TWO);
             let read =
                 |pczt: &[u8]| read_payment_with(&MAINNET, pczt, FIXTURE_CLOCK, None, Some(&fvk));
-            assert!(
-                read(OR_MAINNET_TWO).is_ok(),
-                "{:?}",
-                read(OR_MAINNET_TWO).err()
-            );
-            let other = include_bytes!("../tests/vectors/orchard_mainnet_two_spend.other_a.pczt");
+            assert!(read(OR_V5_TWO).is_ok(), "{:?}", read(OR_V5_TWO).err());
+            let other = include_bytes!("../tests/vectors/orchard_v5_two_spend.other_a.pczt");
             let e = read(other).unwrap_err();
             assert!(e.starts_with("[undecryptable]"), "{e}");
             // A reading that signs nothing holds no key and asks nothing more.
@@ -7070,17 +7073,20 @@ pub mod pczt_bridge {
         }
 
         // Honest shapes beyond the one Ironwood fixture, so the checks above are also shown NOT to
-        // refuse what a real builder makes. The two Orchard sends are real mainnet PCZTs (pczt v1,
-        // V5, `dkg_single_spend` and `evidence_two_spend` before their rename), retired in 1d4eb42
-        // when the browser moved to the Ironwood pin and brought back for this: they are the only Orchard
-        // pool, note version 2, shapes in the repo. The third is the Zcash Foundation's own
+        // refuse what a real builder makes. The two Orchard sends are seeded v5 vectors (pczt v1,
+        // V5, proven, built by the roles a wallet runs, by
+        // `orchestrator/tests/seeded_orchard_vectors.rs`, and rebuilt byte for byte by it with
+        // `--ignored regenerate`; NOTES.md in the vector folder says the same): they are the
+        // only Orchard pool, note version 2, shapes in the repo. Their keys are literals here
+        // (`OR_AK`), and that generator checks the same literals,
+        // so a change of seed there fails in both places. The third is the Zcash Foundation's own
         // `zcash-sign` test fixture (frost-tools 06c0dbd, `zcash-sign/tests/fixtures/ironwood_v6.pczt`,
         // MIT/Apache like this repo): an Ironwood send whose change is split into four outputs, so
         // five outputs pay and the padding bound has to allow every one of them.
-        const OR_MAINNET_DKG: &[u8] =
-            include_bytes!("../tests/vectors/orchard_mainnet_dkg_single_spend.proven.pczt");
-        const OR_MAINNET_TWO: &[u8] =
-            include_bytes!("../tests/vectors/orchard_mainnet_two_spend.proven.pczt");
+        const OR_V5_SINGLE: &[u8] =
+            include_bytes!("../tests/vectors/orchard_v5_single_spend.proven.pczt");
+        const OR_V5_TWO: &[u8] =
+            include_bytes!("../tests/vectors/orchard_v5_two_spend.proven.pczt");
         // The Foundation's `zcash-sign` output, with one change: the label of the payment output was
         // written again as the mainnet spelling of the same receiver (four bytes shorter). It is not
         // byte for byte what that tool wrote.
@@ -7088,9 +7094,9 @@ pub mod pczt_bridge {
             include_bytes!("../tests/vectors/zf_zcash_sign_ironwood_v6.pczt");
 
         #[test]
-        fn real_mainnet_orchard_sends_read_with_their_fee_and_memos() {
-            for pczt in [OR_MAINNET_DKG, OR_MAINNET_TWO] {
-                let p = read_payment(pczt).expect("an honest mainnet Orchard send reads");
+        fn seeded_orchard_v5_sends_read_with_their_fee_and_memos() {
+            for pczt in [OR_V5_SINGLE, OR_V5_TWO] {
+                let p = read_payment(pczt).expect("an honest Orchard v5 send reads");
                 assert_eq!(p.fee_zat, 10_000, "2 actions at 5000");
                 assert_eq!(p.actions, 2);
                 let paying: Vec<_> = p
@@ -7262,7 +7268,7 @@ pub mod pczt_bridge {
         fn the_shape_counts_spends_to_sign_apart_from_actions() {
             // A fixture where the vault signs fewer spends than the bundle has actions: the bound
             // is computed from the spends that await a signature, not from the action count.
-            let pczt = Pczt::parse(OR_MAINNET_DKG).unwrap();
+            let pczt = Pczt::parse(OR_V5_SINGLE).unwrap();
             let (_, s, _) = with_bundle(&pczt, false, |b| {
                 read_bundle(
                     false,
@@ -7270,7 +7276,7 @@ pub mod pczt_bridge {
                     fee_of(&pczt, false)?,
                     5,
                     None,
-                    konclave_seal::spends::SpendKey::Vault(&fvk_in(OR_MAINNET_DKG)),
+                    konclave_seal::spends::SpendKey::Vault(&fvk_in(OR_V5_SINGLE)),
                 )
             })
             .unwrap();
@@ -7279,7 +7285,7 @@ pub mod pczt_bridge {
             // nothing; a reading that signs cannot check a spend with no value, with a key or
             // without one, so it refuses it.
             let pczt = Pczt::parse(ZF_IW_SPLIT_CHANGE).unwrap();
-            let fvk = fvk_in(OR_MAINNET_DKG);
+            let fvk = fvk_in(OR_V5_SINGLE);
             for (key, code) in [
                 (konclave_seal::spends::SpendKey::Absent, "[viewingkey]"),
                 (konclave_seal::spends::SpendKey::Vault(&fvk), "[commitment]"),
@@ -8606,6 +8612,13 @@ mod js_pczt {
     #[wasm_bindgen(js_name = uaReceiver)]
     pub fn ua_receiver(ua: &str) -> Result<String, JsValue> {
         pczt_bridge::ua_receiver(ua).map_err(je)
+    }
+
+    /// What the vault can do with a destination: `shielded`, `transparent`, or the refusal's code.
+    /// The screen's only reader of an address (#1187); see `pczt_bridge::destination_code`.
+    #[wasm_bindgen(js_name = destinationVerdict)]
+    pub fn destination_verdict(address: &str) -> String {
+        pczt_bridge::destination_code(address).to_string()
     }
 
     /// A JSON string literal. A memo is free text a member typed, so unlike the addresses and hex

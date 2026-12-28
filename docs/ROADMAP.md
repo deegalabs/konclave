@@ -5,10 +5,38 @@
 
 ---
 
+## Status - 2026-12-15 (v0.27.0)
+
+This file is the strategic history of the build. **The live roadmap is the one the app shows**
+(`ui/src/docs/roadmap.ts`, the Roadmap page of the in-app docs): the steps in order, each pointing
+at its GitHub issues, with their states read from GitHub by `scripts/roadmap-sync.mjs`. The sections
+below are kept as written at their dates.
+
+What shipped after 0.23.0 (the coordinator runs the v0.27.1 commit `0fe26198` since 2026-12-15 and the
+relay the v0.27.0 commit `f063376f` since 2026-12-14, recorded in `engine/versions.lock`; the web app
+runs v0.27.1, deployed from its merge commit `529412a7` on 2026-12-16; each release's entries are in `CHANGELOG.md` and `ui/CHANGELOG.md`):
+
+- **0.24.0 and 0.25.0 (2026-11-23, 2026-11-25):** stricter shared server code and a stricter rule for
+  the actions members sign; the device bounds the actions a payment may carry to what its spends and
+  outputs need, and the saved-key check reads the vault's whole public package.
+- **0.26.0 (2026-11-30):** fixes to the signing room, to a device's record of what it signed, and to
+  how a backup file is read, and to what a device checks in a payment before it signs (the release
+  notes give each one with the dates it was open).
+- **0.27.0 (2026-12-14):** further checks before a restore relies on a backup; the browser signer
+  wipes its own signing nonces and DKG secrets, as a best effort (the release notes say what it does
+  not reach); the fee estimate counts a payment from one note as
+  two actions (#918); a device whose seat did not register says so, with a Try again (#588); and
+  fixes to the local bridge and to how the coordinator chooses among light-client servers.
+
+What is next is unchanged: our own defects (#577, #567, #605), and, at the same time, measuring and
+designing the move of the viewing key off the coordinator (#516). A plan, not a promise.
+
+---
+
 ## Status - 2026-08-19 (post-hackathon)
 
 The core runs end to end (payment + payroll: propose -> validate -> approve/refuse -> sign with
-FROST -> account) and is **proven on mainnet** (25 verifiable mainnet txids as of 2026-11-19, see
+FROST -> account) and is **proven on mainnet** (26 verifiable mainnet txids as of 2026-12-22, see
 `docs/PROOF.md`; this line said 12, which was the count on 2026-08-26, when it was last edited).
 This cycle's work:
 
@@ -63,9 +91,9 @@ This cycle's work:
 - **Onboarding + UX polish:** the 3-door onboarding redesign, a passphrase strength meter +
   generator, vault export/import, the recipient combobox, and the PWA update prompt + version badge.
 
-> **Network:** mainnet is now **NU6.3 "Ironwood"** (activated 2026-07-28, block 3,428,143), live
-> and safe. Historical phase text below that reads "NU6.2" describes the state at that phase; the
-> current consensus target is NU6.3.
+> **Network:** mainnet is now **NU8** (activated 2026-12-17, block 3,685,000). Historical phase text
+> below that reads "NU6.2" or "NU6.3" describes the state at that phase; the current consensus
+> target is NU8.
 
 ## Shipped since (2026-08-30) - the #388 privacy stack
 
@@ -222,7 +250,7 @@ slice slips, Phase 6 is the escape valve, never the core.
 > fingerprint (#67/#68, ADR-0007). Open security follow-up: H2 (seal the SignRequest, #63).
 
 The core crypto is proven (real FROST over Orchard and Ironwood,
-**25 verifiable mainnet txids** as of 2026-11-19, listed in `docs/PROOF.md`, incl. a
+**26 verifiable mainnet txids** as of 2026-12-22, listed in `docs/PROOF.md`, incl. a
 DKG-vault send, a private multi-output payroll, and - on NU6.3 activation day - an
 Orchard→Ironwood migration plus the first **Ironwood-pool spend** (both V6/NU6.3, FROST 2-of-3),
 and browser-side signing of a real **Ironwood** spend (the eighth txid, `3022420a…`, a V6/NU6.3

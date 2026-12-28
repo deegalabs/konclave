@@ -13,6 +13,7 @@ import { startVisiblePoll } from './usePoll'
 import type { TFn } from './i18n'
 import { epochMessage, humanError, netState, tooLargeText } from './api'
 import { interpolate } from './i18n'
+import { destinationExpiredText } from './destination-expired'
 import { en } from './i18n/en'
 import { ptBR } from './i18n/pt-BR'
 
@@ -89,7 +90,8 @@ export type PanelStep =
 /** A step the panel shows: every one but `resolve`, which asks the record first. */
 export type ShownStep = Exclude<PanelStep, { do: 'resolve' }>
 
-export function panelStep(end: ReplyEnd, t: TFn): PanelStep {
+/** `lines`: how many lines the request had (0 for a payment), so a refusal names only one of them. */
+export function panelStep(end: ReplyEnd, t: TFn, lines: number): PanelStep {
   switch (end.kind) {
     case 'sent': return { do: 'sent', txid: end.txid }
     case 'resolve': return { do: 'resolve' }
@@ -107,6 +109,9 @@ export function panelStep(end: ReplyEnd, t: TFn): PanelStep {
   }
   // #821: too large to sign. Nothing was published, so it ends as a failure, worded from the counts.
   if (end.tooLarge) return { do: 'fail', text: tooLargeText(t, end.tooLarge), raw: end.raw }
+  // #1053: an address that expired after the approval. Nothing was published; a new proposal with a
+  // current address is the way on, which the words say.
+  if (end.expired) return { do: 'fail', text: destinationExpiredText(t, end.expired, lines), raw: end.raw }
   // Through humanError, so the money path never shows a binary path and a Rust struct.
   return { do: 'fail', text: humanError(t, end.raw), raw: end.raw }
 }
@@ -166,7 +171,7 @@ export function stepResult(step: ShownStep): PanelResult {
 /** What `/net` says for a send's ending, in both languages, and whether it stops there (`stop`: the
  *  send went nowhere, so the list is not reloaded). Only a send that went nowhere is "failed"; one
  *  that may be on the network, or that another device sent, never is (#280). */
-export function netReplyText(end: ReplyEnd): { pt: string; en: string; stop: boolean } {
+export function netReplyText(end: ReplyEnd, lines: number): { pt: string; en: string; stop: boolean } {
   if (end.kind === 'sent') return { pt: `Transmitido. txid: ${end.txid}`, en: `Broadcast. txid: ${end.txid}`, stop: false }
   if (end.kind === 'held') {
     const tx = end.txid ? ` (txid ${end.txid})` : ''
@@ -206,6 +211,11 @@ export function netReplyText(end: ReplyEnd): { pt: string; en: string; stop: boo
     const tl = end.tooLarge
     const from = (d: Record<string, string>): TFn => (k, vars) => interpolate(d[k] ?? k, vars)
     return { pt: tooLargeText(from(ptBR), tl), en: tooLargeText(from(en), tl), stop: true }
+  }
+  if (end.why === 'error' && end.expired) {
+    const e = end.expired
+    const from = (d: Record<string, string>): TFn => (k, vars) => interpolate(d[k] ?? k, vars)
+    return { pt: destinationExpiredText(from(ptBR), e, lines), en: destinationExpiredText(from(en), e, lines), stop: true }
   }
   const raw = end.why === 'not-sendable' ? `${end.raw} (${end.state})` : end.raw
   return { pt: `Falha ao executar: ${raw}`, en: `Execute failed: ${raw}`, stop: true }

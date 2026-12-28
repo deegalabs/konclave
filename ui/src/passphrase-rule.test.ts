@@ -185,9 +185,10 @@ describe('every path that seals under a NEW passphrase goes through it', () => {
       expect(check, name).toBeLessThan(body.indexOf('deriveKey('))
     }
     expect(/function exportVault[\s\S]*?await loadVault\(id, passphrase\)[\s\S]*?deriveKey\(passphrase, salt, PBKDF2_ITERS\)/.test(src)).toBe(true)
-    expect(/function importVault[\s\S]*?decodeV2\(bundle, passphrase\)[\s\S]*?deriveKey\(passphrase, salt, PBKDF2_ITERS\)/.test(src)).toBe(true)
+    expect(/function importVault[\s\S]*?decodeExport\(bundle, passphrase\)[\s\S]*?deriveKey\(passphrase, salt, PBKDF2_ITERS\)/.test(src)).toBe(true)
     // An alias of the count would hide a writer from the list above.
-    expect(src.match(/\bPBKDF2_ITERS\b/g)!.length).toBe(13)
+    // 14 since #584: `decodeVaultExport` compares a backup's count with it (a read, not a sealing).
+    expect(src.match(/\bPBKDF2_ITERS\b/g)!.length).toBe(14)
   })
 
   it('no screen keeps its own length check', () => {

@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import init from './wasm-pkg/konclave_wasm.js'
 import { OwnerSigning } from './owner-signing'
 import { ARM_TTL_MS } from './signing-gate'
@@ -263,6 +263,47 @@ describe('the owner signing on this device', () => {
     o.give('p1', Date.now())
     expect(await o.claim('v1', 'p1', B, ALIVE, 'K')).toBe('second')
     expect(o.lastSecond?.sameOutputs, 'under its own proposal it is not the bridge').toBe(false)
+  })
+})
+
+describe('the approval is read again after the record', () => {
+  async function endingDuring(during: (o: OwnerSigning, clock: { now: number }) => void) {
+    const clock = { now: 1_000_000 }
+    const o = new OwnerSigning(memory(), () => clock.now)
+    o.give('p1', clock.now)
+    expect(await o.claim('v1', 'p1', A, ALIVE)).toBe('ok')
+    const subtle = globalThis.crypto.subtle
+    const real = subtle.digest.bind(subtle)
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    let calls = 0
+    const spy = vi.spyOn(subtle, 'digest').mockImplementation(async (alg, data) => { calls++; await gate; return real(alg, data) })
+    try {
+      const recording = o.record(A, ALIVE, NU8)
+      recording.catch(() => {})
+      for (let i = 0; i < 50 && calls === 0; i++) await Promise.resolve()
+      expect(calls, 'the record has started').toBe(1)
+      during(o, clock)
+      release()
+      return await recording.then(() => 'recorded', (e: unknown) => String(e))
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  it.each<[string, (o: OwnerSigning, clock: { now: number }) => void]>([
+    ['withdrawn', (o) => o.withdraw()],
+    ['past its window, the timer never ran', (_o, c) => { c.now += ARM_TTL_MS + 1 }],
+    ['the clock stepped back before the signature', (_o, c) => { c.now -= 1 }],
+    ['withdrawn and given again for the same payment', (o, c) => { o.withdraw(); o.give('p1', c.now) }],
+    ['moved to another payment', (o) => o.open('p2')],
+    ['given for another payment', (o, c) => o.give('p2', c.now)],
+  ])('%s: the record refuses when it comes back', async (_name, during) => {
+    expect(await endingDuring(during)).toContain('[withdrawn]')
+  })
+
+  it('a new click on the same payment, with no withdrawal, keeps it', async () => {
+    expect(await endingDuring((o, c) => o.give('p1', c.now))).toBe('recorded')
   })
 })
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { shortAddr, classifyAddress, errorCode, humanError, netState, mapNetProposal } from './api'
 import type { Proposal as NetProposal } from './helper'
+import { SAPLING, T1, T3, TEX, U1, ZU_ORCHARD } from './test-addresses'
 import type { TFn } from './i18n'
 
 // Fake translator: returns the key so we can assert which message humanError picked.
@@ -16,13 +17,19 @@ describe('shortAddr', () => {
   })
 })
 
-describe('classifyAddress (mirrors the backend prefix heuristic)', () => {
-  it('classifies by prefix', () => {
-    expect(classifyAddress('u1abc')).toBe('unified')
-    expect(classifyAddress('zs1abc')).toBe('sapling')
-    expect(classifyAddress('t1abc')).toBe('transparent')
-    expect(classifyAddress('t3abc')).toBe('transparent')
+describe('classifyAddress (the seal\'s verdict, #1187)', () => {
+  it('classifies by what the address decodes to, not by its first characters', () => {
+    expect(classifyAddress(U1[0])).toBe('unified')
+    expect(classifyAddress(ZU_ORCHARD)).toBe('unified')
+    expect(classifyAddress(SAPLING)).toBe('sapling')
+    expect(classifyAddress(T1)).toBe('transparent')
+    expect(classifyAddress(T3)).toBe('transparent')
+    expect(classifyAddress(TEX)).toBe('refused')
     expect(classifyAddress('nope')).toBe('unknown')
+    // The old prefix reader called these unified, sapling and transparent; none of them decodes.
+    expect(classifyAddress('u1abc')).toBe('unknown')
+    expect(classifyAddress('zs1abc')).toBe('unknown')
+    expect(classifyAddress('t1abc')).toBe('unknown')
   })
 })
 
@@ -61,7 +68,7 @@ describe('NET adapter (helper proposal -> PWA proposal)', () => {
       id: 'p1',
       vault_id: 'v1',
       kind: 'payment',
-      to: 'u1recipient',
+      to: U1[0],
       amount_zat: 5_000_000,
       memo: null,
       proposer: 'Alice',
@@ -85,7 +92,7 @@ describe('NET adapter (helper proposal -> PWA proposal)', () => {
     expect(p.kind).toBe('payment')
     expect(p.state).toBe('awaiting') // pending -> awaiting
     expect(p.value_zat).toBe(5_000_000)
-    expect(p.to_address).toBe('u1recipient')
+    expect(p.to_address).toBe(U1[0])
     expect(p.is_public).toBe(false) // unified address is shielded
     expect(p.memo).toBeUndefined() // null -> undefined
     expect(p.approvals_count).toBe(1)
@@ -111,7 +118,7 @@ describe('NET adapter (helper proposal -> PWA proposal)', () => {
   // recorded unsigned before the vault required signatures: two names, one approval that counts.
   it('takes the approval count from the coordinator, not from the names it recorded', () => {
     const hp: NetProposal = {
-      id: 'p3', vault_id: 'v1', kind: 'payment', to: 'u1recipient', amount_zat: 1000, memo: null,
+      id: 'p3', vault_id: 'v1', kind: 'payment', to: U1[0], amount_zat: 1000, memo: null,
       proposer: 'Alice', state: 'pending', approvals: ['Bob', 'Alice'], refusals: [],
       approvals_counted: 1,
       stances: [

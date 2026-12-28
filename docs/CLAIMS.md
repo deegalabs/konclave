@@ -32,8 +32,8 @@ all documents:
    - `trusted-dealer` - a dealer briefly held the whole key at setup, then split it.
 
 ## Mainnet transactions (authoritative attribution)
-As of 2026-11-19, 25 verifiable mainnet txids, which is the number of rows in the table of
-`docs/PROOF.md`. **Nineteen** are from real DKG vaults (one CLI DKG-vault send and eighteen
+As of 2026-12-22, 26 verifiable mainnet txids, which is the number of rows in the table of
+`docs/PROOF.md`. **Twenty** are from real DKG vaults (one CLI DKG-vault send and nineteen
 browser-signed sends from vaults created in the browser); the other **six** are trusted-dealer.
 
 This section said fifteen until 2026-09-29, and the table below stopped at fifteen rows, while the
@@ -69,19 +69,20 @@ the record has no row in the table below.
 | First send in production after NU7 that we recorded, coordinator aa778cd (`b232f20c…`) | proven on-chain | **DKG** (browser) |
 | A private payroll of two lines on the v0.17.0 coordinator code, staging 17bef799 (`3d60747c…`) | proven on-chain | **DKG** (browser) |
 | First production payment at the lower ZIP 2009 fee, coordinator e5e581ee (`7ac245ad…`) | proven on-chain | **DKG** (browser) |
+| A production payment after the NU8 upgrade, coordinator 2b2082c1 (`30ca322c…`) | proven on-chain | **DKG** (browser) |
 
 Any statement of the form "the app payment used DKG" is **false**. The DKG-born sends are `aab00f90…`
-(CLI DKG) and the eighteen browser-DKG sends (`3022420a…`, `64f94d29…`, `b496fc3c…`, `7c4c1dd5…`,
+(CLI DKG) and the nineteen browser-DKG sends (`3022420a…`, `64f94d29…`, `b496fc3c…`, `7c4c1dd5…`,
 `aec83baf…`, `2d861b8f…`, `ef80a181…`, `047fe6ca…`, `3fa08dce…`, `47e4e5dd…`, `7d6b3dec…`,
-`075ecfe9…`, `1c53fe50…`, `ac696b9f…`, `8d198b01…`, `b232f20c…`, `3d60747c…`, `7ac245ad…`); the app-payment, CLI-slice, fresh-vault, payroll and both Ironwood-migration sends are
+`075ecfe9…`, `1c53fe50…`, `ac696b9f…`, `8d198b01…`, `b232f20c…`, `3d60747c…`, `7ac245ad…`, `30ca322c…`); the app-payment, CLI-slice, fresh-vault, payroll and both Ironwood-migration sends are
 trusted-dealer.
 
 Any statement of the form "every one of them came from a key that was never whole" is **false**
 for the same reason: six of them are trusted-dealer, and in a trusted-dealer vault the whole key
 existed on one machine at creation. The README said it that way until 2026-09-29.
 
-**What the attribution of eleven rows rests on.** The rows for `ef80a181…`, `3fa08dce…`, `47e4e5dd…`,
-`7d6b3dec…`, `075ecfe9…`, `1c53fe50…`, `ac696b9f…`, `8d198b01…`, `b232f20c…`, `3d60747c…` and `7ac245ad…` do not name the key origin in `docs/PROOF.md`. They are attributed to
+**What the attribution of twelve rows rests on.** The rows for `ef80a181…`, `3fa08dce…`, `47e4e5dd…`,
+`7d6b3dec…`, `075ecfe9…`, `1c53fe50…`, `ac696b9f…`, `8d198b01…`, `b232f20c…`, `3d60747c…`, `7ac245ad…` and `30ca322c…` do not name the key origin in `docs/PROOF.md`. They are attributed to
 DKG because each was made through the web app and a hosted coordinator (production's, or staging's for `3d60747c…`), and the only screen that
 registers a vault with the coordinator is the one that creates it by DKG (`registerVaultResult` has one
 caller, `concludeRegistration` in `ui/src/conclude-registration.ts`, which runs only for a vault the
@@ -169,7 +170,7 @@ device created by DKG: `NetVault.tsx`, or `Vaults.tsx` finishing that same regis
   vault to a different coordinator (see [`RECOVERY.md`](RECOVERY.md), #214).
 - **There is no quorum-by-value.** The quorum is the `t` fixed at creation; no rule changes it with
   the amount. Balance reservation and proposal expiry (72 hours) are the product locks that exist.
-- **ZIP 2005.** Konclave vaults are not recoverable under ZIP 2005 (quantum recoverability). No vault uses the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, and moving a vault's funds to another Konclave vault does not change that. A vault with that derivation, which Konclave cannot create today, is not expected to be recoverable either. On 20 December 2026 Daira-Emma Hopwood, a co-owner of ZIP 2005, strongly recommended against any further deployment of FROST. In the same comment ze wrote that ZEC still in FROST multisigs when the interim post-quantum protocol is deployed, or when the Ironwood pool is frozen in an emergency, "will likely be frozen", and that support for `use_qsk = true` may come eventually but "probably won't be in the interim PQ protocol initially" ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707); the comment is also linked from #737).
+- **ZIP 2005.** Konclave vaults are not recoverable under ZIP 2005 (quantum recoverability). No vault uses the `use_qsk = true` derivation that ZIP 2005 specifies for FROST, and moving a vault's funds to another Konclave vault does not change that. A vault with that derivation, which Konclave cannot create today, is not expected to be recoverable either. On 20 December 2026 Daira-Emma Hopwood, a co-owner of ZIP 2005, strongly recommended against any further deployment of FROST. In the same comment ze wrote that ZEC still in FROST multisigs when the interim post-quantum protocol is deployed, or when the Ironwood pool is frozen in an emergency, "will likely be frozen". A later edit of the same comment says that even if `use_qsk = true` is present in that protocol, "it will not work with FROST" ([pqzcash#49](https://github.com/zcash/pqzcash/issues/49#issuecomment-7879162707); the comment is also linked from #737). On 23 December 2026 the Zcash Foundation asked anyone who holds ZEC in a FROST multisig to move it out now ([announcement](https://forum.zcashcommunity.com/t/frost-on-zcash-stop-new-deployments-and-move-funds-out-of-frost-multisigs/60479)). Move a vault's funds out now, with normal payments that its members approve and sign, to a regular Ironwood account. The app refuses to sign a payment out of a vault marked Open, so do not add funds to one. If your vault is marked Open and holds funds, or if for any other reason the app does not let you move your vault's funds out, write to security@deegalabs.com. Do not send your backup file or your passphrase.
 - **The coordinator is not blind.** It never receives a share and cannot move funds on its own, but it holds each
   vault's viewing key and receives the proposals, so it reads balances, payments, amounts, memos
   (payslips included) and member names. What is blind to the payment, once every seat has
@@ -263,7 +264,7 @@ device created by DKG: `NetVault.tsx`, or `Vaults.tsx` finishing that same regis
     on testnet: browser-signed sends over the hosted, public, share-blind helper, including **across
     separate physical machines** (`aec83baf…`) and with the **relay blind to the payment**
     (`047fe6ca…`). The mainnet proof set stood at fifteen on that date; it is
-    25 verifiable mainnet txids as of 2026-11-19 (`docs/PROOF.md`).
+    26 verifiable mainnet txids as of 2026-12-22 (`docs/PROOF.md`).
   - Two hosted-helper bugs were found and fixed in the process: the helper image shipped without
     `curl` (its relay transport shells out to curl, so the publish step failed at "curl spawn"); and
     the helper's signing-collection window (`max_polls`) was too short for the browser ceremony over
@@ -299,7 +300,7 @@ device created by DKG: `NetVault.tsx`, or `Vaults.tsx` finishing that same regis
   - The testnet Ironwood spend (`069f4260…`, block 4,202,966) remains the earlier proof-of-concept;
     mainnet is now the authoritative proof. Konclave had eight `proven on-chain` mainnet txids when
     this bullet was written, the eighth (`3022420a…`) being the first browser-signed broadcast
-    (see the honest-limits section). It has 25 verifiable mainnet txids as of 2026-11-19.
+    (see the honest-limits section). It has 26 verifiable mainnet txids as of 2026-12-22.
 
 ## Rules for changes
 1. When the proven-vs-pending state of anything changes, update `scripts/verify-proof.mjs`

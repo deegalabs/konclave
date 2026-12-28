@@ -288,8 +288,8 @@ pub const ENGINE_ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_
 /// observation of the chain. Before the cap may turn on, `Dead { by_epoch }` must also need the
 /// branch the chain reports (lightwalletd's `consensusBranchId`, read by the same backend as
 /// `settle_wallet`) to be the next row's. A postponed activation otherwise passes this check.
-/// Still open: the local bridge (`orchestrate_send`, `send.rs`) builds with no hold, no branch check and
-/// no attempt record, and `check_cap` asks for the row after NU6.3 by name, so with the NU8 row it
+/// Still open: the local bridge (`prepare_local`, `send.rs`) builds with no hold and no branch check,
+/// and `check_cap` asks for the row after NU6.3 by name, so with the NU8 row it
 /// compares NU7's height (the engine reports none, so the cap stays off either way).
 pub fn read_engine_activation(konclave_signer: &Path) -> Option<u32> {
     read_engine_activation_within(konclave_signer, ENGINE_ANSWER_WITHIN)

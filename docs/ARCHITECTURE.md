@@ -27,7 +27,7 @@
 │   zcash-sign · zcash-devtool(PCZT) │   │   (hosted on Railway)        │
 │   zcash_client_backend (linked)    │   └──────────────────────────────┘
 └────────────────────────────────────┘
-                    network: frostd · lightwalletd · Zcash mainnet (NU7)
+                    network: frostd · lightwalletd · Zcash mainnet (NU8)
 ```
 
 The UI (Layer 3) is **one** frontend that already talks to **two** backends depending on the
@@ -47,7 +47,7 @@ into the browser. See §8 for how those become the two delivery shells.
 | `sdk/` | `@konclave/frost` - the WASM core packaged as a reusable browser SDK. | - |
 | `mcp-server/` | MCP "AI treasurer": reads + proposes, deliberately **no** sign/send tool (single-agent-proof). | - |
 | `helper-server/` | The hosted **coordinator** (the helper; Architecture B, ADR-0006): registers a browser-DKG vault by its group key, keeps a view-only wallet, and builds/proves/broadcasts while the browsers sign. Deployed on Railway. It never receives, derives or stores a share; it holds the vault's viewing key and builds what the quorum signs; since #388 it gates its reads behind the per-vault `readKey`. | 2 |
-| `src-tauri/` | The desktop shell (Tauri), now **v0.26.0** (a pre-release, not code-signed or notarized), around the same `ui/`. Optional native shell; the web app is the primary delivery (ADR-0005). Open: embedding the orchestrator and the OS keychain (#212), per-platform hardware validation, and signed installers (#606). | - |
+| `src-tauri/` | The desktop shell (Tauri), now **v0.27.3** (a pre-release, not code-signed or notarized), around the same `ui/`. Optional native shell; the web app is the primary delivery (ADR-0005). Open: embedding the orchestrator and the OS keychain (#212), per-platform hardware validation, and signed installers (#606). | - |
 
 ## 3. What travels vs. what stays (trust model)
 
@@ -219,7 +219,7 @@ bundle and converge on the same on-chain transaction (guaranteed by the §7 pari
 
 ## 9. Status and what we intend to build
 
-**Built and proven (25 verifiable mainnet txids incl. the Ironwood cycle, the first browser-signed broadcast, a cross-device send across separate physical machines, and a phone-signed send; see `docs/PROOF.md`):**
+**Built and proven (26 verifiable mainnet txids incl. the Ironwood cycle, the first browser-signed broadcast, a cross-device send across separate physical machines, and a phone-signed send; see `docs/PROOF.md`):**
 - Real DKG vaults (key never reconstituted) and trusted-dealer vaults, quorum payment + private
   payroll, all via the native path (orchestrator + konclave-signer + engine).
 - The web/WASM core: multi-device DKG + FROST signing over the hosted blind relay, over the real

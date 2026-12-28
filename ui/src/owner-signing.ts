@@ -20,6 +20,7 @@ function lastAt(list: SignedTx[] | null): number | undefined {
 }
 
 export type Claim = 'ok' | 'second' | 'lapsed' | 'refused' | 'unreadable'
+type Claimed = { vault: string; proposal: string; sighash: string; outputs?: string }
 
 export class OwnerSigning {
   readonly consent: OwnerConsent = newConsent()
@@ -29,7 +30,7 @@ export class OwnerSigning {
   /** The transaction this consent cleared, and for which approval: the only one a share may go into,
    *  recorded under that approval whatever the screen shows by then. Gone when the consent is
    *  withdrawn; a new click on the same payment keeps it, so a ceremony under way is not cut. */
-  private claimed: { vault: string; proposal: string; sighash: string; outputs?: string } | null = null
+  private claimed: Claimed | null = null
   /** The last second transaction refused, for the screen: which approval, and until when the first stays valid. */
   lastSecond: { proposal: string; firstExpiry: number; firstUntil: number; untilHeight: number | null; byEpoch: boolean; sighash: string; sameOutputs?: boolean; sameAt?: number } | null = null
   /** The last new transaction refused because every earlier one for the approval can no longer be
@@ -122,12 +123,7 @@ export class OwnerSigning {
    *  cannot be written, which also spends the click: either way, no share, and none later for this
    *  payment until its owner signs again. */
   async record(sighashHex: string, expiry: number, branch: number): Promise<void> {
-    const c = this.claimed
-    // The same test the gate makes, read now: the screen's timer may never have run (a device that
-    // slept), and a package held back by the relay must not outlive the owner's window.
-    if (!c || c.sighash !== sighashHex.trim().toLowerCase() || !consentAllows(this.consent, c.proposal, this.now(), sighashHex)) {
-      throw new Error('[withdrawn] no live consent for this transaction')
-    }
+    const c = this.liveClaim(sighashHex)
     try {
       await recordSigned(this.store, c.vault, c.proposal, sighashHex, expiry, branch, c.outputs ? { o: c.outputs, t: this.now() } : undefined)
     } catch (e) {
@@ -137,5 +133,18 @@ export class OwnerSigning {
       this.consent.spent = true
       throw e
     }
+    // Read again by the same test once the record is back.
+    this.liveClaim(sighashHex)
+  }
+
+  /** The claim a share of `sighashHex` may go into now. Throws `[withdrawn]` when there is none. */
+  private liveClaim(sighashHex: string): Claimed {
+    const c = this.claimed
+    // The same test the gate makes, read now: the screen's timer may never have run (a device that
+    // slept), and a package held back by the relay must not outlive the owner's window.
+    if (!c || c.sighash !== sighashHex.trim().toLowerCase() || !consentAllows(this.consent, c.proposal, this.now(), sighashHex)) {
+      throw new Error('[withdrawn] no live consent for this transaction')
+    }
+    return c
   }
 }

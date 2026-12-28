@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { en as dict } from './i18n/en'
+import { T1 } from './test-addresses'
 const en = (k: string): string => dict[k] ?? k
 
 // On the web the hosted coordinator pays only an address with an Orchard receiver (`payment_plan`,
@@ -12,7 +13,7 @@ const en = (k: string): string => dict[k] ?? k
 localStorage.setItem('konclave.coord.mode', 'custom')
 localStorage.setItem('konclave.coord.url', 'https://coordinator.invalid')
 localStorage.setItem('konclave.locale', 'en')
-const T1 = 't1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU'
+
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
   health: async () => true,

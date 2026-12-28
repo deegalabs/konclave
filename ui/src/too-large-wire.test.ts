@@ -65,8 +65,8 @@ describe('the counts reach the screen on every path', () => {
     answer = { status: 422, body: refusal('payroll') }
     const r = await executeProposal({ vault: 'gp', proposalId: 'p1', relayBase: 'https://relay.invalid', room: 'r', dryRun: false })
     expect(r).toEqual({ error: 'too many actions', tooLarge: { actions: 7, max: 6, plan: 'payroll' } })
-    expect(panelStep(readReply(r), t)).toEqual({ do: 'fail', text: counted('error.tooLargePayroll'), raw: 'too many actions' })
-    expect(netReplyText(readReply(r)).en).toBe(counted('error.tooLargePayroll'))
+    expect(panelStep(readReply(r), t, 0)).toEqual({ do: 'fail', text: counted('error.tooLargePayroll'), raw: 'too many actions' })
+    expect(netReplyText(readReply(r), 0).en).toBe(counted('error.tooLargePayroll'))
   })
 
   it('an answer without its counts is not dressed up as one', async () => {

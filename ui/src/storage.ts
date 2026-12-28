@@ -12,7 +12,7 @@
 import { clearPayrollDraft } from './payroll-draft'
 import { bytesToHex as hex, hexToBytes as unhex } from './bytes'
 import { newPassphraseProblem } from './passphrase'
-import { readSealed, writeSealed, openEnvelopeGiven, heldAside, keepAside, asideBookGiven } from './vault-local'
+import { readSealed, writeSealed, openEnvelopeGiven, heldAside, keepAside, asideBookGiven, whileKept, type Kept } from './vault-local'
 import { storageError } from './storage-errors'
 import { addressText } from './approved-payment'
 import { CREATION_PROTOCOL } from './creation-protocol'
@@ -756,12 +756,12 @@ async function readBeneficiaries(id: string, s: Uint8Array | undefined, report?:
 /** Save a backup's book. True when there is nothing to save or it was saved; false when it was NOT,
  *  and the import says so. A book that arrives as a sealed envelope (a backup made by an older tab,
  *  which exported what it found in storage) is opened with the backup's own S: it is the same vault. */
-async function writeBeneficiaries(id: string, book: unknown, s: Uint8Array | undefined): Promise<boolean> {
+async function writeBeneficiaries(id: string, book: unknown, s: Uint8Array | undefined, kept: Kept): Promise<boolean> {
   try {
     const list = Array.isArray(book) ? book : s ? await openEnvelopeGiven(s, id, 'benef', book) : undefined
     if (!list) return false
     if (list.length === 0) return true
-    return (await writeSealed(s ?? null, id, 'benef', list)) === 'written'
+    return (await writeSealed(s ?? null, id, 'benef', list, kept)) === 'written'
   } catch {
     return false // storage blocked or full: the vault still imports, and the import says its people did not
   }
@@ -900,7 +900,7 @@ export function parseVaultExport(raw: string): VaultExport {
  */
 /** What both export formats decode to before re-persisting: metadata + the raw share bytes + the
  *  optional #388 secret S + the optional beneficiaries. */
-interface DecodedImport {
+export interface DecodedImport {
   id: string
   name?: string
   governance?: Governance
@@ -1161,6 +1161,38 @@ export async function changePassphrase(id: string, oldPassphrase: string, newPas
   if (!wrote) throw storageError('no-vault', 'No saved vault with that id on this device')
 }
 
+/** The one reading of an export bundle (v1 or v2), shared by the import and the backup check: the
+ *  decoder follows the registry's version, and an open version with no decoder here is refused. */
+async function decodeExport(bundle: VaultExport, passphrase: string): Promise<DecodedImport> {
+  assertExportOpens(bundle?.version)
+  if (bundle.version === 2) return decodeV2(bundle, passphrase)
+  if (bundle.version === 1) return decodeV1(bundle as VaultExportV1, passphrase)
+  throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
+}
+
+/** A backup file opened and read, with what the file says about its own sealing. */
+export interface DecodedVaultExport extends DecodedImport {
+  version: 1 | 2
+  /** The PBKDF2 count the file was sealed with: 210,000 for a file written before #435. */
+  kdfIters: number
+  /** Sealed at a lower count than this app seals at today: a new backup is stronger. */
+  belowCurrentCount: boolean
+}
+
+/**
+ * Open a backup file with its passphrase and read it, writing nothing (#584). The same reading an
+ * import makes, so a check and an import cannot disagree about a file.
+ */
+export async function decodeVaultExport(raw: string, passphrase: string): Promise<DecodedVaultExport> {
+  if (!passphrase) throw storageError('passphrase-required', 'A passphrase is required to open the backup')
+  await ensureWasm()
+  const bundle = parseVaultExport(raw)
+  const d = await decodeExport(bundle, passphrase)
+  const iters = bundle.version === 2 ? bundle.kdfIters : (bundle as VaultExportV1).vault.kdfIters
+  const kdfIters = kdfItersOf(iters)
+  return { ...d, version: bundle.version, kdfIters, belowCurrentCount: kdfIters < PBKDF2_ITERS }
+}
+
 export async function importVault(
   bundle: VaultExport,
   passphrase: string,
@@ -1173,11 +1205,7 @@ export async function importVault(
   await ensureWasm()
   assertExportOpens(bundle?.version)
 
-  // The decoder follows the registry's version; an open version with no decoder here is refused.
-  let d: DecodedImport
-  if (bundle.version === 2) d = await decodeV2(bundle, passphrase)
-  else if (bundle.version === 1) d = await decodeV1(bundle as VaultExportV1, passphrase)
-  else throw storageError('unsupported-version', 'Unsupported export version - update Konclave')
+  const d = await decodeExport(bundle, passphrase)
 
   // Never silently clobber a different vault already on this device.
   const existing = (await listVaults()).find((s) => s.id === d.id)
@@ -1214,6 +1242,10 @@ export async function importVault(
     ...(d.cp !== undefined ? { cp: d.cp } : {}),
   }
 
+  // Taken with the record about to be written, after the slow key derivation: a removal of this vault
+  // while the import writes it stops what the import writes after the record, as it stops any change
+  // queued for a removed vault. The record itself is this new, explicit act, and is written.
+  const kept = whileKept(d.id)
   const db = await openDb()
   try {
     const tx = db.transaction(STORE, 'readwrite')
@@ -1223,13 +1255,13 @@ export async function importVault(
     db.close()
   }
 
-  let peopleSaved = d.beneficiaries == null ? true : await writeBeneficiaries(d.id, d.beneficiaries, d.accessSecret)
+  let peopleSaved = d.beneficiaries == null ? true : await writeBeneficiaries(d.id, d.beneficiaries, d.accessSecret, kept)
   if (d.peopleUnreadable && !(Array.isArray(d.beneficiaries) && d.beneficiaries.length > 0)) {
     // The exporting device could not open its book: try it here, under the backup's own S; failing that
     // keep it aside on this device, so the copy is not lost with the file.
     const book = await asideBookGiven(d.accessSecret, d.id, 'benef', d.peopleUnreadable)
-    const opened = book !== null && await writeBeneficiaries(d.id, book, d.accessSecret)
-    if (!opened) { await keepAside(d.accessSecret, d.id, 'benef', d.peopleUnreadable); peopleSaved = false }
+    const opened = book !== null && await writeBeneficiaries(d.id, book, d.accessSecret, kept)
+    if (!opened) { await keepAside(d.accessSecret, d.id, 'benef', d.peopleUnreadable, kept); peopleSaved = false }
   }
   // Same as `saveVault`: ask on the strongest gesture and let the Dashboard surface the answer
   // (#307). An import is exactly when someone is recovering from a lost device, so a browser that
@@ -1341,12 +1373,19 @@ function importedCreatedAt(value: unknown): number {
  */
 function boundedFloor(id: string, birthday: number | undefined, createdAt: number): { floor?: number; unchecked?: true } {
   if (birthday === undefined) return {}
-  const ceiling = floorCeiling(createdAt)
-  if (ceiling < 0) {
+  if (floorVerdict(birthday, createdAt) === 'unchecked') {
     console.warn(`vault ${id.slice(0, 8)}: no usable creation time, its scan floor is not bounded`)
     return { floor: birthday, unchecked: true }
   }
-  return { floor: Math.min(birthday, ceiling) }
+  return { floor: Math.min(birthday, floorCeiling(createdAt)) }
+}
+
+/** The same rule as a verdict on a floor a file already carries (#584's check): `ok` is what a backup
+ *  built here would carry as it is, `above` one it would lower, `unchecked` one it would carry and not
+ *  call complete. The wasm must be ready. */
+export function floorVerdict(birthday: number, createdAt: number): 'ok' | 'above' | 'unchecked' {
+  const ceiling = floorCeiling(createdAt)
+  return ceiling < 0 ? 'unchecked' : birthday > ceiling ? 'above' : 'ok'
 }
 
 /** The receivers of a protocol-3 vault, from `adoptVaultReceivers` alone. */

@@ -81,13 +81,21 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Every crate of the repository: a directory beside this one with a Cargo.toml and a src/.
+/// Every crate of the repository: a directory beside this one, or under `crates/`, with a
+/// Cargo.toml and a src/. The scan matches `konclave-...-v<n>\0` literals only, so the neutral
+/// labels of `xwing-box` (`xwing-box-neutral-test-v1`, which name no Konclave domain) are not
+/// matched and need no exception; they also sit in its tests, which this scan does not read.
 fn crate_sources() -> Vec<PathBuf> {
     let mut dirs = vec![];
-    for e in std::fs::read_dir("..").unwrap() {
-        let p = e.unwrap().path();
-        if p.join("Cargo.toml").is_file() && p.join("src").is_dir() {
-            dirs.push(p.join("src"));
+    for root in ["..", "../crates"] {
+        let Ok(rd) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for e in rd {
+            let p = e.unwrap().path();
+            if p.join("Cargo.toml").is_file() && p.join("src").is_dir() {
+                dirs.push(p.join("src"));
+            }
         }
     }
     dirs
@@ -102,6 +110,7 @@ fn domain_literals_live_in_domains_rs_only() {
         "helper-server",
         "konclave-signer",
         "relay-server",
+        "xwing-box",
     ] {
         assert!(
             crates.iter().any(|c| c.to_string_lossy().contains(must)),
@@ -186,4 +195,16 @@ fn no_domain_is_a_prefix_of_another_and_none_repeats() {
             assert!(i == j || !b.starts_with(a), "{i} is a prefix of {j}");
         }
     }
+}
+
+/// The box's key label and the body commit's domain are on the list, with the terminator the
+/// ADR-0013 Amendment 3 spells, so no other file carries them.
+#[test]
+fn the_hybrid_label_and_commit_domain_are_listed() {
+    use konclave_seal::domains::{ALL, BODY_COMMIT_V1, XWING_BOX_V1};
+    assert_eq!(XWING_BOX_V1, b"konclave-xwing-box-v1\0");
+    assert_eq!(BODY_COMMIT_V1, b"konclave-body-commit-v1\0");
+    assert_eq!(XWING_BOX_V1.len(), 22);
+    assert_eq!(BODY_COMMIT_V1.len(), 24);
+    assert!(ALL.contains(&XWING_BOX_V1) && ALL.contains(&BODY_COMMIT_V1));
 }

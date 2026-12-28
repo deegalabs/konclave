@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { en as dict } from './i18n/en'
 import { mockFeeEstimate } from './fee-estimate-mock'
+import { U1 } from './test-addresses'
 const en = (k: string): string => dict[k] ?? k
 
 // T5: the payment screen shows vault X; another tab selects Y; Propose sends nothing and says why.
@@ -27,7 +28,7 @@ vi.mock('./useVaultBalance', async (orig) => ({
   ...(await orig<typeof import('./useVaultBalance')>()),
   useVaultBalance: () => ({ bal: { total_zat: 100_000_000, spendable_zat: 100_000_000 }, busy: false }),
 }))
-const U = 'u1' + 'q'.repeat(76)
+const U = U1[9]
 const sent: string[] = []
 const bodies: Record<string, unknown>[] = []
 vi.mock('./device-key', async (orig) => ({ ...(await orig<typeof import('./device-key')>()), signGovernanceWrite: () => ({}) as never }))
