@@ -448,7 +448,7 @@ desktop" as the original intent and ADR-0005 as the delivery that carries it tod
 (#67, primitive proven byte-exact vs the signer). PIN-gated admission + vault fingerprint close the
 invite-as-bearer concern (#67 prevention / #68 detection, both live-validated 2-tab).
 
-**Desktop (Tauri) - RELEASED as pre-releases, the most recent v0.28.0 (2026-12-28); the line opened at v0.2.0 (2026-08-03).**
+**Desktop (Tauri) - RELEASED as pre-releases, the most recent v0.28.1 (2026-12-28); the line opened at v0.2.0 (2026-08-03).**
 This line said "the most recent v0.21.0 (2026-11-14)" until 2026-12-15.
 Every GitHub release stays a pre-release while the project is in beta (pre-1.0), so none is marked Latest; this line said
 "latest v0.8.0" until 2026-10-15. The desktop line shipped: a Tauri

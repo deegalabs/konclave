@@ -5,16 +5,16 @@
 
 ---
 
-## Status - 2026-12-28 (v0.28.0)
+## Status - 2026-12-28 (v0.28.1)
 
 This file is the strategic history of the build. **The live roadmap is the one the app shows**
 (`ui/src/docs/roadmap.ts`, the Roadmap page of the in-app docs): the steps in order, each pointing
 at its GitHub issues, with their states read from GitHub by `scripts/roadmap-sync.mjs`. The sections
 below are kept as written at their dates.
 
-What shipped after 0.23.0 (the coordinator, the relay and the web app run the v0.28.0 commit
-`1cd9cb41` since 2026-12-28; the coordinator and the relay are recorded in `engine/versions.lock`;
-each release's entries are in `CHANGELOG.md` and `ui/CHANGELOG.md`):
+What shipped after 0.23.0 (the coordinator and the relay run the v0.28.0 commit `1cd9cb41`
+since 2026-12-28, recorded in `engine/versions.lock`; the web app runs v0.28.1, commit `45ee0d44`,
+since the same day; each release's entries are in `CHANGELOG.md` and `ui/CHANGELOG.md`):
 
 - **0.24.0 and 0.25.0 (2026-11-23, 2026-11-25):** stricter shared server code and a stricter rule for
   the actions members sign; the device bounds the actions a payment may carry to what its spends and
@@ -35,6 +35,8 @@ each release's entries are in `CHANGELOG.md` and `ui/CHANGELOG.md`):
 - **0.28.0 (2026-12-28):** the record of each payment the coordinator sends is kept more durably;
   Receive says where you can send from and how far money coming in has got; and the local bridge can
   check the network for a send whose answer was lost.
+- **0.28.1 (2026-12-28):** the vault history no longer calls a transaction "received" when the app
+  cannot tell that it is one. Only the app and the desktop shell were released.
 
 What is next is unchanged: our own defects (#577, #567, #605), and, at the same time, measuring and
 designing the move of the viewing key off the coordinator (#516). A plan, not a promise.
