@@ -52,6 +52,9 @@ What a payment funded from Ironwood can do with each of 27 addresses after NU8, 
   `efa3bad857200dc1df35de8ee62508700c6546a0`, written by `upstream/payability_vectors.py` at that
   commit. Its addresses come from zcash-test-vectors (`unified_address`, `unified_address_r2`,
   `zip_0320`) and from zcash-send-guard's own `vectors/payability.json`.
+- Eighteen rows come from [zcash/zcash-test-vectors](https://github.com/zcash/zcash-test-vectors) at
+  commit `6a879331667069e13b206aef42d8713fc9011ecf`, licensed MIT or Apache-2.0 (`LICENSE-MIT`,
+  `LICENSE-APACHE`).
 - License: MIT, Copyright (c) 2026 Cryppit. The full notice is the second row of the file.
 - Kept: the rows with `funding_pool` `ironwood` at the NU8 activation height of their network
   (Mainnet 3685000, Testnet 4726000), copied unchanged. The verdict takes no height or funding
