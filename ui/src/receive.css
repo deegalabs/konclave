@@ -109,14 +109,17 @@
 }
 .rcv-hist-state.ok { color: var(--success); border-color: var(--success-line); }
 .rcv-history .rcv-note { border-top: 0; padding-top: 8px; margin-top: 10px; }
+/* What the unknown label means, above the list so a long one does not hide it. */
+.rcv-history .rcv-hist-unknown { margin: 0 0 12px; padding-top: 0; }
 
-/* Direction chip: received (incoming) vs sent (this vault's own broadcast, matched by txid). */
+/* Direction chip: received, sent (the ledger holds the txid), or unknown (nothing proves either). */
 .rcv-hist-dir {
   font-family: var(--font-mono); font-size: 10px; letter-spacing: .05em; text-transform: uppercase;
   border-radius: var(--radius-pill); padding: 2px 9px; flex: 0 0 auto;
 }
 .rcv-hist-dir.in { color: var(--success); background: var(--success-soft); border: 1px solid var(--success-line); }
 .rcv-hist-dir.out { color: var(--text-muted); background: var(--surface-2); border: 1px solid var(--line); }
+.rcv-hist-dir.unknown { color: var(--text-muted); background: transparent; border: 1px dashed var(--line); }
 
 /* The QR could not be drawn (#320): the square stays, with a sentence in it instead of a blank. */
 .rcv-qr-off{display:grid; place-items:center; text-align:center; padding:16px}

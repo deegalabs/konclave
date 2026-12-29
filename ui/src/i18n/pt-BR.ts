@@ -54,7 +54,7 @@ export const ptBR: Record<string, string> = {
   'toast.vaultRemoved': 'Cofre removido deste aparelho: {name}.',
   'toast.copyFailed': 'Não deu para copiar. Selecione o texto e copie à mão.',
   'error.insufficient': 'Saldo insuficiente no cofre para este valor (somando a taxa de rede).',
-  'error.sendUnclear': 'O app perdeu o contato com o cofre durante o envio. O pagamento pode ter chegado à rede; confira o histórico do cofre antes de enviar de novo.',
+  'error.sendUnclear': 'O app perdeu o contato com o cofre durante o envio. O pagamento pode ter chegado à rede. Não envie de novo nem faça um pagamento novo para ele ainda. Recarregue esta página: a proposta mostra se há um envio registrado. Uma transação nova no Histórico do cofre, em Receber, pode ser este pagamento, mesmo que não apareça como enviado. Se não houver nenhuma, ele ainda pode ter saído.',
   'error.ceremony': 'Não foi possível concluir o envio. Verifique sua conexão e tente de novo em instantes; nada foi enviado.',
   'error.share': 'Uma das partes da chave falhou ao assinar. Confira se os membros do quórum estão disponíveis.',
   'error.expired': 'A proposta expirou. Crie uma nova.',
@@ -1148,7 +1148,7 @@ export const ptBR: Record<string, string> = {
   'proposal.sendPendingUnreadable': 'Este dispositivo guarda um registro de envio deste pagamento que não consegue ler, então ele pode já estar na rede. Nada o enviará de novo até o registro ser resolvido.',
   'proposal.sendPendingDirectory': 'Este dispositivo não conseguiu ler os registros de envio, então não pode descartar que um envio deste pagamento esteja na rede, e mantém retidos todos os pagamentos deste cofre até conseguir. Nada o enviará de novo.',
   'proposal.settleStill': 'Ainda não está em um bloco, e ainda pode ser minerado até o bloco {height}. Nada foi alterado e ele não é enviado de novo. Confira de novo depois desse bloco, e espere mais alguns blocos antes de confiar na resposta.',
-  'proposal.settleUnreadable': 'O registro deste envio não pode ser lido, então este dispositivo não sabe o que foi enviado. Nada foi alterado e nada o enviará enquanto o registro não puder ser lido. Procure este pagamento no histórico do cofre ou em um explorador; se não estiver lá, peça a quem cuida deste computador para conferir a pasta de registros de envio.',
+  'proposal.settleUnreadable': 'O registro deste envio não pode ser lido, então este dispositivo não sabe o que foi enviado. Nada foi alterado e nada o enviará enquanto o registro não puder ser lido. Procure este pagamento no histórico do cofre, onde pode não aparecer como enviado, ou em um explorador; se não estiver lá, peça a quem cuida deste computador para conferir a pasta de registros de envio.',
   'proposal.settleWalletUnread': 'Este dispositivo não conseguiu ler a carteira do cofre, então nada se soube sobre este envio. Nada foi alterado e ele não é enviado de novo. Tente de novo.',
   'proposal.settleArchiveFailed': 'O envio não pode mais ser minerado, mas este dispositivo não conseguiu encerrar o registro. Nada foi alterado e ele não é enviado de novo. Conferir de novo não muda isso até o registro poder ser gravado.',
   'proposal.settledNeedsSignature': 'O envio anterior não foi minerado e não pode mais ser. Nada saiu do cofre. Este pagamento precisa de uma nova assinatura depois do bloco {height}.',
@@ -1679,6 +1679,8 @@ export const ptBR: Record<string, string> = {
   'receive.viewTx': 'Ver',
   'receive.txReceived': 'recebido',
   'receive.txSent': 'enviado',
+  'receive.txUnknown': 'entrada ou saída',
+  'receive.txUnknownNote': '"Entrada ou saída" quer dizer que o app não sabe se a transação foi um depósito ou um pagamento. Todo depósito aparece assim, e também um pagamento que o app não encontrou no Livro. O rótulo não afeta o saldo.',
 
   // Toast and Receive polish (#320)
   'toast.dismiss': 'Fechar aviso',

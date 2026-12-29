@@ -40,6 +40,20 @@ history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
+## [0.28.1] 2026-12-28
+
+### Fixed
+
+- **The vault history no longer calls a transaction "received" when the app cannot tell.** On **Add
+  funds**, every transaction the vault had no record of sending read "received", and for a moment
+  after the screen opened all of them did. A payment that reached the network without being recorded
+  could therefore look like money coming in. Such a transaction now reads "in or out", with a line
+  above the list that says what that means. The app cannot yet prove that a transaction is a
+  deposit, so deposits read "in or out" too. The message shown when the app loses contact during a
+  send now says not to send again yet, that a new transaction may be that payment even if it does
+  not read as sent, and that finding none does not prove it stayed.
+- **The home page names the 0.28.0 desktop release.** It named 0.27.3, the release before it; the README and the guide name 0.28.0 too. Its download buttons stay inactive until each platform is validated (#212).
+
 ## [0.28.0] 2026-12-28
 
 ### Security

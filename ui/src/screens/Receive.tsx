@@ -16,7 +16,7 @@ import { getSelectedVault } from '../api'
 import { lastReadFailure } from '../read-failure'
 import '../receive.css'
 import { historyReadKind, isHistoryAnswer, useVaultBalance } from '../useVaultBalance'
-import { depositStatus, DEPOSIT_STATUS_KEY, type DepositStatus } from '../deposit-status'
+import { depositStatus, directionOf, DEPOSIT_STATUS_KEY, type DepositStatus, type TxDirection } from '../deposit-status'
 import { useVaultReadable } from '../vault-readable'
 import { amountAmbiguous, explorerTxUrl, fmtZecExact, typedAmountZat } from '../format'
 import { copyText } from '../clipboard'
@@ -101,6 +101,13 @@ export function HistoryStatus({ checking, checkedAt, failed = false }: { checkin
   )
 }
 
+/** What each direction's chip says and how it looks. */
+const DIRECTION = {
+  sent: { key: 'receive.txSent', cls: 'out' },
+  received: { key: 'receive.txReceived', cls: 'in' },
+  unknown: { key: 'receive.txUnknown', cls: 'unknown' },
+} as const satisfies Record<TxDirection, { key: string; cls: string }>
+
 export default function Receive() {
   const { locale, t } = useI18n()
   const toast = useToast()
@@ -130,11 +137,9 @@ export default function Receive() {
   const [checkedAt, setCheckedAt] = useState<number | null>(null)
   // The last read failed (not busy: failed). Said, and retried soon.
   const [failed, setFailed] = useState(false)
-  // The vault's OWN broadcast txids (from the ledger). A history tx whose id is in here is a SENT
-  // (outgoing) payment this vault made; anything else is a RECEIVED deposit. This gives direction
-  // client-side, without needing the tool's per-tx amount/direction fields (#125 v2 slice).
-  // `null` until the ledger answers: before that no row can be told from the vault's own payment,
-  // and the status band gives no count (#1333 review).
+  // The txids the ledger holds, `null` until it answers. `directionOf` reads them: one in here is a
+  // payment this vault sent; any other row is unknown, not a deposit (#125). Until it answers, the
+  // status band gives no count (#1333 review).
   const [sentIds, setSentIds] = useState<Set<string> | null>(null)
 
   // One read for the first load and for every retry (two copies of it drift).
@@ -316,6 +321,9 @@ export default function Receive() {
           <span className="klab">{t('receive.historyTitle')}</span>
           {txLoaded && <HistoryStatus checking={checking} checkedAt={checkedAt} failed={failed} />}
         </div>
+        {txs?.some((x) => directionOf(x.txid, sentIds) === 'unknown') && (
+          <p className="rcv-note rcv-hist-unknown">{t('receive.txUnknownNote')}</p>
+        )}
         {!txLoaded ? (
           failed && !checking ? <p className="rcv-note">{t('receive.historyUnreadable')}</p> : <SkeletonRows n={3} compact />
         ) : !txs || txs.length === 0 ? (
@@ -323,12 +331,10 @@ export default function Receive() {
         ) : (
           <div className="rcv-hist-list">
             {txs.map((x) => {
-              const sent = sentIds?.has(x.txid) ?? false
+              const dir = DIRECTION[directionOf(x.txid, sentIds)]
               return (
                 <div className="rcv-hist-row" key={x.txid}>
-                  <span className={'rcv-hist-dir ' + (sent ? 'out' : 'in')}>
-                    {sent ? t('receive.txSent') : t('receive.txReceived')}
-                  </span>
+                  <span className={'rcv-hist-dir ' + dir.cls}>{t(dir.key)}</span>
                   <code className="rcv-hist-txid mono">{shortAddr(x.txid, 10, 8)}</code>
                   <span className={'rcv-hist-state' + (x.mined_height ? ' ok' : '')}>
                     {x.mined_height ? t('receive.txConfirmed', { h: x.mined_height }) : t('receive.txPending')}
