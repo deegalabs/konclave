@@ -66,11 +66,12 @@ reached, so a connectivity problem is never mistaken for a proof failure. It exi
 
 ## Explorer links
 
-Verify by hand as well as by script. Every transaction in the table opens at either of
+Verify by hand as well as by script. Every transaction in the table opens at any of
 these addresses, with its id in place of `<txid>`:
 
 - zcashexplorer: `https://mainnet.zcashexplorer.app/transactions/<txid>`
 - Blockchair: `https://blockchair.com/zcash/transaction/<txid>`
+- ZecBlock: `https://zecblock.com/tx/<txid>`
 
 This section used to list the links one by one. It stopped at eight while the table grew to
 nineteen, and one of the eight carried the short id of a different transaction. A pattern
@@ -79,8 +80,8 @@ links every row, and a test holds that screen to this table.
 
 The script uses Blockchair's API as its primary source
 (`https://api.blockchair.com/zcash/dashboards/transaction/<txid>`) and
-zcashexplorer.app as a fallback, so a single explorer being down does not block
-verification.
+zcashexplorer.app and ZecBlock (`https://api.zecblock.com/v1/transactions/<txid>`)
+as fallbacks, so a single explorer being down does not block verification.
 
 ## What on-chain verification CAN prove
 

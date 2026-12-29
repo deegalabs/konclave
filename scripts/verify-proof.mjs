@@ -151,16 +151,36 @@ async function viaZcashExplorer(txid) {
   return { found: true, mined, blockHeight: Number(blockHeight), confirmations: confirmations !== null ? Number(confirmations) : null, shielded, shieldedNote, source: "zcashexplorer" };
 }
 
+// Second fallback: ZecBlock (public JSON API, no key).
+async function viaZecBlock(txid) {
+  const url = `https://api.zecblock.com/v1/transactions/${txid}`;
+  const r = await fetchJson(url);
+  if (!r.ok) return { error: `zecblock: ${r.error}` };
+  const tx = r.json && r.json.data;
+  if (!tx || tx.txid !== txid) {
+    return { found: false, mined: false, blockHeight: null, confirmations: null, shielded: null, shieldedNote: "not indexed by zecblock", source: "zecblock" };
+  }
+  // `isCanonical` is false for a transaction whose block was replaced in a reorg.
+  const blockHeight = tx.blockHeight != null ? Number(tx.blockHeight) : null;
+  const mined = tx.isCanonical === true && blockHeight !== null && blockHeight > 0;
+  const confirmations = mined && typeof tx.confirmations === "number" ? tx.confirmations : null;
+  const pools = [["sprout", tx.hasSprout], ["sapling", tx.hasSapling], ["orchard", tx.hasOrchard], ["ironwood", tx.hasIronwood]]
+    .filter(([, present]) => present === true)
+    .map(([name]) => name);
+  const shieldedNote = pools.length ? `shielded pools used: ${pools.join(", ")}` : "no shielded pool used";
+  return { found: true, mined, blockHeight, confirmations, shielded: pools.length > 0, shieldedNote, source: "zecblock" };
+}
+
 async function verifyOne(entry) {
   const { txid, label } = entry;
   console.log(`\n── ${txid}`);
   console.log(`   ${label}`);
 
-  // Both explorers are public and rate-limited, and a long run WILL hit that: they answer the first
+  // The explorers are public and rate-limited, and a long run WILL hit that: they answer the first
   // dozen txids and start refusing. Before this, the first refusal made the whole run inconclusive -
   // so the command offered as "don't trust us, check" reported nothing about the chain, and did it
   // in a way that looked like a failure. A rate limit is a reason to WAIT, not a verdict.
-  const adapters = [viaBlockchair, viaZcashExplorer];
+  const adapters = [viaBlockchair, viaZcashExplorer, viaZecBlock];
   let result = null;
   const errors = [];
   for (let attempt = 0; attempt < RETRIES && !result; attempt++) {
@@ -210,7 +230,7 @@ async function verifyOne(entry) {
 
 async function main() {
   console.log("Konclave - independent on-chain proof of mainnet transactions");
-  console.log("Explorers: Blockchair (primary), zcashexplorer.app (fallback)");
+  console.log("Explorers: Blockchair (primary), zcashexplorer.app and zecblock.com (fallbacks)");
   console.log("Node:", process.version);
 
   if (typeof fetch !== "function") {
