@@ -41,3 +41,27 @@ browser binding's test (`ui/src/sign-request-v2.test.ts`), so both sides open th
   content hash `0x22` x 32, the PCZT `01 02 03 04`); a unit test pins `plaintext_hex` to it.
 - The wire was sealed once with `seal_v2` to the devices with secrets `0x42` x 32 and `0x43` x 32
   (test keys, never a real device). Sealing is randomised, so it is not reproduced; it is opened.
+
+## send_guard_ironwood_payments.json
+
+What a payment funded from Ironwood can do with each of 27 addresses after NU8, read by
+`tests/send_guard_payments.rs` against `destination::verdict`.
+
+- Source: `upstream/test-vectors/json/nu8_payment_pool.json` in
+  [cryppit/zcash-send-guard](https://github.com/cryppit/zcash-send-guard) at commit
+  `efa3bad857200dc1df35de8ee62508700c6546a0`, written by `upstream/payability_vectors.py` at that
+  commit. Its addresses come from zcash-test-vectors (`unified_address`, `unified_address_r2`,
+  `zip_0320`) and from zcash-send-guard's own `vectors/payability.json`.
+- Eighteen rows come from [zcash/zcash-test-vectors](https://github.com/zcash/zcash-test-vectors) at
+  commit `6a879331667069e13b206aef42d8713fc9011ecf`, licensed MIT or Apache-2.0 (`LICENSE-MIT`,
+  `LICENSE-APACHE`).
+- License: MIT, Copyright (c) 2026 Cryppit. The full notice is the second row of the file.
+- Kept: the rows with `funding_pool` `ironwood` at the NU8 activation height of their network
+  (Mainnet 3685000, Testnet 4726000), copied unchanged. The verdict takes no height or funding
+  pool; after NU8 each of these addresses has the same outcome at every height in the source.
+- The first three rows are one string each: the source, the license notice and the column names.
+- SHA-256: `d8a647e8f5cd3b7d207e12ca949f7981609db937ac0a328b5f19adf1ee04dbf6`.
+
+To refresh it, filter a later commit of the source the same way, update the commit and the hash
+here, and re-run the test; a row that starts to differ is either listed in
+`EXPECTED_DIFFERENCES` with its reason or reported privately (SECURITY.md).
