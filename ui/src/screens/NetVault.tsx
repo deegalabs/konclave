@@ -25,7 +25,7 @@ import { deriveReadKey, deriveSeatProofKey, generateVaultSecret } from '../vault
 import { deviceCommsKey } from '../device-key'
 import { concludeRegistration, refusalKey } from '../conclude-registration'
 import { buildVaultBackup } from '../build-backup'
-import { useT, useTr, useI18n } from '../i18n'
+import { useT, useTr } from '../i18n'
 import { Letterhead, PassphraseField, VaultPassForm, VaultPassInput } from '../components'
 import { newPassphraseProblem } from '../passphrase'
 import {
@@ -127,21 +127,23 @@ function PinDigits({ value }: { value: string }) {
 
 /** The PIN the app made, shown to be read out: grouped, with Copy (the digits alone) and a new one.
  *  A new one is announced through a status that is empty until then. */
-function MadePin({ id, labelledBy, value, onNew, newRef, pe }: { id: string; labelledBy?: string; value: string; onNew: () => string; newRef: React.Ref<HTMLButtonElement>; pe: (pt: string, en: string) => string }) {
+function MadePin({ id, labelledBy, value, onNew, newRef }: { id: string; labelledBy?: string; value: string; onNew: () => string; newRef: React.Ref<HTMLButtonElement> }) {
+  const t = useT()
   const [note, setNote] = useState('')
   return (
     <div className="cv-pin-made">
       <output id={id} aria-labelledby={labelledBy} className="cv-pin-value lg"><PinDigits value={value} /></output>
-      <CopyButton value={value} label={pe('Copiar (para mandar separado do convite)', 'Copy (to send apart from the invite)')} />
-      <button type="button" className="cv-linkbtn" ref={newRef} onClick={() => { const v = onNew(); setNote(pe(`Novo PIN: ${spokenRoomPin(v)}`, `New PIN: ${spokenRoomPin(v)}`)) }}>{pe('Novo PIN', 'New PIN')}</button>
+      <CopyButton value={value} label={t('net.pin.copyApart')} />
+      <button type="button" className="cv-linkbtn" ref={newRef} onClick={() => { const v = onNew(); setNote(t('net.pin.newSaid', { pin: spokenRoomPin(v) })) }}>{t('net.pin.new')}</button>
       <span className="sr-only" role="status">{note}</span>
     </div>
   )
 }
 
 /** An error line for a PIN field: always in the page, so a reader hears it appear. */
-function PinErr({ id, text, pe }: { id: string; text: string; pe: (pt: string, en: string) => string }) {
-  return <span className="cv-err" id={id} role="status">{text ? `${pe('Erro:', 'Error:')} ${text}` : ''}</span>
+function PinErr({ id, text }: { id: string; text: string }) {
+  const t = useT()
+  return <span className="cv-err" id={id} role="status">{text ? t('net.pin.error', { text }) : ''}</span>
 }
 
 function Shell({ error, children, onDashboard, embedded, titled }: { error: string; children: ReactNode; onDashboard?: () => void; embedded?: boolean; titled?: boolean }) {
@@ -189,8 +191,6 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
 } = {}) {
   const tt = useT()
   const ttr = useTr()
-  const { locale } = useI18n()
-  const pe = (pt: string, en: string) => (locale === 'pt-BR' ? pt : en)
   const nav = useNavigate()
   // Open the vault in the app: select it (so api.ts reads it from the helper) and go to the
   // Dashboard, the everyday vault interface. This is the bridge from the /net ceremony screen to
@@ -746,7 +746,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         const roomId = await deriveRoom(code, pin)
         const cer = new DkgCeremony(myTagRef.current, deviceKeyRef.current, roomId, myNameRef.current)
         cer.onAbort = (why) => {
-          setError(tt(ABORT_MESSAGE[why], { name: cer.config?.cn || pe('quem convidou você', 'whoever invited you') }))
+          setError(tt(ABORT_MESSAGE[why], { name: cer.config?.cn || tt('net.join.whoInvited') }))
           setPhase('error')
           savePassRef.current = '' // the passphrase is held only for a backup that will not be built
           sessionRef.current?.stop() // a stopped ceremony leaves the room: it signs nothing there
@@ -799,7 +799,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
         setPhase('error')
       }
     },
-    [addLog, advance, onMessage, pe, tt],
+    [addLog, advance, onMessage, tt],
   )
 
 
@@ -1144,7 +1144,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
             value={pin} onChange={(e) => setPin(e.target.value)} />
           <span className="cv-govnote" id="cv-join-pin-hint">{tt('net.join.pinHint')}</span>
           <span className="cv-govnote" id="cv-join-pin-note">{joinNote ? tt('net.join.pinShort', { n: joinNote }) : ''}</span>
-          <PinErr id="cv-join-pin-err" text={joinProblem ? pe(joinProblem.pt, joinProblem.en) : ''} pe={pe} />
+          <PinErr id="cv-join-pin-err" text={joinProblem ? tt(joinProblem) : ''} />
         </div>
         <TestAmountsConfirm id="cv-join-testonly" checked={testOk} onChange={setTestOk} />
         {(() => {
@@ -1286,12 +1286,12 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
                 <input id="cv-create-pin" ref={ownInputRef} className="cv-nameinput" type="text" maxLength={24} required autoComplete="off" autoCorrect="off" spellCheck={false}
                   aria-invalid={createProblem ? true : undefined} aria-describedby="cv-create-pin-help cv-create-pin-err" value={ownText} onChange={(e) => setOwnText(e.target.value)} />
               ) : (
-                <MadePin id="cv-create-pin-made" value={madePin} onNew={newMadePin} newRef={newPinRef} pe={pe} />
+                <MadePin id="cv-create-pin-made" value={madePin} onNew={newMadePin} newRef={newPinRef} />
               )}
               <span className="cv-govnote" id="cv-create-pin-help">{ownPin
                 ? tt('net.create.pinChooseHint')
                 : tt('net.create.pinSayHint')}</span>
-              <PinErr id="cv-create-pin-err" text={createProblem ? pe(createProblem.pt, createProblem.en) : ''} pe={pe} />
+              <PinErr id="cv-create-pin-err" text={createProblem ? tt(createProblem) : ''} />
               <button type="button" className="cv-linkbtn" onClick={toggleOwn}>
                 {ownPin ? tt('net.create.pinUseGenerated') : tt('net.create.pinChooseOwn')}
               </button>
@@ -1345,13 +1345,13 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
                 <input ref={ownInputRef} className="net-input" type="text" maxLength={24} required autoComplete="off" autoCorrect="off" spellCheck={false}
                   aria-labelledby="net-create-pin-label" aria-invalid={createProblem ? true : undefined} aria-describedby="net-create-pin-hint net-create-pin-err" value={ownText} onChange={(e) => setOwnText(e.target.value)} />
               ) : (
-                <MadePin id="net-create-pin-made" labelledBy="net-create-pin-label" value={madePin} onNew={newMadePin} newRef={newPinRef} pe={pe} />
+                <MadePin id="net-create-pin-made" labelledBy="net-create-pin-label" value={madePin} onNew={newMadePin} newRef={newPinRef} />
               )}
             </div>
             <p id="net-create-pin-hint">{ownPin
               ? tt('net.create.pinChooseHint')
               : tt('net.create.pinSayHint')}</p>
-            <PinErr id="net-create-pin-err" text={createProblem ? pe(createProblem.pt, createProblem.en) : ''} pe={pe} />
+            <PinErr id="net-create-pin-err" text={createProblem ? tt(createProblem) : ''} />
             <button type="button" className="cv-linkbtn" onClick={toggleOwn}>
               {ownPin ? tt('net.create.pinUseGenerated') : tt('net.create.pinChooseOwn')}
             </button>
@@ -1381,7 +1381,7 @@ export default function NetVault({ embedded, initialJoin, leaveAsk, onLeave }: {
               value={pin} onChange={(e) => setPin(e.target.value)} />
             <p id="net-join-pin-hint">{tt('net.join.pinHint')}</p>
             <p id="net-join-pin-note">{joinNote ? tt('net.join.pinShort', { n: joinNote }) : ''}</p>
-            <PinErr id="net-join-pin-err" text={joinProblem ? pe(joinProblem.pt, joinProblem.en) : ''} pe={pe} />
+            <PinErr id="net-join-pin-err" text={joinProblem ? tt(joinProblem) : ''} />
             <button
               className="net-btn"
               aria-describedby="net-join-pin-hint net-testonly-why"

@@ -10,7 +10,7 @@ import {
   extractRandomizers,
   injectSigs,
 } from '../wasm-pkg/konclave_wasm.js'
-import { useT, useTr, useI18n } from '../i18n'
+import { useT, useTr } from '../i18n'
 import { Letterhead } from '../components'
 import {
   dkgProvenPczt,
@@ -39,8 +39,6 @@ const short = (s: string) => (s.length > 24 ? `${s.slice(0, 14)}…${s.slice(-6)
 export default function WasmSigner() {
   const t = useT()
   const tr = useTr()
-  const { locale } = useI18n()
-  const L = (pt: string, en: string) => (locale === 'pt-BR' ? pt : en)
   const [result, setResult] = useState<Result>(null)
   const [busy, setBusy] = useState(false)
   const [real, setReal] = useState<RealResult>(null)
@@ -127,28 +125,25 @@ export default function WasmSigner() {
           <hr style={{ margin: '30px 0', border: 'none', borderTop: '1px solid var(--rd-line)' }} />
 
           <h2 className="demo-title" style={{ fontSize: '1.15rem' }}>
-            {L('O bridge numa transação real da mainnet', 'The bridge on a real mainnet transaction')}
+            {t('signer.real.title')}
           </h2>
           <p className="demo-lead">
-            {L(
-              'O mesmo bridge FROST↔PCZT, em WebAssembly, lê a transação real do envio de cofre DKG (o quê ela paga), extrai o randomizer e reconstrói a PCZT assinada - a mesma que foi transmitida à mainnet. O navegador lê e reconstrói; a assinatura veio da cerimônia real do cofre.',
-              'The same FROST↔PCZT bridge, in WebAssembly, reads the real DKG-vault send (what it pays), extracts the randomizer, and reconstructs the signed PCZT - the very one broadcast to mainnet. The browser reads and reconstructs; the signature came from the vault’s real ceremony.',
-            )}
+            {t('signer.real.lead')}
           </p>
           <button className="btn" style={{ marginTop: 18 }} onClick={() => void runReal()} disabled={realBusy}>
-            {realBusy ? L('Lendo…', 'Reading…') : L('Ler a PCZT real no navegador', 'Read the real PCZT in the browser')}
+            {realBusy ? t('signer.real.reading') : t('signer.real.read')}
           </button>
           {real && real.ok && (
             <div className="demo-result ok" style={{ display: 'grid', gap: 6, textAlign: 'left' }}>
               <div>
-                <strong>{L('Paga', 'Pays')}</strong> {real.zec} ZEC → <code>{short(real.recipient)}</code>{' '}
-                <span style={{ opacity: 0.7 }}>({L('o que você confirmaria antes de assinar', 'what you would confirm before signing')})</span>
+                <strong>{t('signer.real.pays')}</strong> {real.zec} ZEC → <code>{short(real.recipient)}</code>{' '}
+                <span style={{ opacity: 0.7 }}>({t('signer.real.confirm')})</span>
               </div>
               <div>
-                <strong>{L('Gasto real', 'Real spend')}</strong> {L('na ação', 'at action')} #{real.index} · α <code>{short(real.alpha)}</code>
+                <strong>{t('signer.real.spend')}</strong> {t('signer.real.atAction')} #{real.index} · α <code>{short(real.alpha)}</code>
               </div>
               <div>
-                <strong>{L('Reconstruída', 'Reconstructed')}</strong> {real.signedLen} bytes {L('assinados', 'signed')} = {L('a tx transmitida como', 'the tx broadcast as')}{' '}
+                <strong>{t('signer.real.rebuilt')}</strong> {real.signedLen} bytes {t('signer.real.signed')} = {t('signer.real.broadcastAs')}{' '}
                 <Link className="rd-link" to="/proof"><code>{short(DKG_TXID)}</code></Link>
               </div>
             </div>
