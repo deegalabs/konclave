@@ -1375,6 +1375,10 @@ select{appearance:none; -webkit-appearance:none; background-image:url("data:imag
   font-family:var(--font-mono); font-size:10px; letter-spacing:.06em; color:var(--text-muted)}
 .plr-val:focus, .plr-memo:focus{border-color:var(--accent); background:var(--surface-1); outline:2px solid var(--accent); outline-offset:1px}
 .plr-memo:disabled{opacity:.5}
+/* The count sits under the memo, only once there is one, so an empty line keeps its height. */
+.plr-memowrap{display:block; min-width:0}
+.plr-memocount{display:block; margin-top:3px; text-align:right; font-size:11px; color:var(--text-muted)}
+.plr-memo[aria-invalid="true"]{border-color:var(--danger)}
 .plr-del{justify-self:center; align-self:start; margin-top:6px}
 .plr-issue{grid-column:2 / -2; color:var(--danger-text,var(--danger)); font-family:var(--font-mono); font-size:11px; margin-top:2px}
 /* A line copied from a previous payroll, or holding a repeated address: to check, not wrong. */
@@ -1397,7 +1401,7 @@ select{appearance:none; -webkit-appearance:none; background-image:url("data:imag
   .plr-to{grid-column:1 / -1; grid-row:1}
   .plr-valwrap{grid-column:1; grid-row:2}
   .plr-del{grid-column:2; grid-row:2; margin-top:0; align-self:center}
-  .plr-memo{grid-column:1 / -1; grid-row:3}
+  .plr-memowrap{grid-column:1 / -1; grid-row:3}
   .plr-issue{grid-column:1 / -1; grid-row:4}
 }
 

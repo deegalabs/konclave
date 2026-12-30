@@ -17,7 +17,7 @@ pub const GRACE_ACTIONS: u64 = 2;
 /// Maximum memo size, in bytes (ZIP 302 / spec §8).
 pub const MEMO_MAX_BYTES: usize = 512;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValidationError {
     ZeroValue,
     InsufficientFunds { needed: u64, available: u64 },

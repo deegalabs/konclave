@@ -41,7 +41,7 @@ describe('send preflight', () => {
     // What the reply means is one rule (readReply, send-outcome.test.ts); a refusal for a payment that
     // is not sendable is worded by notSendableText (below).
     // Each ending is routed by panelStep (tested below), and each step to the one call that does it.
-    expect(send).toMatch(/const step = panelStep\(readReply\(r\), t, plan\?\.kind === 'payroll' \? plan\.lines\.length : 0\)\s*if \(step\.do === 'resolve'\) await resolveUnknown\(vault\.group_pubkey, pid\)\s*else apply\(pid, step\)/)
+    expect(send).toMatch(/const step = panelStep\(readReply\(r\), t, plan\?\.kind === 'payroll' \? plan\.lines\.length : 0, plan\?\.lines\.map\(\(l\) => l\.memo\)\)\s*if \(step\.do === 'resolve'\) await resolveUnknown\(vault\.group_pubkey, pid\)\s*else apply\(pid, step\)/)
     expect(panel).toMatch(/apply\(proposalId, resolvedStep\(r\)\)/)
     expect(panel).not.toMatch(/function unknown\(/)
     // apply: every step, a failure included, goes through one rule for what it does to the send

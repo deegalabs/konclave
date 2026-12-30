@@ -8338,6 +8338,99 @@ mod tests {
         assert!(saved.txid.is_none());
     }
 
+    fn assert_refused_as_memo_too_long(r: &Resp, bytes: usize) {
+        assert_eq!(r.status, 400, "{}", r.body);
+        let b: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+        assert_eq!(b["reason"], "memo_too_long", "{}", r.body);
+        assert_eq!(
+            b["error"],
+            format!("memo is {bytes} bytes; the maximum is 512"),
+            "{}",
+            r.body
+        );
+    }
+
+    /// #294: a memo over 512 bytes was stored, and failed only when the approved proposal was built.
+    /// Both creation routes refuse it now; the longest memo that fits is stored by both.
+    #[test]
+    fn a_memo_over_512_bytes_is_refused_by_both_creation_routes_and_stores_nothing() {
+        let c = mainnet(cfg());
+        let st = HelperState::new();
+        seed(&st, "aaaa");
+        let post = |memo: &str| {
+            let payment = json!({ "vault": "aaaa", "proposer": "alice", "to": MAIN_ORCHARD_UA,
+                "amount_zat": 1000, "memo": memo })
+            .to_string();
+            // The long memo is on the middle line: one line is enough to refuse the payroll.
+            let payroll = json!({ "vault": "aaaa", "proposer": "alice", "lines": [
+                { "to": MAIN_ORCHARD_UA, "amount_zat": 1000 },
+                { "to": MAIN_ORCHARD_UA, "amount_zat": 2000, "memo": memo },
+                { "to": MAIN_ORCHARD_UA, "amount_zat": 3000, "memo": "ok" }] })
+            .to_string();
+            [
+                ("/api/vault/proposals", payment),
+                ("/api/vault/payroll", payroll),
+            ]
+            .map(|(path, body)| handle(&st, &c, &Method::Post, path, body.as_bytes()))
+        };
+        for r in post(&"a".repeat(513)) {
+            assert_refused_as_memo_too_long(&r, 513);
+        }
+        for r in post(&"\u{e9}".repeat(257)) {
+            assert_refused_as_memo_too_long(&r, 514);
+        }
+        no_proposal_stored(&c, "aaaa");
+        for r in post(&"\u{e9}".repeat(256)) {
+            assert_eq!(r.status, 200, "{}", r.body);
+        }
+    }
+
+    /// A proposal stored before the rule existed: the send refuses it before anything is built.
+    #[cfg(unix)]
+    #[test]
+    fn a_ready_proposal_with_a_memo_over_512_bytes_is_refused_at_the_send() {
+        for payroll in [false, true] {
+            let st = HelperState::new();
+            seed(&st, "relayv");
+            let mut c = mainnet(cfg());
+            let (fake, log) = fake_devtool(&c.vaults_dir, None);
+            c.devtool = fake;
+            a_ready_proposal(&c.vaults_dir, "relayv");
+            let ready = load_proposal(&c.vaults_dir, "relayv", "p1", now_unix()).unwrap();
+            let line = |memo: Option<String>| orchestrator::helper::PayrollLine {
+                label: String::new(),
+                to: MAIN_ORCHARD_UA.into(),
+                amount_zat: 1000,
+                memo,
+            };
+            let p = if payroll {
+                HelperProposal {
+                    kind: "payroll".into(),
+                    to: String::new(),
+                    amount_zat: 2000,
+                    lines: vec![line(None), line(Some("a".repeat(513)))],
+                    ..ready
+                }
+            } else {
+                HelperProposal {
+                    to: MAIN_ORCHARD_UA.into(),
+                    memo: Some("a".repeat(513)),
+                    ..ready
+                }
+            };
+            orchestrator::helper::save_proposal(&c.vaults_dir, &p).unwrap();
+
+            let r = real_send(&st, &c);
+            assert_refused_as_memo_too_long(&r, 513);
+            assert!(!std::fs::read_to_string(&log)
+                .map(|t| t.contains("pczt"))
+                .unwrap_or(false));
+            let saved = load_proposal(&c.vaults_dir, "relayv", "p1", now_unix()).unwrap();
+            assert_eq!(saved.state, "ready", "a refused send changes nothing");
+            assert!(saved.txid.is_none());
+        }
+    }
+
     #[test]
     fn a_stranger_cannot_replace_a_vault_roster() {
         // The roster check on votes is only as strong as who may write the roster. This endpoint is

@@ -13,6 +13,7 @@ use zcash_protocol::consensus::NetworkType;
 use crate::address::{validate_recipient_on, AddressError, Refusal};
 use crate::send::{SendConfig, SpendPlan};
 use crate::tools::{run_text_all, ToolError};
+use crate::validation::{validate_memo, AddressKind, ValidationError};
 use crate::write_auth::{counted, reconcile_votes, same_member, Basis, Stance, Vote};
 
 /// What a hosted blind helper needs to operate vaults. All of it is public tooling and view-only
@@ -75,6 +76,9 @@ pub enum SendReject {
     NotOrchard(Option<Refusal>),
     /// The amount was zero (nothing to send).
     ZeroAmount,
+    /// The memo cannot travel: today, only because it is longer than its field (#294). The rule and
+    /// its words are `validation::validate_memo`'s.
+    Memo(ValidationError),
 }
 
 impl SendReject {
@@ -87,6 +91,8 @@ impl SendReject {
             SendReject::NotOrchard(Some(r)) => r.code(),
             SendReject::NotOrchard(None) => "transparent_destination",
             SendReject::ZeroAmount => "zero_amount",
+            SendReject::Memo(ValidationError::MemoTooLong { .. }) => "memo_too_long",
+            SendReject::Memo(_) => "memo_refused",
         }
     }
 }
@@ -101,6 +107,7 @@ impl std::fmt::Display for SendReject {
                 write!(f, "this address cannot receive shielded Orchard funds")
             }
             SendReject::ZeroAmount => write!(f, "amount must be greater than zero"),
+            SendReject::Memo(e) => write!(f, "{e}"),
         }
     }
 }
@@ -122,6 +129,8 @@ pub fn payment_plan(
     if !report.orchard {
         return Err(SendReject::NotOrchard(report.refused));
     }
+    // The destination is shielded by now, so the length is the only part of the rule left to fail.
+    validate_memo(memo.as_deref().unwrap_or(""), AddressKind::Unified).map_err(SendReject::Memo)?;
     Ok(SpendPlan::Payment {
         to: to.to_string(),
         value_zat: amount_zat,
@@ -5964,6 +5973,27 @@ mod tests {
     const MAIN_ORCHARD_UA: &str = "u1vjgxlvz4ewnt43rkq6fzexpl639745spx369tc4j9n9l0qnt9rufxdt2pxe3jtku7lqv4gtzfqafxtf7gal5y9gmz84nkza6z5d406dr";
     // A mainnet transparent-only address (cannot receive Orchard).
     const MAIN_TRANSPARENT: &str = "t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs";
+
+    /// #294: a memo field holds 512 bytes, so a longer one is refused with its size and its own code.
+    /// Bytes, not characters: 256 two-byte letters fit and 257 do not.
+    #[test]
+    fn payment_plan_refuses_a_memo_the_field_cannot_hold() {
+        let plan =
+            |memo: String| payment_plan(MAIN_ORCHARD_UA, 1000, Some(memo), NetworkType::Main);
+        for fits in ["a".repeat(512), "\u{e9}".repeat(256), String::new()] {
+            assert!(plan(fits.clone()).is_ok(), "{} bytes", fits.len());
+        }
+        for (long, bytes) in [("a".repeat(513), 513), ("\u{e9}".repeat(257), 514)] {
+            let e = plan(long)
+                .err()
+                .expect("a memo that does not fit is refused");
+            assert_eq!(e.reason(), "memo_too_long");
+            assert_eq!(
+                e.to_string(),
+                format!("memo is {bytes} bytes; the maximum is 512")
+            );
+        }
+    }
 
     #[test]
     fn payment_plan_accepts_orchard_and_carries_memo() {

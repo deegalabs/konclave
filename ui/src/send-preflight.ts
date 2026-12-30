@@ -7,6 +7,7 @@
 // ready, and the panel used to report that as a failed send and withdraw every signature, over a
 // payment that had gone out (#280). So the coordinator's record of the payment is the last word:
 // checked before the request, and read again when the coordinator refuses because it was sent.
+import { MEMO_MAX, memoBytes } from './memo'
 import { readOutcome, type PanelResult, type ReplyEnd, type Resolution, type SentProbe } from './send-outcome'
 import type { SendEnd } from './send-attempt'
 import { startVisiblePoll } from './usePoll'
@@ -90,8 +91,9 @@ export type PanelStep =
 /** A step the panel shows: every one but `resolve`, which asks the record first. */
 export type ShownStep = Exclude<PanelStep, { do: 'resolve' }>
 
-/** `lines`: how many lines the request had (0 for a payment), so a refusal names only one of them. */
-export function panelStep(end: ReplyEnd, t: TFn, lines: number): PanelStep {
+/** `lines`: how many lines the request had (0 for a payment), so a refusal names only one of them.
+ *  `memos`: the memos of the approved lines, which this device counts itself. */
+export function panelStep(end: ReplyEnd, t: TFn, lines: number, memos: readonly (string | null | undefined)[] = []): PanelStep {
   switch (end.kind) {
     case 'sent': return { do: 'sent', txid: end.txid }
     case 'resolve': return { do: 'resolve' }
@@ -112,6 +114,10 @@ export function panelStep(end: ReplyEnd, t: TFn, lines: number): PanelStep {
   // #1053: an address that expired after the approval. Nothing was published; a new proposal with a
   // current address is the way on, which the words say.
   if (end.expired) return { do: 'fail', text: destinationExpiredText(t, end.expired, lines), raw: end.raw }
+  // #294: a new proposal with a shorter memo is the way on, which the words say. They are shown when
+  // one of the approved memos is over the limit; otherwise the payment's record gives the ending.
+  if (end.memoTooLong && !memos.some((m) => memoBytes(m ?? '') > MEMO_MAX)) return { do: 'resolve' }
+  if (end.memoTooLong) return { do: 'fail', text: t('error.memoTooLong'), raw: end.raw }
   // Through humanError, so the money path never shows a binary path and a Rust struct.
   return { do: 'fail', text: humanError(t, end.raw), raw: end.raw }
 }

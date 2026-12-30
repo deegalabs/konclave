@@ -45,7 +45,8 @@ Production runs commit 1cd9cb41 (v0.28.0) since 2026-12-28 at about 15:41 UTC. B
 2026-12-14 at about 23:30 UTC. Five entries of this section are live from 1cd9cb41: the more durable record of
 each payment, the message for a send that could not be recorded, the check of the send records' folders at
 boot, the case of a refused destination, and the expired address. "Payments work again" is live from
-2b2082c1, the pause around NU8 from 0fe26198, and every other entry from f063376f at the latest.
+2b2082c1, the pause around NU8 from 0fe26198. The check of the memo's length is not live yet,
+and every other entry is live from f063376f at the latest.
 
 ### Security
 
@@ -302,6 +303,11 @@ boot, the case of a refused destination, and the expired address. "Payments work
   has run this since 2026-10-22.
 
 ### Fixed
+
+- **A memo longer than 512 bytes is refused when it is proposed.** A shielded memo holds 512 bytes. The
+  coordinator stored a payment or a payroll with a longer one, the vault could approve it, and it failed
+  only when it was built. Both now answer `400` with the reason code `memo_too_long` and store nothing,
+  and a proposal stored earlier is refused before anything is built for it. No funds were at risk (#294).
 
 - **The coordinator checks at boot that the folders of its send records can be made durable.**
   The log says so when they cannot.

@@ -10,6 +10,7 @@ import type { VaultLockContext } from '../Layout'
 import { Secret, Soon } from '../components'
 import { PageHeader } from '../page'
 import { payrollName, proposalName, titleProblem, PAYROLL_TITLE_MAX } from '../proposal-name'
+import { MEMO_MAX, memoBytes } from '../memo'
 import { amountAmbiguous, amountTyped, fmtZec, fmtZecExact, typedAmountZat, zatToZec } from '../format'
 import { estimatorOf, useFeeEstimate } from '../fee-estimate'
 import { costZat } from '../proposal-cost'
@@ -68,6 +69,8 @@ export function withRegistryRows(rows: Row[], benefs: readonly Beneficiary[], id
 }
 
 
+const ISSUE_MEMO_LONG = 'payroll.issueMemoLong'
+
 // A blocking problem with a row (null = ok); returns an i18n key. The public-address warning is
 // separate (the memo placeholder says it). Exported for its test; it is pure.
 export function rowIssue(r: Row, isOwn?: IsOwnAddress): string | null {
@@ -82,6 +85,8 @@ export function rowIssue(r: Row, isOwn?: IsOwnAddress): string | null {
   const zat = typedAmountZat(r.value)
   if (zat === null || zat <= 0) return 'payroll.issueInvalid'
   if (k === 'transparent' && r.memo.trim()) return 'payroll.issueMemoPublic'
+  // #294: counted as it is sent. A longer one was refused only when the approved payroll was built.
+  if (memoBytes(r.memo) > MEMO_MAX) return ISSUE_MEMO_LONG
   return null
 }
 const rowTouched = (r: Row) => !!(r.address.trim() || r.value.trim() || r.label.trim() || r.memo.trim())
@@ -572,8 +577,15 @@ export default function NewPayroll() {
               const said = rowNote(rows, i, benefs, isOwn)
               const issue = rowTouched(r) ? rowIssue(r, isOwn) : null
               const note = said ? t(said.key, said.vars) : null
+              // The problem is on one field: a long memo does not mark the recipient or the amount.
+              const memoLong = issue === ISSUE_MEMO_LONG
+              const lineIssue = issue && !memoLong
+              const memoLen = memoBytes(r.memo)
+              // Marked even while the line's message is about another field; never on a blank line, which is not sent.
+              const memoOver = memoLen > MEMO_MAX && k !== 'transparent' && rowTouched(r)
+              const lineNote = note && !memoLong ? `plr-issue-${i}` : undefined
               return (
-                <div key={r.k} className={'plr-line' + (issue ? ' bad' : said ? ' copied' : '')}>
+                <div key={r.k} className={'plr-line' + (lineIssue ? ' bad' : said && !issue ? ' copied' : '')}>
                   <span className="plr-n mono">{i + 1}</span>
                   {/* Leaving the address field after looking at it retires the "check" mark (blur bubbles). */}
                   <div className="plr-to" onBlur={() => { if (r.check) updateRow(r.k, {}) }}>
@@ -581,8 +593,8 @@ export default function NewPayroll() {
                       compact
                       vaultId={draftVault ?? vaultRef?.id ?? null}
                       isOwn={isOwn}
-                      invalid={!!issue}
-                      describedBy={note ? `plr-issue-${i}` : undefined}
+                      invalid={!!lineIssue}
+                      describedBy={lineNote}
                       benefs={benefs}
                       address={r.address}
                       name={r.label || null}
@@ -594,10 +606,13 @@ export default function NewPayroll() {
                   {/* The unit lives in the field, so the column reads as money and the number has
                       room to be a number. */}
                   <span className="plr-valwrap">
-                    <input className="plr-val num" inputMode="decimal" placeholder="0.0000" value={r.value} onChange={(e) => updateRow(r.k, { value: e.target.value })} aria-label={t('payroll.colValue')} aria-invalid={issue ? true : undefined} aria-describedby={note ? `plr-issue-${i}` : undefined} />
+                    <input className="plr-val num" inputMode="decimal" placeholder="0.0000" value={r.value} onChange={(e) => updateRow(r.k, { value: e.target.value })} aria-label={t('payroll.colValue')} aria-invalid={lineIssue ? true : undefined} aria-describedby={lineNote} />
                     <span className="plr-unit" aria-hidden="true">ZEC</span>
                   </span>
-                  <input className="plr-memo" aria-label={t('payroll.memoLine', { n: i + 1 })} placeholder={k === 'transparent' ? t('payroll.memoPublicPlaceholder') : t('payroll.memoPlaceholder')} value={r.memo} onChange={(e) => updateRow(r.k, { memo: e.target.value })} disabled={k === 'transparent'} />
+                  <span className="plr-memowrap">
+                    <input className="plr-memo" aria-label={t('payroll.memoLine', { n: i + 1 })} placeholder={k === 'transparent' ? t('payroll.memoPublicPlaceholder') : t('payroll.memoPlaceholder')} value={r.memo} onChange={(e) => updateRow(r.k, { memo: e.target.value })} disabled={k === 'transparent'} aria-invalid={memoOver ? true : undefined} aria-describedby={[memoLen > 0 ? `plr-memocount-${i}` : null, memoLong ? `plr-issue-${i}` : null].filter(Boolean).join(' ') || undefined} />
+                    {memoLen > 0 && <span className={'plr-memocount ns num' + (memoOver ? ' over' : '')} id={`plr-memocount-${i}`}>{t('payroll.memoCount', { n: memoLen, max: MEMO_MAX })}</span>}
+                  </span>
                   <button className="row-del plr-del" title={t('common.remove')} aria-label={t('payroll.removeLine', { n: i + 1 })} onClick={() => removeRow(r.k)}>×</button>
                   {/* Named so the row's inputs can point at it, and live so a newly flagged line is heard once. */}
                   {note && <div className={'cell-warn plr-issue' + (issue ? ' err' : ' warn')} id={`plr-issue-${i}`} role={issue ? 'status' : undefined}>{note}</div>}
