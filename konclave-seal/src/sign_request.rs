@@ -23,6 +23,25 @@ pub const MAX_BOXES: usize = 32;
 /// sides by `max_pczt_is_the_largest_that_fits_one_relay_message`.
 pub const MAX_PCZT: usize = 97_975;
 
+/// The published PCZT's size, modelled as a fixed part plus a part per action, in bytes (#1283).
+///
+/// Fitted on the PUBLISHED copy (`orchestrator::pczt::published_copy`), which leaves out the proof, the
+/// binding key, each action's `rcv` and each spend's witness and viewing key. A payroll the vault's
+/// own builder makes (`konclave-signer`, `propose_and_build`), each line paid to a unified address
+/// with three receivers, publishes about 1,376 bytes an action. The fixed part stands for what a
+/// transaction has once (its header, each bundle's anchor, value and flags). Pinned from below and
+/// above on that builder's payrolls of up to 60 lines by
+/// `the_size_model_bounds_a_payroll_this_builder_makes` in `konclave-signer`, on payrolls of up to
+/// 120 lines built with the Orchard builder alone (in both pools) by
+/// `orchestrator/tests/size_model.rs`, and from below on every committed vector by
+/// `the_size_model_bounds_every_vector_in_the_repo` (`orchestrator::net_send`).
+///
+/// An estimate for a proposal, which has no transaction yet. It covers what the vault's own builder
+/// makes for lines paid to unified addresses of up to three receivers. It is not a bound on every
+/// transaction: only the measure of the sealed request, taken before it is published, is exact.
+pub const PCZT_FIXED_BYTES: usize = 1_000;
+pub const PCZT_BYTES_PER_ACTION: usize = 1_400;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignRequestV2 {
     pub sighash: [u8; 32],
@@ -682,15 +701,15 @@ mod tests {
         );
     }
 
-    /// Measures the ENCODING on filler of the coordinator's size model (3,150 + 4,506 per action,
-    /// `orchestrator/src/net_send.rs`), not a real PCZT (821b builds the non-circular test). It
-    /// decodes what it measures. CAPS is the measured table: the most devices that fit (21 actions
-    /// fit two devices only; each further box takes 210 bytes).
+    /// Measures the ENCODING on filler of the coordinator's size model (`PCZT_FIXED_BYTES` +
+    /// `PCZT_BYTES_PER_ACTION` per action, #1283), not a real PCZT (821b builds the non-circular test). It
+    /// decodes what it measures. CAPS is the measured table: the most devices that fit (67 actions
+    /// fit 21 devices only; each further box takes 210 bytes).
     #[test]
-    fn the_size_model_at_19_20_and_21_actions() {
-        const CAPS: [(usize, usize); 3] = [(19, 32), (20, 30), (21, 2)];
+    fn the_size_model_at_65_66_and_67_actions() {
+        const CAPS: [(usize, usize); 3] = [(65, 32), (66, 30), (67, 21)];
         for (actions, most) in CAPS {
-            let n = 3_150 + 4_506 * actions;
+            let n = PCZT_FIXED_BYTES + PCZT_BYTES_PER_ACTION * actions;
             let fits = |devs: usize| sealed_len(n, devs).map(|l| l <= RELAY_MAX_DATA);
             let got = (1..=MAX_BOXES).take_while(|&d| fits(d) == Ok(true)).count();
             assert_eq!(got, most, "{actions} actions");

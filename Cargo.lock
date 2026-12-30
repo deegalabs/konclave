@@ -2985,6 +2985,7 @@ dependencies = [
  "konclave-seal",
  "konclave-wasm",
  "orchard",
+ "orchestrator",
  "pczt",
  "rand 0.10.3",
  "serde",

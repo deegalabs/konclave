@@ -691,3 +691,12 @@ the second reader is written that way. It also refines D-B in the places named b
 - **Not changed:** the box itself (Amendment 2), its size, and every classical form. The opener of
   Amendment 2 derives the public key from the seed on each open; a caller that opens many boxes may
   keep its own key's `fp`, which is public.
+
+## Amendment 4: the capacity figures used an estimate that was too high (2026-12-24)
+
+The text above is left as it was written. Its capacity limit ("about 20 actions at 1 to 3 devices, 16
+at 16, 12 at 32 (v2: 21 to 19)") was worked out with the size estimate of the time, which counted about
+three and a half times what a signing request carries. The estimate was fitted again in
+[#1283](https://github.com/deegalabs/konclave/issues/1283). Under it, v2 holds 69 actions with one
+device, down to 65 with 32. The v3 figures have not been worked out again; slice 8, which pins them by
+test, does that. No decision in this ADR changes.

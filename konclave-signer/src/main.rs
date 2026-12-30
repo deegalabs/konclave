@@ -1090,9 +1090,6 @@ mod note_order {
     use zcash_primitives::block::BlockHash;
     use zcash_protocol::{consensus::BlockHeight, local_consensus::LocalNetwork, value::Zatoshis};
 
-    /// The sealed cap for 1 to 31 devices as `orchestrator/src/net_send.rs` pins it today; a
-    /// secondary check only (the rule under test is the spend count).
-    const SEALED_CAP: usize = 6;
     /// What `funding_check` builds at: always the legacy marginal fee (F3, `orchestrator/src/send.rs`).
     const PROBE_MARGINAL: u64 = 5_000;
     /// A small payment a vault receives (0.0001 ZEC).
@@ -1184,6 +1181,8 @@ mod note_order {
         /// The outside address carries a ZIP 316 expiry height this many blocks from the chain
         /// tip (negative: already passed).
         expires_in: Option<i32>,
+        /// The outside address, when it is not the stand-in one.
+        to: Option<&'static str>,
     }
 
     impl Line {
@@ -1193,6 +1192,7 @@ mod note_order {
                 memo,
                 to_vault: false,
                 expires_in: None,
+                to: None,
             }
         }
     }
@@ -1327,6 +1327,8 @@ mod note_order {
                         zcash_address::unified::Revision::R2,
                     )
                     .unwrap()
+                } else if let Some(to) = line.to {
+                    to.parse::<zcash_address::ZcashAddress>().unwrap()
                 } else {
                     outside.to_zcash_address(st.network())
                 };
@@ -1485,18 +1487,206 @@ mod note_order {
         konclave_seal::spends::action_count(p)
     }
 
+    /// The coordinator's size model (`orchestrator::net_send`, #1283) against payrolls THIS builder
+    /// makes: the published copy of each, with every line's label counted at the length the
+    /// model was fitted on (a unified address of three receivers, 213 characters), stays under the model
+    /// and not far under it. The builder adds data of its own to each output, which a payroll built
+    /// with the Orchard builder alone (`orchestrator/tests/size_model.rs`) does not carry.
+    #[test]
+    fn the_size_model_bounds_a_payroll_this_builder_makes() {
+        use orchestrator::net_send::{PCZT_BYTES_PER_ACTION, PCZT_FIXED_BYTES};
+        use pczt::roles::redactor::Redactor;
+        const FITTED_LABEL: usize = orchestrator::net_send::PCZT_ADDRESS_CHARS;
+        let memo: &'static str = Box::leak("A".repeat(512).into_boxed_str());
+        for nu7 in [false, true] {
+            for (n, single_change) in [1usize, 20, 60]
+                .into_iter()
+                .flat_map(|n| [(n, true), (n, false)])
+            {
+                let mut w = Wallet::of(vec![notes(&[2 * ZEC])]);
+                w.nu7 = nu7;
+                let lines: Vec<Line> = (0..n)
+                    .map(|_| Line::to_outside(10_000, Some(memo)))
+                    .collect();
+                let (p, _) = build_lines(&w, &lines, Selection::Largest, single_change).unwrap();
+                let a = actions(&p);
+                let change = if single_change {
+                    1
+                } else {
+                    konclave_seal::proposal::CHANGE_SPLIT_MAX
+                };
+                assert_eq!(a, n + change, "one action a line, and one a change output");
+                let published =
+                    orchestrator::pczt::published_copy(&p.serialize().unwrap()).unwrap();
+                // The same copy without the labels, so each can be counted at the fitted length.
+                let unlabelled = Redactor::new(pczt::Pczt::parse(&published).unwrap())
+                    .redact_orchard_with(|mut b| {
+                        b.redact_actions(|mut a| a.clear_output_user_address())
+                    })
+                    .redact_ironwood_with(|mut b| {
+                        b.redact_actions(|mut a| a.clear_output_user_address())
+                    })
+                    .finish()
+                    .serialize()
+                    .unwrap();
+                assert!(unlabelled.len() < published.len(), "the lines carry labels");
+                // A label of 213 bytes takes two more for its length (a varint over 127).
+                let worst = unlabelled.len() + n * (FITTED_LABEL + 2);
+                let model = PCZT_FIXED_BYTES + PCZT_BYTES_PER_ACTION * a;
+                assert!(
+                    worst <= model,
+                    "nu7 {nu7}, {n} lines, {change} change: {worst} bytes published, the model counts {model}"
+                );
+                if n >= 20 {
+                    assert!(
+                        model * 9 <= worst * 10,
+                        "nu7 {nu7}, {n} lines, {change} change: the model ({model}) is more than a tenth above {worst}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A unified address of the three known receivers and one of an unknown type with `extra` bytes.
+    fn long_address(extra: usize) -> String {
+        use zcash_address::unified::{Address as Ua, Encoding, Receiver, Revision, Uitem};
+        use zcash_client_backend::data_api::testing::sapling::SaplingPoolTester;
+        let orchard =
+            match OrchardPoolTester::sk_default_address(&OrchardPoolTester::sk(&[0xf5; 32])) {
+                zcash_client_backend::address::Address::Unified(ua) => {
+                    ua.orchard().unwrap().to_raw_address_bytes()
+                }
+                _ => unreachable!("the outside address is unified"),
+            };
+        let sapling =
+            match SaplingPoolTester::sk_default_address(&SaplingPoolTester::sk(&[0xf5; 32])) {
+                zcash_client_backend::address::Address::Sapling(a) => a.to_bytes(),
+                _ => unreachable!("a Sapling address"),
+            };
+        let items = vec![
+            Uitem::Data(Receiver::P2pkh([7; 20])),
+            Uitem::Data(Receiver::Sapling(sapling)),
+            Uitem::Data(Receiver::Orchard(orchard)),
+            Uitem::Data(Receiver::Unknown {
+                typecode: 0x42,
+                data: vec![5; extra],
+            }),
+        ];
+        Ua::try_from_items(Revision::R0, items)
+            .unwrap()
+            .encode(&zcash_protocol::consensus::NetworkType::Regtest)
+    }
+
+    /// With the length of each address counted, the model stays at or above the published copy of what
+    /// this builder makes for addresses of any length, and a transaction within the cap for them has a
+    /// request that fits the relay, sealed by the real sealing with every action taken as a spend.
+    #[test]
+    fn the_size_model_bounds_long_addresses_too() {
+        use orchestrator::net_send::{
+            address_bytes_over_model, max_signable_actions_paying, seal_request_wire_in,
+            RequestVersion, SignRequest, SpendReq, PCZT_BYTES_PER_ACTION, PCZT_FIXED_BYTES,
+            RELAY_MAX_DATA, REQUEST_KIND,
+        };
+        let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let memo: &'static str = Box::leak("A".repeat(512).into_boxed_str());
+        let (mut within, mut over, mut uncounted) = (0, 0, 0);
+        for nu7 in [false, true] {
+            for (n, extra) in [
+                (20usize, 1usize),
+                (20, 100),
+                (19, 100),
+                (17, 100),
+                (20, 150),
+                (5, 1_000),
+                (3, 5_000),
+                (1, 11_000),
+                (1, 16_000),
+                (1, 25_000),
+            ] {
+                let to: &'static str = Box::leak(long_address(extra).into_boxed_str());
+                for single_change in [true, false] {
+                    let mut w = Wallet::of(vec![notes(&[2 * ZEC])]);
+                    w.nu7 = nu7;
+                    let lines = vec![
+                        Line {
+                            to: Some(to),
+                            ..Line::to_outside(10_000, Some(memo))
+                        };
+                        n
+                    ];
+                    let (p, _) =
+                        build_lines(&w, &lines, Selection::Largest, single_change).unwrap();
+                    let a = actions(&p);
+                    let published =
+                        orchestrator::pczt::published_copy(&p.serialize().unwrap()).unwrap();
+                    let plain = PCZT_FIXED_BYTES + PCZT_BYTES_PER_ACTION * a;
+                    let model = plain + address_bytes_over_model(vec![to; n]);
+                    let case = format!(
+                        "nu7 {nu7}, {n} lines of {} characters, {a} actions",
+                        to.len()
+                    );
+                    println!("LONG {case}: published {} model {model}", published.len());
+                    assert!(
+                        published.len() <= model,
+                        "{case}: {} bytes published, the model counts {model}",
+                        published.len()
+                    );
+                    uncounted += usize::from(published.len() > plain);
+                    for devices in [1usize, 3, 18, 32] {
+                        let pubs: Vec<String> = (0..devices)
+                            .map(|_| hex(&konclave_seal::DeviceKey::generate().public_bytes()))
+                            .collect();
+                        let req = SignRequest {
+                            kind: REQUEST_KIND.into(),
+                            sighash: "cd".repeat(32),
+                            spends: (0..a)
+                                .map(|i| SpendReq {
+                                    index: u32::MAX - i as u32,
+                                    alpha: "ab".repeat(32),
+                                })
+                                .collect(),
+                            pczt_hex: hex(&published),
+                        };
+                        let wire = seal_request_wire_in(&req, &pubs, RequestVersion::V1)
+                            .unwrap()
+                            .len();
+                        let cap = max_signable_actions_paying(devices, vec![to; n]);
+                        println!("LONG   {devices} devices: cap {cap} wire {wire}");
+                        if a <= cap {
+                            within += 1;
+                            assert!(
+                                wire <= RELAY_MAX_DATA,
+                                "{case}, {devices} devices, cap {cap}: {wire} > {RELAY_MAX_DATA}"
+                            );
+                        } else {
+                            over += usize::from(wire > RELAY_MAX_DATA);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            within > 0 && over > 0,
+            "both sides of the cap: {within}, {over}"
+        );
+        assert!(uncounted > 0, "the address length matters in some of these");
+    }
+
     /// The control: with no small notes, a 0.01 ZEC payment from a 1 ZEC note fits the cap.
     #[test]
     fn control_a_lone_large_note_pays_within_the_cap() {
-        let p = build(
-            &Wallet::of(vec![notes(&[ZEC])]),
-            1,
-            ZEC / 100,
-            Selection::Largest,
-        )
-        .unwrap();
+        let w = Wallet::of(vec![notes(&[ZEC])]);
+        let p = build(&w, 1, ZEC / 100, Selection::Largest).unwrap();
         assert_eq!(spent(&p), vec![ZEC]);
-        assert!(actions(&p) <= SEALED_CAP);
+        assert_eq!(
+            actions(&p),
+            1 + konclave_seal::proposal::CHANGE_SPLIT_MAX,
+            "one note spent: the payment and the split change"
+        );
+        // The rest is the split alone: the same payment with one change output is two actions.
+        let single = build_with(&w, 1, ZEC / 100, Selection::Largest, true).unwrap();
+        assert_eq!(spent(&single), vec![ZEC]);
+        assert_eq!(actions(&single), 2, "the payment and the change");
     }
 
     /// The control: small notes NEWER than the large note are not reached.
@@ -1514,7 +1704,11 @@ mod note_order {
         let w = Wallet::of(vec![small_notes(7), notes(&[ZEC])]);
         let p = build(&w, 1, ZEC / 100, Selection::Largest).unwrap();
         assert_eq!(spent(&p), vec![ZEC], "no small note is spent");
-        assert!(actions(&p) <= SEALED_CAP, "{} actions", actions(&p));
+        assert_eq!(
+            actions(&p),
+            1 + konclave_seal::proposal::CHANGE_SPLIT_MAX,
+            "one note spent: the payment and the split change"
+        );
     }
 
     /// The timing-free form: after any payment the vault's funds are a change
@@ -1796,6 +1990,7 @@ mod note_order {
                         memo: Some("b"),
                         to_vault: true,
                         expires_in: None,
+                        to: None,
                     },
                 ],
                 false,

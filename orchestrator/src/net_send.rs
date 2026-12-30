@@ -81,14 +81,33 @@ pub struct SealedRequest {
 /// also the ceiling on how large a payment the devices can be asked to sign (#821).
 pub const RELAY_MAX_DATA: usize = konclave_http::RELAY_MAX_DATA;
 
-/// The published PCZT's size, modelled as a fixed part plus a part per action, in bytes.
-///
-/// An UPPER bound on every vector in the repo, fitted on the LARGEST per-action size seen
-/// (`nu7_testnet.proven.pczt`: 5 actions, 25,679 bytes published, so (25,679 - 3,150) / 5 rounded up).
-/// A fit through the two Orchard v5 vectors alone (4,390 a action) undershoots that vector by 579 bytes,
-/// which is why it is not used. Pinned by `the_size_model_bounds_every_vector_in_the_repo`.
-pub const PCZT_FIXED_BYTES: usize = 3_150;
-pub const PCZT_BYTES_PER_ACTION: usize = 4_506;
+/// The published PCZT's size model (#1283). It lives in `konclave-seal`, beside the sealing it is
+/// measured through, so the seal's own capacity test and this crate read one copy.
+pub use konclave_seal::sign_request::{PCZT_BYTES_PER_ACTION, PCZT_FIXED_BYTES};
+
+/// The address length the per-action part already covers: a mainnet unified address of three receivers,
+/// in characters. The transaction carries the address of each paid line as it was given, so every
+/// character past this one is one more byte ([`address_bytes_over_model`]).
+pub const PCZT_ADDRESS_CHARS: usize = 213;
+
+/// What the paid addresses add to the modelled size: for each line, the characters of its address past
+/// [`PCZT_ADDRESS_CHARS`]. Zero for ordinary addresses.
+pub fn address_bytes_over_model<'a>(addresses: impl IntoIterator<Item = &'a str>) -> usize {
+    addresses
+        .into_iter()
+        .map(|a| a.len().saturating_sub(PCZT_ADDRESS_CHARS))
+        .sum()
+}
+
+// The relay sizes what it keeps of a room from this number and cannot see the estimate it comes from,
+// so a change to the estimate stops the build here until the relay's number follows it (#1283).
+// `the_largest_signable_transaction_per_vault_size` checks the action count the same way.
+// To mutate either constant when checking the size tests, switch this assertion off first. With it on,
+// the build fails here and no size test has run, so that failure proves nothing about the tests.
+const _: () = assert!(
+    PCZT_FIXED_BYTES + PCZT_BYTES_PER_ACTION * konclave_http::MAX_UNSEALED_ACTIONS
+        == konclave_http::MAX_UNSEALED_PCZT
+);
 
 /// Which encoding of the signing request a send publishes (#821). `V1` is the JSON request, sealed
 /// to the devices or, with none registered, in clear text. `V2` is `konclave_seal::sign_request`'s
@@ -100,12 +119,17 @@ pub enum RequestVersion {
     V2,
 }
 
-/// The length of the signing request for a transaction of `actions` actions at the modelled size,
-/// sealed by the real sealing to `devices` devices (none: the plaintext request, for `V1`). For `V1`
+/// The length of the signing request for a transaction of `actions` actions at the modelled size plus
+/// `extra` bytes, sealed by the real sealing to `devices` devices (none: the plaintext request, for `V1`). For `V1`
 /// every action is taken to be a real spend with a large index; for `V2` the request carries a
 /// content hash. Each is the largest a request of that many actions can be in its version.
-fn sealed_len_at_model(actions: usize, devices: usize, version: RequestVersion) -> usize {
-    let pczt = vec![0x5a; PCZT_FIXED_BYTES + PCZT_BYTES_PER_ACTION * actions];
+fn sealed_len_at_model(
+    actions: usize,
+    devices: usize,
+    version: RequestVersion,
+    extra: usize,
+) -> usize {
+    let pczt = vec![0x5a; PCZT_FIXED_BYTES + PCZT_BYTES_PER_ACTION * actions + extra];
     let keys: Vec<[u8; 32]> = (0..devices)
         .map(|_| konclave_seal::DeviceKey::generate().public_bytes())
         .collect();
@@ -143,7 +167,8 @@ fn sealed_len_at_model(actions: usize, devices: usize, version: RequestVersion) 
 /// The most actions a transaction can carry and still have its signing request, in `version` and
 /// sealed to `devices` devices, fit the relay at the modelled size (#821). Asked of the real sealing,
 /// not of a formula beside it, and remembered per version and device count up to
-/// [`crate::helper::MAX_SEATS`]. The one cap: a proposal and its send both ask it.
+/// [`crate::helper::MAX_SEATS`]. For ordinary addresses: a proposal and its send both ask
+/// [`max_signable_actions_paying`], which also counts the length of each address.
 ///
 /// It depends on the vault: each device adds a box to the request, so a 2-of-3 can sign a larger
 /// transaction than a 32-seat vault. A count, so it can be asked of the UNPROVEN transaction at
@@ -158,14 +183,29 @@ pub fn max_signable_actions_in(devices: usize, version: RequestVersion) -> usize
     if version == RequestVersion::V2 && devices == 0 {
         return 0;
     }
-    let derive = || {
-        (1..)
-            .find(|&n| sealed_len_at_model(n, devices, version) > RELAY_MAX_DATA)
-            .map_or(0, |over| over - 1)
-    };
+    let derive = || largest_fitting(devices, version, 0);
     match KNOWN[version as usize].get(devices) {
         Some(cell) => *cell.get_or_init(derive),
         None => derive(),
+    }
+}
+
+/// The most actions whose request, at the modelled size plus `extra` bytes, fits the relay.
+fn largest_fitting(devices: usize, version: RequestVersion, extra: usize) -> usize {
+    (1..)
+        .find(|&n| sealed_len_at_model(n, devices, version, extra) > RELAY_MAX_DATA)
+        .map_or(0, |over| over - 1)
+}
+
+/// The one cap a proposal and its send both ask: [`max_signable_actions`], with the length of each
+/// paid address counted. Zero when the addresses alone fill the request.
+pub fn max_signable_actions_paying<'a>(
+    devices: usize,
+    addresses: impl IntoIterator<Item = &'a str>,
+) -> usize {
+    match address_bytes_over_model(addresses) {
+        0 => max_signable_actions(devices),
+        extra => largest_fitting(devices, RequestVersion::V1, extra),
     }
 }
 
@@ -1232,28 +1272,78 @@ mod tests {
         assert!(sigs.is_some(), "this payment's own response is collected");
     }
 
-    // #821. The numbers themselves, so a sealing that grows or shrinks shows up here as a changed
-    // limit rather than quietly moving what a vault may propose. A 2-of-3 signs a 5-line payroll
-    // (six actions with its change) as it did before the limit existed; only the largest vaults are
-    // held to five.
+    // #821, #1283. The numbers themselves, so a sealing or a size model that grows or shrinks shows
+    // up here as a changed limit rather than quietly moving what a vault may propose. A 2-of-3 signs
+    // a 20-line payroll (21 actions with its change) in the first request; a vault of 19 devices or
+    // more is held to 20 actions.
     #[test]
     fn the_largest_signable_transaction_per_vault_size() {
-        for (devices, max) in [(0, 13), (1, 6), (2, 6), (3, 6), (5, 6), (31, 6), (32, 5)] {
+        for (devices, max) in [
+            (0, 44),
+            (1, 21),
+            (2, 21),
+            (3, 21),
+            (5, 21),
+            (10, 21),
+            (18, 21),
+            (19, 20),
+            (20, 20),
+            (31, 20),
+            (32, 20),
+        ] {
             assert_eq!(max_signable_actions(devices), max, "{devices} devices");
         }
+        // The relay sizes a room from the unsealed cap (`relay-server`, `LARGEST_CEREMONY_BYTES`).
+        assert_eq!(max_signable_actions(0), konclave_http::MAX_UNSEALED_ACTIONS);
         // And each answer is the edge: it fits, one more does not.
         for devices in [0, 3, 32] {
             let max = max_signable_actions(devices);
-            assert!(sealed_len_at_model(max, devices, RequestVersion::V1) <= RELAY_MAX_DATA);
-            assert!(sealed_len_at_model(max + 1, devices, RequestVersion::V1) > RELAY_MAX_DATA);
+            assert!(sealed_len_at_model(max, devices, RequestVersion::V1, 0) <= RELAY_MAX_DATA);
+            assert!(sealed_len_at_model(max + 1, devices, RequestVersion::V1, 0) > RELAY_MAX_DATA);
         }
         // Past the seats the app offers it is still answered, never cached out of bounds.
-        assert!(max_signable_actions(64) <= 5);
+        assert!(max_signable_actions(64) <= 20);
+    }
+
+    /// The length of each paid address is counted: nothing up to the covered length, one byte for each
+    /// character past it, summed over the lines, down to a cap of zero.
+    #[test]
+    fn the_cap_counts_the_length_of_each_address() {
+        let of = |chars: usize| "u".repeat(chars);
+        let covered = of(PCZT_ADDRESS_CHARS);
+        let ordinary = vec![covered.as_str(); 20];
+        assert_eq!(address_bytes_over_model(ordinary.iter().copied()), 0);
+        for devices in [0, 1, 3, 19, 32] {
+            assert_eq!(
+                max_signable_actions_paying(devices, ordinary.iter().copied()),
+                max_signable_actions(devices)
+            );
+        }
+        // The covered length by number, not by the constant: a smaller one would charge ordinary
+        // addresses and lower the cap, a larger one would let long addresses through uncounted.
+        assert_eq!(
+            address_bytes_over_model([of(213).as_str(), of(214).as_str()]),
+            1
+        );
+        assert_eq!(
+            max_signable_actions_paying(18, [of(213).as_str(); 20]),
+            21,
+            "a 20-line payroll to ordinary addresses, at the last device count that allows 21"
+        );
+        let one_more = of(PCZT_ADDRESS_CHARS + 1);
+        assert_eq!(
+            address_bytes_over_model([one_more.as_str(), "short", one_more.as_str()]),
+            2
+        );
+        let long = of(PCZT_ADDRESS_CHARS + PCZT_BYTES_PER_ACTION);
+        let three = max_signable_actions_paying(3, [long.as_str(); 3]);
+        assert!(three < max_signable_actions(3) && three + 4 >= max_signable_actions(3));
+        assert_eq!(max_signable_actions_paying(3, [of(40_227).as_str()]), 0);
     }
 
     // #821. The second request carries more than the first for every vault size, and each answer is
-    // its edge. The numbers are asked of the function, never pinned: the design records 20 actions
-    // up to 30 devices and 19 at 31 and 32 for the model as it stands.
+    // its edge. The numbers are asked of the function, never pinned: for the model as it stands
+    // (#1283) they run from 69 actions at one device to 65 at 31 and 32.
     #[test]
     fn the_second_request_carries_more_and_each_cap_is_its_edge() {
         let seats = crate::helper::MAX_SEATS as usize;
@@ -1270,8 +1360,8 @@ mod tests {
                 max > max_signable_actions_in(devices, RequestVersion::V1),
                 "{devices}"
             );
-            assert!(sealed_len_at_model(max, devices, RequestVersion::V2) <= RELAY_MAX_DATA);
-            assert!(sealed_len_at_model(max + 1, devices, RequestVersion::V2) > RELAY_MAX_DATA);
+            assert!(sealed_len_at_model(max, devices, RequestVersion::V2, 0) <= RELAY_MAX_DATA);
+            assert!(sealed_len_at_model(max + 1, devices, RequestVersion::V2, 0) > RELAY_MAX_DATA);
         }
     }
 
