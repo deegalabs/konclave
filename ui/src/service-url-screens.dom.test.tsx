@@ -14,6 +14,9 @@ const en = (k: string, vars: Record<string, string> = {}): string =>
 // neither stored nor acted on: no vault is created and nothing reloads. Mounted as the member sees
 // them, with only the shell detection and the vault reads faked (as in desktop-local-coord).
 const shell = vi.hoisted(() => ({ desktop: true }))
+// New vaults are closed in this build (creation-closed.dom.test.tsx). These tests stand below that rule:
+// they check the creation screens the app still carries.
+vi.mock('./create-rule', async (orig) => ({ ...(await orig<typeof import('./create-rule')>()), creationClosed: () => false }))
 vi.mock('./platform', () => ({ get isDesktop() { return shell.desktop } }))
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),

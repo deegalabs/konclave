@@ -1,14 +1,14 @@
 # Your first day with a vault
 
-> For a group that has just created a Konclave vault, and for the treasurer who will run it. It says
+> For a group that has a Konclave vault, and for the treasurer who will run it. It says
 > what to do on day one, how money comes in, how a payment goes out, and what to do if something
 > stops working. It is written from [GUIDE.md](GUIDE.md), [RECOVERY.md](RECOVERY.md),
 > [CLAIMS.md](CLAIMS.md), the [README](../README.md) and the app's own screens; where they say
 > more, they win.
 >
 > The app carries this guide in English and Portuguese, under **Docs → Your first day**
-> ([konclave-demo.vercel.app/#/docs/first-day](https://konclave-demo.vercel.app/#/docs/first-day)),
-> and links it from the last screen of creating a vault. This file stays its English source.
+> ([konclave-demo.vercel.app/#/docs/first-day](https://konclave-demo.vercel.app/#/docs/first-day)).
+> This file stays its English source.
 
 Start small: Konclave runs on the Zcash main network, with real ZEC. It has not been independently
 audited, and until [#567](https://github.com/deegalabs/konclave/issues/567) is fixed a payment the
@@ -43,8 +43,10 @@ Do these five things while everyone who created the vault is still together.
    backup was made. If the app says your copy "restores your seat but is missing the vault's
    viewing key", make it again from Settings once the vault shows its balance. A backup made on an
    Open vault brings back your seat, not the vault
-   ([RECOVERY.md](RECOVERY.md#the-complete-recovery-kit)). If your vault says Open, do not fund
-   it: create a new one ([#406](https://github.com/deegalabs/konclave/issues/406)).
+   ([RECOVERY.md](RECOVERY.md#the-complete-recovery-kit)). If your vault says Open, do not add
+   funds to it: it cannot be made Private in place
+   ([#406](https://github.com/deegalabs/konclave/issues/406)), and the app refuses to sign a payment
+   out of it. If it holds funds, write to security@deegalabs.com.
 5. **Write down who holds which seat.** Each member signs with their own device, and no one can sign
    for someone else. Know who the members are and how to reach them, because a payment needs enough
    of them at the same time (section 3).
@@ -66,13 +68,15 @@ replace a lost seat or change the members of an existing vault
 
 1. Open **Add funds**. If the app first shows a **Viewing code**, compare it as in section 1.
    Then the screen shows the vault's address (it starts with `u1`), a QR code and a payment link.
-2. Send ZEC to that address from any Zcash wallet. Receiving needs no approval and no signature.
+2. Send ZEC to that address from a shielded Zcash wallet; the app's docs list which ones, under
+   **Where to send from**. Receiving needs no approval and no signature.
 3. The address is shielded: amounts and parties are encrypted on the chain. New funds arrive
    shielded, and the balance appears after the vault syncs
    ([GUIDE.md, UC-3](GUIDE.md#uc-3---fund--receive)).
-4. Check the **Vault history** list on the same screen. A deposit shows as "received", first
-   as "pending" and then with its block number; it can take a few minutes to appear. It can be
-   spent a few blocks after it is mined.
+4. The line above the QR says how far money coming in has got: confirming, with how many of the
+   10 confirmations a deposit needs it has, then confirmed. A deposit shows in the **Vault history**
+   list only once it is in a block, which can take a few minutes, and it can be spent 10
+   confirmations later.
 
 Keep in mind who can read the vault's books: the members, and also our hosted coordinator, which
 holds the vault's viewing key and can see the balance, the payments, the amounts, the memos and

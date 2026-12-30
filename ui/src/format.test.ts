@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { amountAmbiguous, amountTyped, typedAmountZat, fmtZec, fmtZatExact, fmtZecExact, parseZecToZat, zatToZec, expiryLabel, fmtDate, fingerprintCode, vaultFingerprint } from './format'
 import type { TFn } from './i18n'
 
@@ -57,6 +57,18 @@ describe('expiryLabel', () => {
   it('reports expired when the moment has passed', () => {
     const past = Math.floor(Date.now() / 1000) - 3600
     expect(expiryLabel(past, t)).toBe('expiry.expired')
+  })
+  it('reads the deadline second as the coordinator does: open through it, expired after it', () => {
+    const e = 1_800_000_000
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(e * 1000 + 999)
+      expect(expiryLabel(e, t)).not.toBe('expiry.expired')
+      vi.setSystemTime((e + 1) * 1000)
+      expect(expiryLabel(e, t)).toBe('expiry.expired')
+    } finally {
+      vi.useRealTimers()
+    }
   })
   it('uses hours under 48h and days beyond', () => {
     const inTenHours = Math.floor(Date.now() / 1000) + 10 * 3600

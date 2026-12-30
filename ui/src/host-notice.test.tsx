@@ -75,7 +75,7 @@ describe('the host line', () => {
   it('the Shell passes the alert flag, and the Vaults dialogs point at it', () => {
     expect(codeOf('screens/NetVault.tsx')).toContain('<HostNotice alert={!error} />')
     const v = codeOf('screens/Vaults.tsx')
-    expect((v.match(/describedBy=\{HOST_NOTICE_ID\}/g) ?? []).length).toBe(3)
+    expect((v.match(/describedBy=\{(closed \? `\$\{INVITED_ID\} \$\{HOST_NOTICE_ID\}` : )?HOST_NOTICE_ID\}/g) ?? []).length).toBe(3)
     expect((v.match(/<HostNotice \/>/g) ?? []).length).toBe(2) // import and unlock; create is the Shell's
   })
 })

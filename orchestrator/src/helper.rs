@@ -602,6 +602,11 @@ pub fn payroll_title(raw: Option<&str>) -> Result<Option<String>, PayrollTitleEr
 }
 
 impl HelperProposal {
+    /// The deadline in unix seconds, `None` for none: `expiry_unix == 0` means no deadline.
+    pub(crate) fn deadline(&self) -> Option<i64> {
+        (self.expiry_unix != 0).then(|| i64::try_from(self.expiry_unix).unwrap_or(i64::MAX))
+    }
+
     /// Recompute the state from the votes / clock. `sent` sticks, and so does `expired` once its
     /// deadline has passed. `ready` once approvals reach the threshold; `refused` once refusals make
     /// the quorum unreachable (`total - refusals < threshold`), derived on every call, so a withdrawn
@@ -631,7 +636,10 @@ impl HelperProposal {
         // Read by the record's own basis: a payment refused before any vote was signed stays refused.
         let basis = self.reading_basis(basis);
         let c = counted(&self.votes, &basis, self.total);
-        let expired = self.expiry_unix != 0 && now >= self.expiry_unix;
+        let now = i64::try_from(now).unwrap_or(i64::MAX);
+        let expired = self
+            .deadline()
+            .is_some_and(|e| crate::proposal::past_deadline(e, now));
         use crate::proposal::{decide, Decision};
         self.state = match decide(c.approvals, c.refusals, self.threshold, self.total, expired) {
             Decision::Refused => "refused",
@@ -5630,6 +5638,18 @@ mod tests {
         assert_eq!(p.approvals.len(), 2);
         // Expiry wins over ready.
         p.expiry_unix = 300;
+        p.recompute(301, &[]);
+        assert_eq!(p.state, "expired");
+    }
+
+    /// The deadline second itself still belongs to the approval: the coordinator, the bridge and
+    /// the screen read it the same way.
+    #[test]
+    fn a_proposal_at_its_deadline_second_has_not_expired() {
+        let mut p = mk_prop("v", "p5");
+        p.expiry_unix = 300;
+        p.recompute(300, &[]);
+        assert_ne!(p.state, "expired");
         p.recompute(301, &[]);
         assert_eq!(p.state, "expired");
     }

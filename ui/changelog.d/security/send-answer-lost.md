@@ -1,1 +1,0 @@
-- **A send whose answer does not arrive is reported more carefully.**

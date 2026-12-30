@@ -40,18 +40,22 @@ They were not moved: rewriting history to tidy it is how context gets lost.
 
 ## [Unreleased]
 
-Production runs commit 0fe26198 (v0.27.1) since 2026-12-15 at about 23:59 UTC, and ran f063376f
-(v0.27.0) from 2026-12-14 at about 23:30 UTC: the NU8 entry is live from 0fe26198, every other entry in
-this section from f063376f at the latest.
+Production runs commit 1cd9cb41 (v0.28.0) since 2026-12-28 at about 15:41 UTC. Before it, it ran 2b2082c1
+(v0.27.2) from 2026-12-17, 0fe26198 (v0.27.1) from 2026-12-15 at about 23:59 UTC and f063376f (v0.27.0) from
+2026-12-14 at about 23:30 UTC. Five entries of this section are live from 1cd9cb41: the more durable record of
+each payment, the message for a send that could not be recorded, the check of the send records' folders at
+boot, the case of a refused destination, and the expired address. "Payments work again" is live from
+2b2082c1, the pause around NU8 from 0fe26198, and every other entry from f063376f at the latest.
 
 ### Security
 
 - **The record of each payment the coordinator sends is kept more durably.** Nothing changes
-  for members in ordinary use. The full account follows once the hosted coordinator runs this.
+  for members in ordinary use. The hosted coordinator has run this since 2026-12-28. The full account is
+  published with the disclosure of this fix.
 
 - **The coordinator checks requests, and the actions members sign, more strictly.** Nothing
-  changes for members in ordinary use. The full account follows once the hosted coordinator runs
-  this.
+  changes for members in ordinary use. The hosted coordinator runs this. The full account is
+  published with the disclosure of this fix.
 
 - **The copy of a transaction the coordinator shares for signing no longer carries what finishes
   it.** The copy each device receives to check and sign a payment also carried each action's
@@ -298,6 +302,9 @@ this section from f063376f at the latest.
   has run this since 2026-10-22.
 
 ### Fixed
+
+- **The coordinator checks at boot that the folders of its send records can be made durable.**
+  The log says so when they cannot.
 
 - **A refused destination says which case it is.** When the coordinator refuses the address of a
   payment or a payroll line, its answer now carries a stable `reason` code beside the text

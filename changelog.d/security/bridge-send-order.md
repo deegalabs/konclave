@@ -1,1 +1,0 @@
-- **The local bridge's send follows the same steps as the coordinator's.** The full account is published with the disclosure of this fix.

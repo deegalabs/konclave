@@ -89,6 +89,30 @@ describe('the proposal names what is out of the ordinary', () => {
     expect(en('unusual.aid').startsWith('What your device reads')).toBe(true)
   })
 
+  it('a ready payment past its deadline is not read for a second look, and one inside its deadline is', async () => {
+    const lapsed = { ...toNew, state: 'ready', expiry_unix: Math.floor(Date.now() / 1000) - 3600 }
+    detailOf({ proposal: lapsed, lines: [] })
+    mount('p-new')
+    await screen.findByText(en('proposal.pastDeadline'))
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(note()).toBeNull()
+    cleanup()
+    // Pair: the same ready payment with time left is read.
+    detailOf({ proposal: { ...toNew, state: 'ready', expiry_unix: Math.floor(Date.now() / 1000) + 3600 }, lines: [] })
+    mount('p-new')
+    expect(await screen.findByText(en('unusual.first', { who: shortAddr(NEW) }))).toBeTruthy()
+  })
+
+  it('a payment past its deadline is not read for a second look: it can no longer be voted on or sent', async () => {
+    const lapsed = { ...toNew, expiry_unix: Math.floor(Date.now() / 1000) - 3600 }
+    detailOf({ proposal: lapsed, lines: [] })
+    mount('p-new')
+    await waitFor(() => expect(getBookWithLines).toHaveBeenCalled())
+    await screen.findByText(/passed without reaching quorum/)
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
+    expect(note()).toBeNull()
+  })
+
   it('an amount over twice what the address usually receives', async () => {
     const big = payment('p-big', OLD, 1000, T0 + 100, 'awaiting')
     detailOf({ proposal: big, lines: [] })

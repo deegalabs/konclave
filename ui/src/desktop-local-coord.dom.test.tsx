@@ -13,6 +13,9 @@ const en = (k: string): string => dict[k] ?? k
 // chooser on Vaults and the coordination row in Settings, so both screens are mounted here and both
 // are read the way a member sees them. Only the shell detection and the vault reads are fakes.
 const shell = vi.hoisted(() => ({ desktop: true }))
+// New vaults are closed in this build (creation-closed.dom.test.tsx). These tests stand below that rule:
+// they check the creation screens the app still carries.
+vi.mock('./create-rule', async (orig) => ({ ...(await orig<typeof import('./create-rule')>()), creationClosed: () => false }))
 vi.mock('./platform', () => ({ get isDesktop() { return shell.desktop } }))
 vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),

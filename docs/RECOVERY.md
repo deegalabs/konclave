@@ -84,7 +84,8 @@ restores full control but defeats the single-person-proof property, so do not do
 multi-party vault.
 
 A member who leaves the group, rather than losing a device, keeps their seat: a seat cannot be
-removed or replaced (#154). The group moves the money to a new vault instead:
+removed or replaced (#154). The group moves the money out instead, with a normal payment to an
+ordinary single-signature shielded wallet, not to another vault:
 [WHEN_A_MEMBER_LEAVES.md](WHEN_A_MEMBER_LEAVES.md).
 
 ### B. Helper volume lost or a vault dir deleted (identity recovery)
@@ -645,4 +646,4 @@ machine, the other a database id a rebuild re-mints.
   coordinator.
 - **#308** tracks the recovery-claim honesty pass (member-recovery / inheritance are not shipped).
 - **#388** (done 2026-08-30): a leaked vault id no longer opens the reads on a Private vault; Open
-  vaults stay readable until re-created (#406).
+  vaults stay readable by whoever has their id, and cannot be made Private in place (#406, not built).
