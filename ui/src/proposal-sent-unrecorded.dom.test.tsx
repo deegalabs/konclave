@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { withStances } from './test-stances'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { I18nProvider } from './i18n'
 import { en as dict } from './i18n/en'
@@ -46,6 +46,24 @@ const sendForReal = async () => {
   await waitFor(() => expect(sendProposal).toHaveBeenCalledWith('p1', false))
 }
 
+// Lets an answer land and be drawn before the screen is read: a check that something did NOT change
+// passes for nothing if the screen has not been drawn again yet.
+const settle = (land: () => void) => act(async () => { land(); await new Promise((r) => setTimeout(r, 20)) })
+
+// A read of the proposal held open from before the send; `release` ends it with the given answer.
+// The button is on the page before the poll's effect listens for focus, so one focus can be missed:
+// focus is sent again until the read starts.
+const lateRead = async () => {
+  let release: (v: unknown) => void = () => {}
+  const before = getProposalDetail.mock.calls.length
+  getProposalDetail.mockImplementationOnce(() => new Promise((r) => { release = r }))
+  await waitFor(() => {
+    fireEvent(window, new Event('focus'))
+    expect(getProposalDetail.mock.calls.length).toBeGreaterThan(before)
+  })
+  return (v: unknown) => release(v)
+}
+
 describe('proposal: a send that went out but was not recorded', () => {
   beforeEach(() => {
     localStorage.setItem('konclave.locale', 'en')
@@ -54,7 +72,8 @@ describe('proposal: a send that went out but was not recorded', () => {
     getBalance.mockResolvedValue({ configured: true, spendable_zat: 500000000, total_zat: 500000000, chain_tip_height: 3500120 })
     readTransactions.mockResolvedValue([])
     getProposals.mockResolvedValue([payment])
-    getProposalDetail.mockResolvedValue({ proposal: payment, lines: [] })
+    // Reset first: an answer a failed test left queued must not reach the next one.
+    getProposalDetail.mockReset().mockResolvedValue({ proposal: payment, lines: [] })
   })
   afterEach(() => { cleanup(); localStorage.clear(); readableNow.v = true })
 
@@ -121,31 +140,16 @@ describe('proposal: a send that went out but was not recorded', () => {
   })
 
   it('a read that started before the send and ends after it does not put the payment back on ready', async () => {
-    let release: (v: unknown) => void = () => {}
     mount()
     await screen.findByRole('button', { name: en('proposal.signSendPayment') })
-    const before = getProposalDetail.mock.calls.length
-    getProposalDetail.mockImplementationOnce(() => new Promise((r) => { release = r }))
-    fireEvent(window, new Event('focus'))
-    await waitFor(() => expect(getProposalDetail.mock.calls.length).toBeGreaterThan(before))
+    const release = await lateRead()
     sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: false, txid: TXID, proposal: payment, recordError: 'proposal record: disk full' })
     await sendForReal()
     expect(await screen.findByText(TXID)).toBeTruthy()
-    release({ proposal: payment, lines: [] })
-    await new Promise((r) => setTimeout(r, 20))
+    await settle(() => release({ proposal: payment, lines: [] }))
     expect(screen.getByText(TXID)).toBeTruthy()
     expect(screen.queryByRole('button', { name: en('proposal.signSendPayment') })).toBeNull()
   })
-
-  // A read of the proposal held open from before the send; `release` ends it with the given answer.
-  const lateRead = async () => {
-    let release: (v: unknown) => void = () => {}
-    const before = getProposalDetail.mock.calls.length
-    getProposalDetail.mockImplementationOnce(() => new Promise((r) => { release = r }))
-    fireEvent(window, new Event('focus'))
-    await waitFor(() => expect(getProposalDetail.mock.calls.length).toBeGreaterThan(before))
-    return (v: unknown) => release(v)
-  }
 
   it('a real send answered as a practice run, with a txid, is still unclear and shows no txid', async () => {
     sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: true, txid: TXID, sighash: 'ab', proposal: { ...payment, state: 'sent', txid: TXID } })
@@ -162,8 +166,7 @@ describe('proposal: a send that went out but was not recorded', () => {
     sendProposal.mockReset().mockResolvedValue({ ok: true, dryRun: false, txid: TXID, proposal: { ...payment, state: 'sent', txid: TXID } })
     await sendForReal()
     expect(await screen.findByText(TXID)).toBeTruthy()
-    release({ proposal: payment, lines: [] })
-    await new Promise((r) => setTimeout(r, 20))
+    await settle(() => release({ proposal: payment, lines: [] }))
     expect(screen.queryByRole('button', { name: en('proposal.signSendPayment') })).toBeNull()
   })
 
@@ -192,13 +195,15 @@ describe('proposal: a send that went out but was not recorded', () => {
     const view = mount()
     await sendForReal()
     expect(await screen.findByText(TXID)).toBeTruthy()
+    let release: (v: unknown) => void = () => {}
     const before = getProposalDetail.mock.calls.length
+    getProposalDetail.mockImplementationOnce(() => new Promise((r) => { release = r }))
     readableNow.v = false
     view.rerender(tree())
     readableNow.v = true
     view.rerender(tree())
     await waitFor(() => expect(getProposalDetail.mock.calls.length).toBeGreaterThan(before))
-    await new Promise((r) => setTimeout(r, 20))
+    await settle(() => release({ proposal: payment, lines: [] }))
     expect(screen.getByText(TXID)).toBeTruthy()
     expect(screen.queryByRole('button', { name: en('proposal.signSendPayment') })).toBeNull()
   })

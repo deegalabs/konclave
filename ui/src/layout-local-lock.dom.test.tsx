@@ -58,6 +58,8 @@ const mount = () => render(
     <Routes><Route element={<Layout />}><Route path="/dashboard" element={<Probe />} /></Route><Route path="/vaults" element={<p>vaults page</p>} /></Routes>
   </I18nProvider></MemoryRouter>,
 )
+// The screen's text is on the page before its effect runs, so its mount is waited for, not read at once.
+const mountedOnce = () => waitFor(() => expect(mounts.n).toBe(1))
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 60)) })
 
 beforeEach(() => {
@@ -94,14 +96,14 @@ describe('a protected vault this device holds is not named before it is unlocked
     health.mockReturnValue(new Promise(() => {}))
     mount()
     await screen.findByText('screen')
-    expect(mounts.n).toBe(1)
+    await mountedOnce()
   })
 
   it('T6: an open vault mounts its screen once the decision lands', async () => {
     await save(false)
     mount()
     await screen.findByText('screen')
-    expect(mounts.n).toBe(1)
+    await mountedOnce()
   })
 
   it('T2: the coordinator unreachable at load still reaches the overlay, and after the unlock the screen mounts and reads', async () => {
@@ -146,6 +148,7 @@ describe('a protected vault this device holds is not named before it is unlocked
     await saveSecond()
     mount()
     await screen.findByText('screen')
+    await mountedOnce()
     await settle()
     getVault.mockClear()
     const mountsBefore = mounts.n
@@ -163,6 +166,7 @@ describe('a protected vault this device holds is not named before it is unlocked
     await saveSecond()
     mount()
     await screen.findByText('screen')
+    await mountedOnce()
     await settle()
     getVault.mockClear()
     const mountsBefore = mounts.n
