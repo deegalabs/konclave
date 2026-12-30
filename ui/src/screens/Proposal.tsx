@@ -27,6 +27,8 @@ import { approvalsShown, hasVoted, myUncounted, people, stancesKnown } from '../
 import { useVaultSigner } from '../VaultSigner'
 import { useProposer } from '../use-proposer'
 import { UnusualNote } from '../UnusualNote'
+import { ProposalError } from '../SendError'
+import type { Shortfall } from '../shortfall'
 import { useUnusual } from '../useUnusual'
 import { sendPendingOf, isOpen, heldNoticeKey, settleRefusalOf, settledNoteOf, stateOf, proposalStampKeyOf, PAST_DEADLINE_KEY } from '../desk'
 
@@ -69,7 +71,9 @@ export default function Proposal() {
   // (#591), never the stored `myName`, which keeps the old name after a rename on another device
   // (#660). A device may only ever cast its OWN vote (never another member's).
   const { acting, name: me } = useProposer(voteVault ? { id: voteVault } : null, 'vote')
-  const [error, setError] = useState<string | null>(null)
+  // `shortfall` travels beside the text, so the page can veil its figures (#1016).
+  const [failed, setFailed] = useState<{ text: string; shortfall?: Shortfall } | null>(null)
+  const setError = (text: string | null, shortfall?: Shortfall) => setFailed(text === null ? null : { text, shortfall })
   const [sending, setSending] = useState<null | 'dry' | 'real'>(null)
   const [dryOk, setDryOk] = useState<string | null>(null)
   const [confirmSend, setConfirmSend] = useState(false)
@@ -290,7 +294,7 @@ export default function Proposal() {
       // The plan this page shows, read the one way (`readPlan`); no plan names no line.
       const shown = readPlan(p.id, p, { proposal: p, lines })
       const expired = res.expired && { refusal: res.expired, lines: shown?.kind === 'payroll' ? shown.lines.length : 0 }
-      setError(humanError(t, res.error, res.detail, undefined, expired))
+      setError(humanError(t, res.error, res.detail, undefined, expired), res.shortfall)
       return
     }
     // What was asked decides a dry run. A real send answered as a dry run is not known to have
@@ -368,7 +372,7 @@ export default function Proposal() {
         {heldBlock}
         {!pending && note?.kind === 'released' && <div className="hint mt" role="status" tabIndex={-1} ref={noteRef}>{releasedTextFor(note.found, false, p)}</div>}
         {canRefuse && <div className="btns mt"><button className="btn" onClick={() => vote(false)} disabled={busy || !voteVault}>{t('proposal.refuse')}</button></div>}
-        {error && <div className="hint err mt" role="alert">{error}</div>}
+        {failed && <div className="hint err mt" role="alert" aria-atomic="false"><ProposalError {...failed} /></div>}
       </main></>)
   }
   // Exact, never rounded to four places: the fee and total beside it are exact, and the signing
@@ -651,7 +655,7 @@ export default function Proposal() {
           </>
         )}
 
-        {error && <div className="hint err mt" role="alert">{error}</div>}
+        {failed && <div className="hint err mt" role="alert" aria-atomic="false"><ProposalError {...failed} /></div>}
       </main>
 
       {confirmSend && canSend && (

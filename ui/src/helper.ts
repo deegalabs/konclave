@@ -21,6 +21,7 @@ import { deriveReadKey } from './vault-secret'
 import { bytesToHex } from './bytes'
 import type { WriteProof } from './device-key'
 import type { SendReply, TooLarge } from './send-outcome'
+import { shortfallOf, type Shortfall } from './shortfall'
 import type { Stance } from './stance'
 
 // The env is read one key at a time, never as an object (#605, src/env-reads.test.ts).
@@ -260,7 +261,7 @@ export function tooLargeOf(body: unknown): TooLarge | undefined {
   return { actions: b.actions, max: b.max_actions, plan: b.plan }
 }
 
-export interface HelperPostFailure { status: number; error?: string; code?: string; reason?: string; updateRequired?: boolean; busy?: boolean; tooLarge?: TooLarge; expired?: DestinationExpired }
+export interface HelperPostFailure { status: number; error?: string; code?: string; reason?: string; updateRequired?: boolean; busy?: boolean; tooLarge?: TooLarge; expired?: DestinationExpired; shortfall?: Shortfall }
 
 /** The failure from the most recent `postJson`, or null. Cleared by the next call. */
 export function lastHelperPostFailure(): HelperPostFailure | null {
@@ -303,7 +304,7 @@ async function postJsonResult<T>(path: string, body: unknown, extra: Record<stri
       const stillBusy = busyWrite(busyOf(res.status, answer))
       return { failure: stillBusy
         ? { status: res.status, error: 'vault busy', busy: true }
-        : { status: res.status, error: j?.error, code: typeof j?.code === 'string' ? j.code : undefined, reason: typeof j?.reason === 'string' ? j.reason : undefined, updateRequired: j?.update_required === true, tooLarge: tooLargeOf(answer), expired: destinationExpiredOf(answer) } }
+        : { status: res.status, error: j?.error, code: typeof j?.code === 'string' ? j.code : undefined, reason: typeof j?.reason === 'string' ? j.reason : undefined, updateRequired: j?.update_required === true, tooLarge: tooLargeOf(answer), expired: destinationExpiredOf(answer), shortfall: shortfallOf(answer) } }
     }
     return { ok: answer as T }
   } catch {
@@ -786,11 +787,14 @@ export async function executeProposal(args: {
       const tooLarge = tooLargeOf(data)
       // #1053: an address that expired between the proposal and the send. Nothing was built.
       const expired = destinationExpiredOf(data)
+      // #1016: the vault can no longer fund it, found at the send's last gate, with both figures.
+      const shortfall = shortfallOf(data)
       if (raw || stillBusy) {
         return {
           error: raw || 'vault busy',
           ...(tooLarge ? { tooLarge } : {}),
           ...(expired ? { expired } : {}),
+          ...(shortfall ? { shortfall } : {}),
           ...(stillBusy ? { busy: stillBusy } : {}),
           ...(state ? { state } : {}),
           ...(txid ? { txid } : {}),

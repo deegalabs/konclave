@@ -20,6 +20,10 @@ describe('the short-of-funds message carries the wait (#710)', () => {
       it(`${loc} ${k} keeps the shortfall`, () => {
         expect(s).toContain('{short}')
       })
+      // The figure is worked out from the estimated fee, and the coordinator can need more (#1016).
+      it(`${loc} ${k} gives the shortfall as a minimum`, () => {
+        expect(s).toMatch(loc === 'en' ? /at least \**\{short\}/ : /pelo menos \**\{short\}/)
+      })
       it(`${loc} ${k} says a few blocks, and names no minutes`, () => {
         expect(s).toMatch(loc === 'en' ? /a few blocks/ : /alguns blocos/)
         expect(s).not.toMatch(/minute|minuto/i)

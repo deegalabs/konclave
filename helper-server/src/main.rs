@@ -970,19 +970,7 @@ fn refuse_if_unfunded(
     if let Ok(b) = vault_balance(cfg, reg) {
         let spendable = b.shielded_spendable_zat;
         if wanted > spendable {
-            return Ok(Some(resp(
-                422,
-                json!({
-                    "error": "insufficient funds",
-                    "available_zat": spendable,
-                    "required_zat": wanted,
-                    "short_zat": wanted.saturating_sub(spendable),
-                    "detail": format!(
-                        "the vault can spend {spendable} zatoshi and this asks for {wanted}, before any network fee"
-                    ),
-                })
-                .to_string(),
-            )));
+            return Ok(Some(insufficient_funds_resp(spendable, wanted, false)));
         }
     }
 
@@ -1051,20 +1039,33 @@ fn funding_answer(f: Funding, plan: &SpendPlan) -> Option<Resp> {
             Funding::Short {
                 available,
                 required,
-            } => Some(resp(
-                422,
-                json!({
-                    "error": "insufficient funds",
-                    "available_zat": available,
-                    "required_zat": required,
-                    "short_zat": required.saturating_sub(available),
-                    "detail": format!(
-                        "the vault holds {available} zatoshi and this needs {required} (amount plus the network fee)"
-                    ),
-                })
-                .to_string(),
-            )),
+            } => Some(insufficient_funds_resp(available, required, true)),
     }
+}
+
+/// The answer to a payment or payroll the vault cannot fund, with the two figures the app words it from
+/// (#1016). `at_highest_rate` says how `required` counts the fee: true for the funding check, which
+/// proves funds at the highest rate whatever the send will be charged; false when the amount alone is
+/// above the balance, so `required` is that amount and the fee was never asked. The app reads the code
+/// and the fields from here in a test (`ui/src/shortfall.test.ts`), so the two cannot drift apart.
+fn insufficient_funds_resp(available: u64, required: u64, at_highest_rate: bool) -> Resp {
+    let (fee, detail) = if at_highest_rate {
+        ("highest_rate", format!("the vault can spend {available} zatoshi and this needs {required} set aside (the amount plus the network fee at the highest rate)"))
+    } else {
+        ("not_counted", format!("the vault can spend {available} zatoshi and this asks for {required}, before any network fee"))
+    };
+    resp(
+        422,
+        json!({
+            "error": "insufficient funds",
+            "available_zat": available,
+            "required_zat": required,
+            "short_zat": required.saturating_sub(available),
+            "fee": fee,
+            "detail": detail,
+        })
+        .to_string(),
+    )
 }
 
 /// The code of the size refusal (#821). The app matches it exactly, and reads it from here in a test
@@ -3754,6 +3755,77 @@ mod tests {
         assert_eq!(payroll.0, 200, "{}", payroll.1);
     }
 
+    /// #1016. The amount alone above the balance, against the real balance read: the refusal carries what
+    /// the vault can spend now (both pools, not the total with notes still confirming) and the amount
+    /// asked for, a payroll's lines summed, and says no fee is in it.
+    #[cfg(unix)]
+    #[test]
+    fn an_amount_above_the_balance_is_refused_with_the_two_figures_it_compared() {
+        let dir = std::env::temp_dir().join(format!("konclave-short-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("fake-devtool");
+        orchestrator::test_exec::write_script(
+            &fake,
+            "#!/bin/sh\nif [ \"$4\" = balance ]; then echo '{\"chain_tip_height\":3400100,\"orchard_spendable\":30000,\"ironwood_spendable\":19000,\"sapling_spendable\":0,\"total\":90000,\"transparent_spendable\":0}'; fi\n",
+        );
+        let mut c = cfg();
+        c.vaults_dir = dir.clone();
+        c.devtool = fake;
+        let st = HelperState::new();
+        seed(&st, "shortv");
+        let reg = st.get("shortv").expect("seeded");
+        let line = |value_zat| PayrollDest {
+            address: "utest1x".into(),
+            value_zat,
+            memo: None,
+        };
+        let payment = SpendPlan::Payment {
+            to: "utest1x".into(),
+            value_zat: 60_000,
+            memo: None,
+        };
+        let payroll = SpendPlan::Payroll {
+            lines: vec![line(25_000), line(35_000)],
+        };
+        for plan in [payment, payroll] {
+            let r = refuse_if_unfunded(&c, &reg, &plan)
+                .expect("a funding answer")
+                .expect("refused");
+            let b: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+            assert_eq!(
+                (
+                    r.status,
+                    b["available_zat"].as_u64(),
+                    b["required_zat"].as_u64(),
+                    b["short_zat"].as_u64(),
+                    b["fee"].as_str()
+                ),
+                (
+                    422,
+                    Some(49_000),
+                    Some(60_000),
+                    Some(11_000),
+                    Some("not_counted")
+                )
+            );
+            assert_eq!(
+                b["detail"].as_str(),
+                Some("the vault can spend 49000 zatoshi and this asks for 60000, before any network fee")
+            );
+        }
+        // The whole balance is not above the balance: that one is the funding check's to answer.
+        let whole = SpendPlan::Payment {
+            to: "utest1x".into(),
+            value_zat: 49_000,
+            memo: None,
+        };
+        if let Ok(Some(r)) = refuse_if_unfunded(&c, &reg, &whole) {
+            assert!(!r.body.contains("not_counted"), "{}", r.body);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// #821. Every funding answer, the size refusal for both plans included, without a wallet.
     #[test]
     fn a_funding_answer_maps_to_one_refusal() {
@@ -3794,7 +3866,24 @@ mod tests {
         )
         .expect("refused");
         assert_eq!(r.status, 422);
-        assert_eq!(body(r)["short_zat"].as_u64(), Some(2));
+        let b = body(r);
+        assert_eq!(
+            (
+                b["available_zat"].as_u64(),
+                b["required_zat"].as_u64(),
+                b["short_zat"].as_u64(),
+                b["fee"].as_str()
+            ),
+            (Some(1), Some(3), Some(2), Some("highest_rate"))
+        );
+        assert_eq!(
+            b["detail"].as_str(),
+            Some("the vault can spend 1 zatoshi and this needs 3 set aside (the amount plus the network fee at the highest rate)")
+        );
+        // The amount alone is above the balance: the figure asked for does not count a fee.
+        let b = body(insufficient_funds_resp(1, 3, false));
+        assert_eq!(b["fee"].as_str(), Some("not_counted"));
+        assert_eq!(b["required_zat"].as_u64(), Some(3));
     }
 
     /// #1053. An address the wallet library refused for its expiry is one refusal, at creation and

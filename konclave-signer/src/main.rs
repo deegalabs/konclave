@@ -2203,6 +2203,85 @@ mod note_order {
         .is_err());
     }
 
+    // ---- #1016: a payment the panel says fits, and the builder refuses ----
+    //
+    // The refused payment: 49,000 spendable, 30,000 asked, 10,000 shown as the fee, "9,000 free after".
+    // The screen reserves the fee of two actions whatever the vault holds; the builder charges one
+    // action per note it spends. So the same two figures fit or do not by how the balance is split.
+
+    const ISSUE_SPENDABLE: u64 = 49_000;
+    const ISSUE_AMOUNT: u64 = 30_000;
+
+    fn issue_build(split: &[u64]) -> Result<Pczt, String> {
+        assert_eq!(split.iter().sum::<u64>(), ISSUE_SPENDABLE, "{split:?}");
+        build(
+            &Wallet::of(vec![notes(split)]),
+            1,
+            ISSUE_AMOUNT,
+            Selection::Largest,
+        )
+    }
+
+    /// The same 49,000 in one note or in two pays it, as the screen says.
+    #[test]
+    fn issue_1016_fits_when_the_balance_is_one_or_two_notes() {
+        for split in [&[49_000u64][..], &[25_000, 24_000]] {
+            issue_build(split).unwrap_or_else(|e| panic!("{split:?}: {e}"));
+        }
+    }
+
+    /// In four notes it does not: every note is needed, four actions cost 20,000, and the payment
+    /// needs 50,000. The refusal carries both figures, which is what the member is told.
+    #[test]
+    fn issue_1016_is_refused_when_the_balance_is_four_notes() {
+        let e = issue_build(&[13_000, 12_000, 12_000, 12_000]).unwrap_err();
+        assert_eq!(shortfall(&e), (49_000, 50_000));
+    }
+
+    /// Three notes are already too many. Their own fee is covered (45,000 of 49,000), but the 4,000
+    /// left over would be change, change needs an action, and the builder asks for the same 50,000.
+    #[test]
+    fn issue_1016_is_refused_when_the_balance_is_three_notes() {
+        let e = issue_build(&[17_000, 16_000, 16_000]).unwrap_err();
+        assert_eq!(shortfall(&e), (49_000, 50_000));
+    }
+
+    /// One balance that gives every figure measured on 2026-12-24, with every note spendable: 30,000
+    /// refused of 49,000; 10,000 accepted, sent for a 2,000 fee and leaving 37,000; then 10,000 refused
+    /// of 37,000. The vault's real notes are not known: this shows small notes are enough to explain
+    /// it, not that these are the notes. The refusals are of the check made before a proposal exists,
+    /// which counts 5,000 an action; at the 1,000 the send pays, both payments would be built.
+    #[test]
+    fn issue_1016_small_notes_alone_give_every_measured_figure() {
+        let at = |split: &[u64], pay: u64, marginal: u64| {
+            let mut w = Wallet::of(vec![notes(split)]);
+            w.nu7 = true;
+            build_lines_at(
+                &w,
+                &[Line::to_outside(pay, None)],
+                Selection::Largest,
+                false,
+                marginal,
+            )
+            .map(|(p, _)| p)
+        };
+        let before = [9_000, 9_000, 7_000, 6_000, 6_000, 6_000, 6_000];
+        assert_eq!(before.iter().sum::<u64>(), ISSUE_SPENDABLE);
+        assert!(at(&before, ISSUE_AMOUNT, PROBE_MARGINAL).is_err());
+        at(&before, 10_000, PROBE_MARGINAL).unwrap();
+        let sent = at(&before, 10_000, LOWER_MARGINAL).unwrap();
+        assert_eq!(spent(&sent).iter().sum::<u64>(), 18_000);
+        let out: u64 = seen(&sent, true).iter().filter_map(|s| s.value).sum();
+        assert_eq!((18_000 - out, out - 10_000), (2_000, 6_000), "fee, change");
+
+        let after = [7_000, 6_000, 6_000, 6_000, 6_000, 6_000];
+        assert_eq!(after.iter().sum::<u64>(), 37_000);
+        assert!(at(&after, 10_000, PROBE_MARGINAL).is_err());
+
+        at(&before, ISSUE_AMOUNT, LOWER_MARGINAL).unwrap();
+        at(&after, 10_000, LOWER_MARGINAL).unwrap();
+    }
+
     fn screen_max_fee() -> u64 {
         EXIT_NOTE - screen_max(EXIT_NOTE)
     }
