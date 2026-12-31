@@ -1,0 +1,1 @@
+- **A payee can no longer be saved with the vault's own address.** The quick add in the recipient field and the People screen accepted it, and the payment or payroll screen then refused that payee. Saving now says so at once, with the same wording and the same record of the vault's addresses the payment screens use.

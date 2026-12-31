@@ -27,6 +27,20 @@ export function ownAddressTest(ours: string[] | null, decode: (ua: string) => st
   }
 }
 
+/** The refusal a write carries when it names the vault's own address: the ONE producer. Read back
+ *  by `vaultRefusalText` (api.ts), which words it as the payment screen does (#1231). */
+export const OWN_VAULT_ERROR = 'own vault address'
+
+/** The vault's own-address test from this device's record of the vault: the ONE place a screen or a
+ *  write reads it. No record, no module, no loaded receivers: nothing is known to be the vault's own. */
+export async function ownAddressFor(vaultId: string): Promise<IsOwnAddress> {
+  try {
+    await ensureWasm()
+    const rec = (await listVaults()).find((v) => v.id === vaultId)
+    return ownAddressTest(ourReceiversFrom(rec, uaReceiver), uaReceiver)
+  } catch { return notOwn }
+}
+
 /** The vault's own-address test for a screen, from this device's record of the vault. */
 export function useOwnAddress(vaultId: string | null): IsOwnAddress {
   const [test, setTest] = useState<IsOwnAddress>(() => notOwn)
@@ -34,14 +48,7 @@ export function useOwnAddress(vaultId: string | null): IsOwnAddress {
     let on = true
     setTest(() => notOwn)
     if (!vaultId) return
-    void (async () => {
-      try {
-        await ensureWasm()
-        const rec = (await listVaults()).find((v) => v.id === vaultId)
-        const t = ownAddressTest(ourReceiversFrom(rec, uaReceiver), uaReceiver)
-        if (on) setTest(() => t)
-      } catch { /* no record, no module: nothing is known to be the vault's own */ }
-    })()
+    void ownAddressFor(vaultId).then((t) => { if (on) setTest(() => t) })
     return () => { on = false }
   }, [vaultId])
   return test
