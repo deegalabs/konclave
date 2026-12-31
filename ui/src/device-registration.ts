@@ -27,7 +27,7 @@
 // share - and to nothing else.
 import { ensureWasm } from './wasm-ready'
 import { decodeBundle } from './signing'
-import { registerDeviceKeyResult, registerReadKeyResult } from './helper'
+import { DEVICE_REGISTRATION_TIMEOUT_MS, registerDeviceKeyResult, registerReadKeyResult } from './helper'
 import { noteSeatRefused, noteSeatRegistered, noteSeatUnreached, seatRefusalKey } from './seat-registration'
 import { deriveReadKey } from './vault-secret'
 import * as wasm from './wasm-pkg/konclave_wasm.js'
@@ -87,7 +87,7 @@ export async function registerThisDevice(vaultId: string, share: VaultLoaded): P
     // and a caller (the creation's backup) asks for it right after this resolves.
     if (share.accessSecret && share.threshold !== undefined) {
       const taken = await deriveReadKey(share.accessSecret)
-        .then((rk) => registerReadKeyResult(hex(share.groupKey), hex(rk)))
+        .then((rk) => registerReadKeyResult(hex(share.groupKey), hex(rk), DEVICE_REGISTRATION_TIMEOUT_MS))
         .catch((error) => {
           console.error('[konclave] could not register this vault\'s read key', { vault: vaultId.slice(0, 8), error })
           return null

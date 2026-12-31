@@ -10,6 +10,7 @@ vi.mock('./vault-secret', () => ({ deriveReadKey: async () => new Uint8Array([1]
 vi.mock('./wasm-pkg/konclave_wasm.js', () => ({ seatCertificateFromBundle: () => 'cert' }))
 const sent = vi.hoisted(() => ({ device: vi.fn(async () => ({ ok: true })) }))
 vi.mock('./helper', () => ({
+  DEVICE_REGISTRATION_TIMEOUT_MS: 30_000,
   registerReadKeyResult: async () => ({ failure: { status: 409, error: 'x', code: 'read_key_pinned' } }),
   registerDeviceKeyResult: sent.device,
 }))
