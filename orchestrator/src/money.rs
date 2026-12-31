@@ -12,7 +12,7 @@ pub const COIN: u64 = 100_000_000;
 /// Maximum representable money (21M ZEC), per Zcash consensus.
 pub const MAX_MONEY: u64 = 21_000_000 * COIN;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MoneyError {
     /// Amount exceeds the money supply (21M ZEC).
     AboveMaxMoney(u64),

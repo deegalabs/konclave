@@ -5,6 +5,7 @@
 // to their static placeholder and still render (useful in dev without the backend, and
 // resilient if the local daemon is momentarily down).
 
+import { MEMO_TOO_LONG } from './memo'
 import { COORDINATOR_CODE_KEYS, SEAT_REQUIRED } from './conclude-registration'
 import { SETTLED } from './ledger-state'
 import { rememberBalance, rememberProposals } from './vault-status'
@@ -590,7 +591,7 @@ export function proposalFailure(f: HelperPostFailure | null): CreateResult & { o
   if (f?.expired) return { ok: false, error: DESTINATION_EXPIRED, detail: f.error, expired: f.expired }
   // #1187: a refused destination travels as its case, which `humanError` words by code. The
   // coordinator's sentence stays as the detail.
-  if (f?.reason && isDestinationReason(f.reason)) return { ok: false, error: f.reason, detail: f.error }
+  if (f?.reason && (isDestinationReason(f.reason) || f.reason === MEMO_TOO_LONG)) return { ok: false, error: f.reason, detail: f.error }
   // The coordinator's own sentence, which names the real cause. `humanError` translates the ones
   // it recognises and shows the rest verbatim, which is still better than a wrong translation.
   if (f?.error) return { ok: false, error: f.error }
@@ -779,6 +780,8 @@ export function humanError(t: TFn, error?: string, detail?: string, tooLarge?: T
   // address the vault cannot pay is never worded as an invalid one.
   if (isRefusalCode(error)) return t(destinationRefusalKey(error, 'error'))
   if (error === TRANSPARENT_DESTINATION) return t(destinationRefusalKey('transparent', 'error'))
+  // #294: by its code, before the text rules below, one of which words a memo as a public address's.
+  if (error === MEMO_TOO_LONG) return t('error.memoTooLong')
   if (error === CHECKING_ADDRESS) return t(destinationRefusalKey('checking', 'error'))
   // #591, #660: this device could not say whose name it proposes or votes under; the reason is the message.
   if (error === 'proposer unresolved' && detail && detail in ACTING_KEYS) return t(ACTING_KEYS[detail as keyof typeof ACTING_KEYS])

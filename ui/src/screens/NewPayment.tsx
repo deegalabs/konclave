@@ -24,12 +24,7 @@ import { proposeBlock, blockMessageKey, blockIsInAmount, poolsOf } from '../prop
 import { estimatorOf, useFeeEstimate } from '../fee-estimate'
 import { costZat } from '../proposal-cost'
 import { useVaultBalance } from '../useVaultBalance'
-
-const MEMO_MAX = 512
-
-function memoBytes(s: string): number {
-  return new TextEncoder().encode(s).length
-}
+import { MEMO_MAX, memoBytes } from '../memo'
 
 export default function NewPayment() {
   const t = useT()

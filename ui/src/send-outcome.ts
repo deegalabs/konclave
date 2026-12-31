@@ -1,4 +1,5 @@
 import type { DestinationExpired } from './destination-expired'
+import { MEMO_TOO_LONG } from './memo'
 // What actually happened to a send (#280, #626).
 //
 // The coordinator replies after a blocking build+prove+broadcast that routinely outlives a proxy
@@ -91,7 +92,7 @@ export type ReplyEnd =
   | { kind: 'not-sent'; why: 'unreachable' }
   | { kind: 'not-sent'; why: 'no-txid' }
   | { kind: 'not-sent'; why: 'not-sendable'; state: string; raw: string }
-  | { kind: 'not-sent'; why: 'error'; raw: string; epoch?: EpochEnding; tooLarge?: TooLarge; expired?: DestinationExpired }
+  | { kind: 'not-sent'; why: 'error'; raw: string; epoch?: EpochEnding; tooLarge?: TooLarge; expired?: DestinationExpired; memoTooLong?: true }
   /** `sentElsewhere`: the coordinator refused because another device sent it. */
   | { kind: 'resolve'; sentElsewhere?: true }
   | { kind: 'held'; txid?: string }
@@ -128,6 +129,8 @@ export function readReply(r: SendReply): ReplyEnd {
     if (epoch) return { kind: 'not-sent', why: 'error', raw: r.error, epoch }
     // #1053: the address expired after the quorum approved. Nothing was built or published.
     if (r.expired) return { kind: 'not-sent', why: 'error', raw: r.error, expired: r.expired }
+    // #294: a proposal stored before the coordinator checked the length. Nothing was built.
+    if (r.reason === MEMO_TOO_LONG || r.error === MEMO_TOO_LONG) return { kind: 'not-sent', why: 'error', raw: r.error, memoTooLong: true }
     return r.tooLarge ? { kind: 'not-sent', why: 'error', raw: r.error, tooLarge: r.tooLarge } : { kind: 'not-sent', why: 'error', raw: r.error }
   }
   if (!r.txid) return { kind: 'not-sent', why: 'no-txid' }
